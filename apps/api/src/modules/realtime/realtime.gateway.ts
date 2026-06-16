@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
 import { TwilioService } from "../twilio/twilio.service";
+import { ToolRegistryService } from "../tool/tool-registry.service";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
 import { RealtimeConnectionManager } from "./realtime-connection-manager";
@@ -24,6 +25,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     private readonly audioBridge: RealtimeAudioBridge,
     private readonly events: RealtimeEventProcessor,
     private readonly twilio: TwilioService,
+    private readonly toolRegistry: ToolRegistryService,
   ) {}
 
   async start(input: {
@@ -73,7 +75,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     this.active.set(input.streamSid, connection);
 
     try {
-      const [, memoryInstructions] = await Promise.all([
+      const [, memoryInstructions, tools] = await Promise.all([
         this.connections.connect(
           input.streamSid,
           (event) => this.events.process(connection, event),
@@ -82,6 +84,7 @@ export class RealtimeGateway implements OnModuleDestroy {
           safetyIdentifier(context.organizationId, context.callId),
         ),
         this.agentContext.memoryInstructions(created.tenant, created.conversationId),
+        this.toolRegistry.availableForModel(context.organizationId),
       ]);
       this.connections.send(input.streamSid, {
         type: "session.update",
@@ -93,6 +96,7 @@ export class RealtimeGateway implements OnModuleDestroy {
             context.language,
             memoryInstructions,
           ),
+          ...(tools.length ? { tools, tool_choice: "auto" } : {}),
           audio: {
             input: {
               format: { type: "audio/pcmu" },

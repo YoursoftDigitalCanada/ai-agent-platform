@@ -59,17 +59,29 @@ export class RealtimeSessionRepository {
     agentId: string;
     conversationId: string;
   }) {
-    return this.prisma.realtimeSession.upsert({
-      where: { callSessionId: input.callSessionId },
-      create: {
-        ...input,
-        status: "CONNECTING",
-      },
-      update: {
-        status: "CONNECTING",
-        disconnectedAt: null,
-      },
-    });
+    return this.prisma.realtimeSession
+      .upsert({
+        where: { callSessionId: input.callSessionId },
+        create: {
+          ...input,
+          status: "CONNECTING",
+        },
+        update: {
+          status: "CONNECTING",
+          disconnectedAt: null,
+        },
+      })
+      .then(async (session) => {
+        await this.prisma.call.updateMany({
+          where: {
+            id: input.callId,
+            organizationId: input.organizationId,
+            conversationId: null,
+          },
+          data: { conversationId: input.conversationId },
+        });
+        return session;
+      });
   }
 
   markConnected(realtimeSessionId: string, openAiSessionId?: string) {

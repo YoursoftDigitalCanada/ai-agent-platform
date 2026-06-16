@@ -121,12 +121,13 @@ export default function RecordingsPage() {
                   </td>
                   <td className="px-4 py-4">{formatDuration(recording.durationSeconds)}</td>
                   <td className="px-4 py-4">{formatBytes(recording.fileSizeBytes)}</td>
-                  <td className="px-4 py-4">
-                    {new Date(recording.createdAt).toLocaleString()}
-                  </td>
+                  <td className="px-4 py-4">{new Date(recording.createdAt).toLocaleString()}</td>
                   <td className="px-4 py-4">
                     <div className="flex items-center gap-2">
-                      <DownloadButton recordingId={recording.id} disabled={recording.status !== "AVAILABLE"} />
+                      <DownloadButton
+                        recordingId={recording.id}
+                        disabled={recording.status !== "AVAILABLE"}
+                      />
                       <Button
                         variant="outline"
                         size="icon"

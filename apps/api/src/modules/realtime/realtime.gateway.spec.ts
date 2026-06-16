@@ -30,6 +30,9 @@ describe("RealtimeGateway reliability", () => {
   const twilio = {
     endCallWithMessage: jest.fn().mockResolvedValue(undefined),
   };
+  const toolRegistry = {
+    availableForModel: jest.fn().mockResolvedValue([]),
+  };
   const gateway = new RealtimeGateway(
     config as never,
     agentContext as never,
@@ -38,12 +41,14 @@ describe("RealtimeGateway reliability", () => {
     audioBridge as never,
     events as never,
     twilio as never,
+    toolRegistry as never,
   );
 
   beforeEach(() => {
     jest.clearAllMocks();
     connections.connect.mockResolvedValue(undefined);
     agentContext.memoryInstructions.mockResolvedValue("");
+    toolRegistry.availableForModel.mockResolvedValue([]);
   });
 
   it("keeps 20 concurrent calls isolated by stream", async () => {

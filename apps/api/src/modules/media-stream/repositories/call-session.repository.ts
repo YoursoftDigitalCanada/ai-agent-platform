@@ -40,21 +40,28 @@ export class CallSessionRepository {
     streamSid: string;
   }) {
     const connectedAt = new Date();
-    return this.prisma.callSession.upsert({
-      where: { streamSid: input.streamSid },
-      create: {
-        callId: input.callId,
-        organizationId: input.organizationId,
-        twilioCallSid: input.twilioCallSid,
-        streamSid: input.streamSid,
-        status: "CONNECTED",
-        connectedAt,
-      },
-      update: {
-        status: "CONNECTED",
-        connectedAt,
-        disconnectedAt: null,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const session = await tx.callSession.upsert({
+        where: { streamSid: input.streamSid },
+        create: {
+          callId: input.callId,
+          organizationId: input.organizationId,
+          twilioCallSid: input.twilioCallSid,
+          streamSid: input.streamSid,
+          status: "CONNECTED",
+          connectedAt,
+        },
+        update: {
+          status: "CONNECTED",
+          connectedAt,
+          disconnectedAt: null,
+        },
+      });
+      await tx.call.updateMany({
+        where: { id: input.callId, organizationId: input.organizationId, answeredAt: null },
+        data: { status: "CONNECTED", answeredAt: connectedAt },
+      });
+      return session;
     });
   }
 

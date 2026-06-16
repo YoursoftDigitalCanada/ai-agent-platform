@@ -19,6 +19,7 @@ import { RecordingModule } from "./modules/recording/recording.module";
 import { TranscriptionModule } from "./modules/transcription/transcription.module";
 import { StorageModule } from "./modules/storage/storage.module";
 import { TenantModule } from "./modules/tenant/tenant.module";
+import { ToolModule } from "./modules/tool/tool.module";
 import { TwilioModule } from "./modules/twilio/twilio.module";
 import { UserModule } from "./modules/user/user.module";
 import { VoiceModule } from "./modules/voice/voice.module";
@@ -75,6 +76,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     MemoryModule,
     RecordingModule,
     TranscriptionModule,
+    ToolModule,
     VoiceModule,
     TwilioModule,
     MailModule,

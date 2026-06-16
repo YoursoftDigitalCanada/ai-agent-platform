@@ -34,16 +34,13 @@ export default function TranscriptsPage() {
         limit: 20,
       }),
     refetchInterval: (query) =>
-      query.state.data?.data.some((item) =>
-        ["PENDING", "PROCESSING"].includes(item.status),
-      )
+      query.state.data?.data.some((item) => ["PENDING", "PROCESSING"].includes(item.status))
         ? 3000
         : false,
   });
   const reprocess = useMutation({
     mutationFn: authApi.reprocessCallTranscript,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["voice-transcripts"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["voice-transcripts"] }),
   });
   const setTranscripts = useTranscriptStore((state) => state.setTranscripts);
   const setLoading = useTranscriptStore((state) => state.setLoading);
@@ -111,9 +108,7 @@ export default function TranscriptsPage() {
                     >
                       {transcript.call?.callerNumber ?? transcript.callId}
                     </Link>
-                    <p className="mt-1 text-xs text-zinc-500">
-                      {transcript.call?.calledNumber}
-                    </p>
+                    <p className="mt-1 text-xs text-zinc-500">{transcript.call?.calledNumber}</p>
                   </td>
                   <td className="px-4 py-4">{transcript.call?.agent.name ?? "Unknown"}</td>
                   <td className="px-4 py-4">

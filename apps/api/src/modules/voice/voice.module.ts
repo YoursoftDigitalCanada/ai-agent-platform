@@ -8,6 +8,10 @@ import { TranscriptionModule } from "../transcription/transcription.module";
 import { TwilioModule } from "../twilio/twilio.module";
 import { CallController } from "./call.controller";
 import { CallRoutingService } from "./call-routing.service";
+import { CallAnalyticsService } from "./call-analytics.service";
+import { CallExportService } from "./call-export.service";
+import { CallLogService } from "./call-log.service";
+import { CallSearchService } from "./call-search.service";
 import { CallService } from "./call.service";
 import { PhoneNumberController } from "./phone-number.controller";
 import { PhoneNumberService } from "./phone-number.service";
@@ -36,6 +40,10 @@ import { VoiceService } from "./voice.service";
     VoiceService,
     PhoneNumberService,
     PhoneNumberRepository,
+    CallAnalyticsService,
+    CallExportService,
+    CallLogService,
+    CallSearchService,
     CallService,
     CallRepository,
     CallRoutingService,
@@ -44,6 +52,6 @@ import { VoiceService } from "./voice.service";
     TwilioWebhookGuard,
     VoiceWebhookUrlService,
   ],
-  exports: [VoiceService, PhoneNumberService, CallService],
+  exports: [VoiceService, PhoneNumberService, CallService, CallLogService],
 })
 export class VoiceModule {}

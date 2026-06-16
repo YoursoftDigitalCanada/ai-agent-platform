@@ -1,9 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import {
-  Prisma,
-  type SpeakerType,
-  type TranscriptStatus,
-} from "../../../../generated/prisma";
+import { Prisma, type SpeakerType, type TranscriptStatus } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 import type { StructuredTranscriptSegment } from "../transcription.types";
 
@@ -144,7 +140,7 @@ export class TranscriptRepository {
           })),
         });
       }
-      return tx.callTranscript.update({
+      const transcript = await tx.callTranscript.update({
         where: { id: transcriptId, organizationId },
         data: {
           status: "COMPLETED",
@@ -161,6 +157,14 @@ export class TranscriptRepository {
         },
         include: this.defaultInclude(),
       });
+      await tx.call.updateMany({
+        where: { id: transcript.callId, organizationId },
+        data: {
+          callTranscriptId: transcript.id,
+          ...(transcript.conversationId ? { conversationId: transcript.conversationId } : {}),
+        },
+      });
+      return transcript;
     });
   }
 

@@ -276,6 +276,8 @@ function createService(deps: ReturnType<typeof createDependencies>) {
     deps.conversations as never,
     deps.messages as never,
     deps.memory as never,
+    deps.toolRegistry as never,
+    deps.toolExecutor as never,
   );
 }
 
@@ -295,6 +297,12 @@ function createDependencies() {
     memory: {
       getPromptMemory: jest.fn().mockResolvedValue({ summary: null, facts: [] }),
       maybeEnqueueRefresh: jest.fn().mockResolvedValue({ queued: false, messageCount: 2 }),
+    },
+    toolRegistry: {
+      availableForModel: jest.fn().mockResolvedValue([]),
+    },
+    toolExecutor: {
+      execute: jest.fn(),
     },
   };
 }

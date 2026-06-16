@@ -15,6 +15,8 @@ import type {
   CallListQuery,
   CallListResponse,
   CallSessionSummary,
+  CallTimelineResponse,
+  CallExportFormat,
   RealtimeSessionSummary,
   CreateAgentInput,
   CreateConversationInput,
@@ -74,6 +76,11 @@ import type {
   UpdateOrganizationInput,
   UpdateWidgetInput,
   TwilioConnectionResponse,
+  ToolExecutionListQuery,
+  ToolExecutionListResponse,
+  ToolStats,
+  ToolSummary,
+  UpdateToolStatusInput,
   VoiceDashboardStats,
   WidgetDetails,
   WidgetListQuery,
@@ -486,6 +493,21 @@ export const authApi = {
   call(callId: string) {
     return apiRequest<CallDetails>(`/voice/calls/${callId}`);
   },
+  callTimeline(callId: string) {
+    return apiRequest<CallTimelineResponse>(`/voice/calls/${callId}/timeline`);
+  },
+  async exportCalls(query: CallListQuery = {}, format: CallExportFormat = "csv") {
+    const response = await fetchWithAuth(
+      `/voice/calls/export${toQuerySuffix({ ...query, format })}`,
+      {},
+    );
+
+    if (!response.ok) {
+      throw new Error(await readErrorMessage(response));
+    }
+
+    return response.blob();
+  },
   callSessions(callId: string) {
     return apiRequest<CallSessionSummary[]>(`/voice/calls/${callId}/sessions`);
   },
@@ -546,6 +568,21 @@ export const authApi = {
     return apiRequest<{ success: true }>(`/widgets/${widgetId}`, {
       method: "DELETE",
     });
+  },
+  tools() {
+    return apiRequest<ToolSummary[]>("/tools");
+  },
+  updateTool(name: string, input: UpdateToolStatusInput) {
+    return apiRequest<ToolSummary>(`/tools/${name}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  toolExecutions(query: ToolExecutionListQuery = {}) {
+    return apiRequest<ToolExecutionListResponse>(`/tools/executions${toQuerySuffix(query)}`);
+  },
+  toolStats() {
+    return apiRequest<ToolStats>("/tools/stats");
   },
 };
 

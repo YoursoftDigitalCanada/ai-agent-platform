@@ -86,6 +86,60 @@ export default function VoicePage() {
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <RealtimeMetric
+          label="Total Calls"
+          value={stats?.totalCalls}
+          loading={dashboard.isLoading}
+          icon={PhoneCall}
+        />
+        <RealtimeMetric
+          label="Completed Calls"
+          value={stats?.completedCalls}
+          loading={dashboard.isLoading}
+          icon={CheckCircle2}
+        />
+        <RealtimeMetric
+          label="Missed Calls"
+          value={stats?.missedCalls}
+          loading={dashboard.isLoading}
+          icon={XCircle}
+        />
+        <RealtimeMetric
+          label="Average Duration"
+          value={`${stats?.averageDurationSeconds ?? 0}s`}
+          loading={dashboard.isLoading}
+          icon={Gauge}
+        />
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <RealtimeMetric
+          label="Recording Rate"
+          value={`${stats?.recordingRate ?? 0}%`}
+          loading={dashboard.isLoading}
+          icon={FileAudio}
+        />
+        <RealtimeMetric
+          label="Transcription Rate"
+          value={`${stats?.transcriptionRate ?? 0}%`}
+          loading={dashboard.isLoading}
+          icon={FileText}
+        />
+        <RealtimeMetric
+          label="Average Response"
+          value={`${stats?.averageResponseTimeMs ?? 0}ms`}
+          loading={dashboard.isLoading}
+          icon={Signal}
+        />
+        <RealtimeMetric
+          label="Today's Calls"
+          value={stats?.todayCalls}
+          loading={dashboard.isLoading}
+          icon={PhoneCall}
+        />
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <RealtimeMetric
           label="Transcripts"
           value={stats?.totalTranscripts}
           loading={dashboard.isLoading}
@@ -216,6 +270,13 @@ export default function VoicePage() {
             <PlaceholderMetric label="Failed" value={stats?.failedCalls ?? 0} />
             <PlaceholderMetric label="Active Numbers" value={stats?.activeNumbers ?? 0} />
           </div>
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <DistributionPanel
+              title="Status Distribution"
+              items={stats?.statusDistribution ?? []}
+            />
+            <CallsPerDayPanel items={stats?.callsPerDay ?? []} />
+          </div>
         </div>
 
         <div className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
@@ -321,6 +382,52 @@ function MetricCard({
       )}
     </div>
   );
+}
+
+function DistributionPanel({
+  title,
+  items,
+}: {
+  title: string;
+  items: Array<{ status: string; count: number }>;
+}) {
+  return (
+    <div className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+      <h3 className="text-sm font-medium">{title}</h3>
+      <div className="mt-3 space-y-2">
+        {items.length === 0 ? <p className="text-sm text-zinc-500">No call statuses yet.</p> : null}
+        {items.map((item) => (
+          <div key={item.status} className="flex items-center justify-between text-sm">
+            <span className="text-zinc-500">{formatLabel(item.status)}</span>
+            <span className="font-medium">{item.count}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CallsPerDayPanel({ items }: { items: Array<{ date: string; count: number }> }) {
+  return (
+    <div className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+      <h3 className="text-sm font-medium">Calls Per Day</h3>
+      <div className="mt-3 space-y-2">
+        {items.length === 0 ? (
+          <p className="text-sm text-zinc-500">No daily call data yet.</p>
+        ) : null}
+        {items.slice(-7).map((item) => (
+          <div key={item.date} className="flex items-center justify-between text-sm">
+            <span className="text-zinc-500">{item.date}</span>
+            <span className="font-medium">{item.count}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function formatLabel(value: string) {
+  return value.charAt(0) + value.slice(1).toLowerCase();
 }
 
 function PlaceholderMetric({ label, value }: { label: string; value: string | number }) {

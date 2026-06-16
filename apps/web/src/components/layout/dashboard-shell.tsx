@@ -31,6 +31,7 @@ import {
   Sun,
   UserRound,
   UsersRound,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -120,6 +121,12 @@ const navigation: NavSection[] = [
         ],
       },
       {
+        href: "/tools",
+        label: "Tools",
+        icon: Wrench,
+        children: [{ href: "/tools", label: "AI Actions", icon: Wrench }],
+      },
+      {
         href: "/leads",
         label: "Leads",
         icon: UsersRound,
@@ -184,6 +191,7 @@ const pageTitles = new Map<string, string>([
   ["/voice/recordings", "Recordings"],
   ["/voice/transcripts", "Transcripts"],
   ["/voice/phone-numbers", "Phone numbers"],
+  ["/tools", "Tools"],
   ["/leads", "Leads"],
   ["/contacts", "Contacts"],
   ["/appointments/calendar", "Calendar"],

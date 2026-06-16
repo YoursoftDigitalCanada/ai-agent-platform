@@ -12,6 +12,8 @@ import { ConversationContextService } from "./conversation-context.service";
 import { ConversationRepository } from "../conversation/repositories/conversation.repository";
 import { MessageRepository } from "../conversation/repositories/message.repository";
 import { MemoryService } from "../memory/memory.service";
+import { ToolExecutorService } from "../tool/tool-executor.service";
+import { ToolRegistryService } from "../tool/tool-registry.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -25,6 +27,8 @@ export class ResponseGenerationService {
     private readonly conversations: ConversationRepository,
     private readonly messages: MessageRepository,
     private readonly memory: MemoryService,
+    private readonly toolRegistry: ToolRegistryService,
+    private readonly toolExecutor: ToolExecutorService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
@@ -69,9 +73,11 @@ export class ResponseGenerationService {
     const sources = this.citations.build(retrievedChunks);
     const knowledgeContext = this.contextBuilder.build(retrievedChunks);
     const promptMemory = await this.memory.getPromptMemory(context, input.conversationId);
+    const tools = await this.toolRegistry.availableForModel(context.organizationId);
     const response = await this.generateWithAudit(context, {
       conversationId: input.conversationId,
       agentId: input.agentId,
+      source: messageSource,
       instructions: this.promptAssembly.instructions({
         systemPrompt: conversation.agent.systemPrompt,
         memorySummary: promptMemory.summary,
@@ -83,6 +89,7 @@ export class ResponseGenerationService {
         content: message.content,
       })),
       currentMessage: input.message,
+      tools,
     });
     const responseTime = Date.now() - startedAt;
     const assistantMessage = await this.messages.create({
@@ -116,6 +123,7 @@ export class ResponseGenerationService {
         knowledgeBaseIds,
         memoryUsed: Boolean(promptMemory.summary || promptMemory.facts.length > 0),
         memoryFactCount: promptMemory.facts.length,
+        toolCalls: response.toolCalls ?? [],
       } satisfies Prisma.InputJsonObject,
     });
     await this.conversations.touch(
@@ -145,6 +153,7 @@ export class ResponseGenerationService {
         knowledgeBaseIds,
         memoryUsed: Boolean(promptMemory.summary || promptMemory.facts.length > 0),
         memoryFactCount: promptMemory.facts.length,
+        toolCalls: response.toolCalls ?? [],
       },
     };
   }
@@ -170,9 +179,11 @@ export class ResponseGenerationService {
     input: {
       conversationId: string;
       agentId: string;
+      source: ChatMessageSource;
       instructions: string;
       history: Array<{ senderType: string; content: string }>;
       currentMessage: string;
+      tools: Awaited<ReturnType<ToolRegistryService["availableForModel"]>>;
     },
   ) {
     try {
@@ -183,6 +194,26 @@ export class ResponseGenerationService {
           currentMessage: input.currentMessage,
         }),
         user: context.userId,
+        tools: input.tools,
+        executeTool: async (toolCall) => {
+          const { execution, result } = await this.toolExecutor.execute({
+            toolName: toolCall.name,
+            input: toolCall.arguments,
+            context: {
+              tenant: context,
+              organizationId: context.organizationId,
+              agentId: input.agentId,
+              conversationId: input.conversationId,
+              source: input.source === "WIDGET" ? "WIDGET" : "TEST",
+            },
+          });
+          return {
+            executionId: execution.id,
+            success: result.success,
+            message: result.message,
+            data: "data" in result ? result.data : undefined,
+          };
+        },
       });
     } catch (error) {
       await this.audit(context, "openai.failure", input.conversationId, {

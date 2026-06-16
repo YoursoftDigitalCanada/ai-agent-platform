@@ -27,6 +27,14 @@ export type PhoneNumberProvider = "TWILIO";
 export type TwilioConnectionStatus = "CONNECTED" | "DISCONNECTED";
 export type CallDirection = "INBOUND" | "OUTBOUND";
 export type CallStatus = "RINGING" | "ROUTING" | "CONNECTED" | "COMPLETED" | "FAILED" | "MISSED";
+export type CallSource = "VOICE" | "WIDGET" | "INTERNAL";
+export type CallEndReason =
+  | "CALLER_HANGUP"
+  | "AI_HANGUP"
+  | "TIMEOUT"
+  | "ERROR"
+  | "TRANSFER"
+  | "UNKNOWN";
 export type CallSessionStatus = "CONNECTING" | "CONNECTED" | "DISCONNECTED" | "FAILED";
 export type RecordingStatus =
   | "PENDING"
@@ -37,6 +45,7 @@ export type RecordingStatus =
   | "DELETED";
 export type TranscriptStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
 export type SpeakerType = "USER" | "ASSISTANT" | "SYSTEM" | "UNKNOWN";
+export type ToolExecutionStatus = "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "REJECTED";
 
 export interface OrganizationSummary {
   id: string;
@@ -255,6 +264,9 @@ export interface CallSummary {
   organizationId: string;
   agentId: string;
   phoneNumberId: string;
+  conversationId: string | null;
+  callRecordingId: string | null;
+  callTranscriptId: string | null;
   agent: {
     id: string;
     name: string;
@@ -265,12 +277,46 @@ export interface CallSummary {
     phoneNumber: string;
     friendlyName: string | null;
   };
+  conversation: {
+    id: string;
+    status: ConversationStatus;
+    channel: ConversationChannel;
+    source: ConversationSource;
+    startedAt: string;
+    lastMessageAt: string | null;
+    endedAt: string | null;
+    messageCount: number;
+  } | null;
+  recording: {
+    id: string;
+    status: RecordingStatus;
+    fileName: string;
+    durationSeconds: number | null;
+    fileSizeBytes: number | null;
+  } | null;
+  transcript: {
+    id: string;
+    status: TranscriptStatus;
+    language: string | null;
+    wordCount: number;
+    confidence: number | null;
+    summary: string | null;
+  } | null;
+  counts: {
+    sessions: number;
+    realtimeSessions: number;
+    recordings: number;
+    transcripts: number;
+  };
   twilioCallSid: string;
   callerNumber: string;
   calledNumber: string;
   direction: CallDirection;
   status: CallStatus;
+  source: CallSource;
+  endReason: CallEndReason;
   startedAt: string;
+  answeredAt: string | null;
   endedAt: string | null;
   durationSeconds: number | null;
   metadata: unknown;
@@ -443,18 +489,50 @@ export interface CallListResponse {
   total: number;
   page: number;
   limit: number;
+  nextCursor: string | null;
   data: CallSummary[];
 }
 
 export interface CallListQuery {
   page?: number;
   limit?: number;
+  cursor?: string;
   search?: string;
   status?: CallStatus;
+  direction?: CallDirection;
+  source?: CallSource;
+  endReason?: CallEndReason;
   agentId?: string;
   phoneNumberId?: string;
   dateFrom?: string;
   dateTo?: string;
+  durationMin?: number;
+  durationMax?: number;
+  sortBy?: "startedAt" | "durationSeconds" | "status";
+  sortOrder?: "asc" | "desc";
+}
+
+export type CallExportFormat = "csv" | "xlsx";
+
+export interface CallTimelineEvent {
+  id: string;
+  type:
+    | "CALL_CREATED"
+    | "CALL_ANSWERED"
+    | "REALTIME_CONNECTED"
+    | "RECORDING_STARTED"
+    | "RECORDING_COMPLETED"
+    | "TRANSCRIPT_COMPLETED"
+    | "CONVERSATION_COMPLETED"
+    | "CALL_ENDED";
+  title: string;
+  occurredAt: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface CallTimelineResponse {
+  callId: string;
+  events: CallTimelineEvent[];
 }
 
 export interface VoiceDashboardStats {
@@ -464,7 +542,15 @@ export interface VoiceDashboardStats {
   activeNumbers: number;
   totalCalls: number;
   todayCalls: number;
+  completedCalls: number;
   failedCalls: number;
+  missedCalls: number;
+  averageDurationSeconds: number;
+  averageResponseTimeMs: number;
+  recordingRate: number;
+  transcriptionRate: number;
+  statusDistribution: Array<{ status: CallStatus; count: number }>;
+  callsPerDay: Array<{ date: string; count: number }>;
   recentCalls: CallSummary[];
   totalStreams: number;
   connectedStreams: number;
@@ -1033,7 +1119,73 @@ export interface SendChatMessageResponse {
     knowledgeBaseIds: string[];
     memoryUsed: boolean;
     memoryFactCount: number;
+    toolCalls: Array<{
+      callId: string;
+      name: string;
+      executionId?: string;
+      success: boolean;
+    }>;
   };
+}
+
+export interface ToolSummary {
+  id: string;
+  organizationId: string;
+  name: string;
+  displayName: string;
+  description: string;
+  enabled: boolean;
+  schema: unknown;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolExecutionSummary {
+  id: string;
+  organizationId: string;
+  callId: string | null;
+  conversationId: string | null;
+  agentId: string | null;
+  toolName: string;
+  status: ToolExecutionStatus;
+  input: unknown;
+  output: unknown | null;
+  error: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolExecutionListQuery {
+  page?: number;
+  limit?: number;
+  status?: ToolExecutionStatus;
+  toolName?: string;
+  conversationId?: string;
+  callId?: string;
+  agentId?: string;
+}
+
+export interface ToolExecutionListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  data: ToolExecutionSummary[];
+}
+
+export interface ToolStats {
+  total: number;
+  success: number;
+  failed: number;
+  rejected: number;
+  successRate: number;
+  failureRate: number;
+  byTool: Array<{ toolName: string; count: number }>;
+}
+
+export interface UpdateToolStatusInput {
+  enabled: boolean;
 }
 
 export interface ApiEnvelope<T> {

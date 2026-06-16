@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Clock3,
   Download,
   FileAudio,
   FileText,
@@ -10,6 +11,7 @@ import {
   Radio,
   Sparkles,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -34,6 +36,10 @@ export default function CallDetailsPage() {
     queryKey: ["voice-call-sessions", params.id],
     queryFn: () => authApi.callSessions(params.id),
   });
+  const timeline = useQuery({
+    queryKey: ["voice-call-timeline", params.id],
+    queryFn: () => authApi.callTimeline(params.id),
+  });
   const realtimeSessions = useQuery({
     queryKey: ["voice-call-realtime-sessions", params.id],
     queryFn: () => authApi.callRealtimeSessions(params.id),
@@ -57,6 +63,10 @@ export default function CallDetailsPage() {
     queryFn: () => authApi.callTranscriptByCall(params.id),
     refetchInterval: (query) =>
       ["PENDING", "PROCESSING"].includes(query.state.data?.status ?? "") ? 3000 : false,
+  });
+  const toolExecutions = useQuery({
+    queryKey: ["voice-call-tool-executions", params.id],
+    queryFn: () => authApi.toolExecutions({ callId: params.id, limit: 10 }),
   });
   const deleteRecording = useMutation({
     mutationFn: authApi.deleteCallRecording,
@@ -115,7 +125,15 @@ export default function CallDetailsPage() {
               <Detail label="Called Number" value={call.data.calledNumber} />
               <Detail label="Assigned Agent" value={call.data.agent.name} />
               <Detail label="Direction" value={call.data.direction} />
+              <Detail label="Source" value={call.data.source} />
+              <Detail label="End Reason" value={call.data.endReason} />
               <Detail label="Started" value={new Date(call.data.startedAt).toLocaleString()} />
+              <Detail
+                label="Answered"
+                value={
+                  call.data.answeredAt ? new Date(call.data.answeredAt).toLocaleString() : "Pending"
+                }
+              />
               <Detail
                 label="Duration"
                 value={call.data.durationSeconds ? `${call.data.durationSeconds}s` : "Pending"}
@@ -124,7 +142,52 @@ export default function CallDetailsPage() {
                 label="Phone Number"
                 value={call.data.phoneNumber.friendlyName ?? call.data.phoneNumber.phoneNumber}
               />
+              <Detail
+                label="Conversation"
+                value={call.data.conversationId ? call.data.conversationId : "Not linked yet"}
+              />
               <Detail label="Created" value={new Date(call.data.createdAt).toLocaleString()} />
+            </div>
+          </section>
+
+          <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-center gap-3">
+              <Clock3 className="h-5 w-5 text-zinc-500" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-semibold">Call Timeline</h2>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Chronological routing, realtime, recording, transcript, and conversation events.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6">
+              {timeline.isLoading ? <SkeletonBlock className="h-24" /> : null}
+              {!timeline.isLoading && timeline.data?.events.length === 0 ? (
+                <EmptyState
+                  icon={Clock3}
+                  title="No timeline events"
+                  description="Call lifecycle events will appear here as processing progresses."
+                />
+              ) : null}
+              <div className="space-y-3">
+                {timeline.data?.events.map((event) => (
+                  <div
+                    key={event.id}
+                    className="flex gap-3 rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+                  >
+                    <div className="mt-1 h-2.5 w-2.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">{event.title}</p>
+                        <p className="text-xs text-zinc-500">
+                          {new Date(event.occurredAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <p className="mt-1 text-xs text-zinc-500">{formatEventType(event.type)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
 
@@ -266,6 +329,11 @@ export default function CallDetailsPage() {
             />
             <TranscriptPanel loading={transcript.isLoading} transcript={transcript.data ?? null} />
           </section>
+
+          <ActionsPanel
+            loading={toolExecutions.isLoading}
+            executions={toolExecutions.data?.data ?? []}
+          />
         </>
       ) : (
         <EmptyState
@@ -275,6 +343,59 @@ export default function CallDetailsPage() {
         />
       )}
     </div>
+  );
+}
+
+function ActionsPanel({
+  loading,
+  executions,
+}: {
+  loading: boolean;
+  executions: Array<Awaited<ReturnType<typeof authApi.toolExecutions>>["data"][number]>;
+}) {
+  return (
+    <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="flex items-center gap-3">
+        <Wrench className="h-5 w-5 text-zinc-500" aria-hidden="true" />
+        <div>
+          <h2 className="text-base font-semibold">Actions Executed</h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Tool calls requested by the AI agent during this call.
+          </p>
+        </div>
+      </div>
+      <div className="mt-5">
+        {loading ? <SkeletonBlock className="h-24" /> : null}
+        {!loading && executions.length === 0 ? (
+          <p className="text-sm text-zinc-500">No business actions were executed for this call.</p>
+        ) : null}
+        <div className="space-y-3">
+          {executions.map((execution) => (
+            <div
+              key={execution.id}
+              className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">{execution.toolName}</p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {new Date(execution.createdAt).toLocaleString()}
+                  </p>
+                </div>
+                <span className="rounded-full border border-zinc-200 px-2 py-1 text-xs font-medium dark:border-zinc-800">
+                  {execution.status}
+                </span>
+              </div>
+              {execution.error ? (
+                <p className="mt-3 text-sm text-rose-600 dark:text-rose-300">
+                  {execution.error}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -322,14 +443,20 @@ function RecordingPanel({
           </p>
         ) : null}
         {recordings.map((recording) => (
-          <div key={recording.id} className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+          <div
+            key={recording.id}
+            className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-medium">{recording.fileName}</p>
                 <p className="mt-1 text-xs text-zinc-500">{recording.status}</p>
               </div>
               <div className="flex items-center gap-2">
-                <PlaybackButton recordingId={recording.id} disabled={recording.status !== "AVAILABLE"} />
+                <PlaybackButton
+                  recordingId={recording.id}
+                  disabled={recording.status !== "AVAILABLE"}
+                />
                 <Button
                   variant="outline"
                   size="icon"
@@ -385,7 +512,11 @@ function PlaybackButton({ recordingId, disabled }: { recordingId: string; disabl
   }
 
   return (
-    <Button variant="outline" disabled={disabled || access.isPending} onClick={() => access.mutate(recordingId)}>
+    <Button
+      variant="outline"
+      disabled={disabled || access.isPending}
+      onClick={() => access.mutate(recordingId)}
+    >
       Play
     </Button>
   );
@@ -398,6 +529,13 @@ function Detail({ label, value }: { label: string; value: string }) {
       <p className="mt-1 break-all text-sm font-medium">{value}</p>
     </div>
   );
+}
+
+function formatEventType(value: string) {
+  return value
+    .split("_")
+    .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
+    .join(" ");
 }
 
 function formatDuration(session: { connectedAt: string | null; disconnectedAt: string | null }) {

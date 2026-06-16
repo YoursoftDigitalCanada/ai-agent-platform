@@ -6,6 +6,7 @@ import { MemoryModule } from "../memory/memory.module";
 import { RagModule } from "../rag/rag.module";
 import { RecordingModule } from "../recording/recording.module";
 import { TenantModule } from "../tenant/tenant.module";
+import { ToolModule } from "../tool/tool.module";
 import { TwilioModule } from "../twilio/twilio.module";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
@@ -19,7 +20,15 @@ import { RealtimeSessionService } from "./realtime-session.service";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
 
 @Module({
-  imports: [AuthModule, TenantModule, RagModule, MemoryModule, TwilioModule, RecordingModule],
+  imports: [
+    AuthModule,
+    TenantModule,
+    RagModule,
+    MemoryModule,
+    TwilioModule,
+    RecordingModule,
+    ToolModule,
+  ],
   controllers: [RealtimeController],
   providers: [
     RealtimeGateway,

@@ -101,6 +101,28 @@ enum MessageType {
   TOOL_RESULT
 }
 
+enum ToolExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  REJECTED
+}
+
+enum LeadStatus {
+  NEW
+  QUALIFIED
+  CONTACTED
+  CLOSED
+}
+
+enum QueueStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
 enum MemoryFactType {
   USER_INFO
   BUSINESS_INFO
@@ -147,6 +169,21 @@ enum CallStatus {
   COMPLETED
   FAILED
   MISSED
+}
+
+enum CallSource {
+  VOICE
+  WIDGET
+  INTERNAL
+}
+
+enum CallEndReason {
+  CALLER_HANGUP
+  AI_HANGUP
+  TIMEOUT
+  ERROR
+  TRANSFER
+  UNKNOWN
 }
 
 enum CallSessionStatus {
@@ -219,6 +256,13 @@ model Organization {
   realtimeSessions     RealtimeSession[]
   callRecordings       CallRecording[]
   callTranscripts      CallTranscript[]
+  tools                Tool[]
+  toolExecutions       ToolExecution[]
+  appointmentRequests  AppointmentRequest[]
+  contacts             Contact[]
+  leads                Lead[]
+  emailQueue           EmailQueue[]
+  smsQueue             SmsQueue[]
   invitations          OrganizationInvitation[]
   auditEvents          AuditEvent[]
 
@@ -352,14 +396,17 @@ model Agent {
   updatedAt      DateTime    @updatedAt
   deletedAt      DateTime?
 
-  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  knowledgeBases   KnowledgeBase[]
-  ragSearchEvents  RagSearchEvent[]
-  conversations    Conversation[]
-  widgets          Widget[]
-  phoneNumbers     PhoneNumber[]
-  calls            Call[]
-  realtimeSessions RealtimeSession[]
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  knowledgeBases      KnowledgeBase[]
+  ragSearchEvents     RagSearchEvent[]
+  conversations       Conversation[]
+  widgets             Widget[]
+  phoneNumbers        PhoneNumber[]
+  calls               Call[]
+  realtimeSessions    RealtimeSession[]
+  toolExecutions      ToolExecution[]
+  appointmentRequests AppointmentRequest[]
+  leads               Lead[]
 
   @@index([organizationId])
   @@index([status])
@@ -400,29 +447,41 @@ model PhoneNumber {
 }
 
 model Call {
-  id              String        @id @default(uuid())
-  organizationId  String
-  agentId         String
-  phoneNumberId   String
-  twilioCallSid   String        @unique
-  callerNumber    String
-  calledNumber    String
-  direction       CallDirection
-  status          CallStatus    @default(RINGING)
-  startedAt       DateTime      @default(now())
-  endedAt         DateTime?
-  durationSeconds Int?
-  metadata        Json          @default("{}")
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id               String        @id @default(uuid())
+  organizationId   String
+  agentId          String
+  phoneNumberId    String
+  conversationId   String?       @unique
+  callRecordingId  String?       @unique
+  callTranscriptId String?       @unique
+  twilioCallSid    String        @unique
+  callerNumber     String
+  calledNumber     String
+  direction        CallDirection
+  status           CallStatus    @default(RINGING)
+  startedAt        DateTime      @default(now())
+  answeredAt       DateTime?
+  endedAt          DateTime?
+  durationSeconds  Int?
+  endReason        CallEndReason @default(UNKNOWN)
+  source           CallSource    @default(VOICE)
+  metadata         Json          @default("{}")
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
-  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  agent            Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  phoneNumber      PhoneNumber       @relation(fields: [phoneNumberId], references: [id], onDelete: Cascade)
-  sessions         CallSession[]
-  realtimeSessions RealtimeSession[]
-  recordings       CallRecording[]
-  transcripts      CallTranscript[]
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agent               Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  phoneNumber         PhoneNumber          @relation(fields: [phoneNumberId], references: [id], onDelete: Cascade)
+  conversation        Conversation?        @relation("CallConversation", fields: [conversationId], references: [id], onDelete: SetNull)
+  callRecording       CallRecording?       @relation("CallLatestRecording", fields: [callRecordingId], references: [id], onDelete: SetNull)
+  callTranscript      CallTranscript?      @relation("CallLatestTranscript", fields: [callTranscriptId], references: [id], onDelete: SetNull)
+  sessions            CallSession[]
+  realtimeSessions    RealtimeSession[]
+  recordings          CallRecording[]
+  transcripts         CallTranscript[]
+  toolExecutions      ToolExecution[]
+  appointmentRequests AppointmentRequest[]
+  leads               Lead[]
 
   @@index([organizationId])
   @@index([phoneNumberId])
@@ -430,6 +489,14 @@ model Call {
   @@index([twilioCallSid])
   @@index([status])
   @@index([startedAt])
+  @@index([conversationId])
+  @@index([callRecordingId])
+  @@index([callTranscriptId])
+  @@index([source])
+  @@index([endReason])
+  @@index([organizationId, startedAt])
+  @@index([organizationId, startedAt, id])
+  @@index([organizationId, status, startedAt])
   @@map("calls")
 }
 
@@ -481,6 +548,7 @@ model CallRecording {
   call         Call            @relation(fields: [callId], references: [id], onDelete: Cascade)
   callSession  CallSession     @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
   transcript   CallTranscript?
+  callLogs     Call[]          @relation("CallLatestRecording")
 
   @@unique([callSessionId])
   @@index([organizationId])
@@ -518,6 +586,7 @@ model CallTranscript {
   callRecording CallRecording           @relation(fields: [callRecordingId], references: [id], onDelete: Cascade)
   conversation  Conversation?           @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   segments      CallTranscriptSegment[]
+  callLogs      Call[]                  @relation("CallLatestTranscript")
 
   @@index([organizationId])
   @@index([callId])
@@ -824,13 +893,19 @@ model Conversation {
   updatedAt      DateTime            @updatedAt
   deletedAt      DateTime?
 
-  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  agent           Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  messages        Message[]
-  memories        ConversationMemory[]
-  memoryFacts     MemoryFact[]
-  realtimeSession RealtimeSession?
-  callTranscripts CallTranscript[]
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agent               Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  messages            Message[]
+  memories            ConversationMemory[]
+  memoryFacts         MemoryFact[]
+  realtimeSession     RealtimeSession?
+  callTranscripts     CallTranscript[]
+  callLogs            Call[]               @relation("CallConversation")
+  toolExecutions      ToolExecution[]
+  appointmentRequests AppointmentRequest[]
+  leads               Lead[]
+  emailQueue          EmailQueue[]
+  smsQueue            SmsQueue[]
 
   @@index([organizationId])
   @@index([agentId])
@@ -911,6 +986,182 @@ model Message {
   @@index([createdAt])
   @@index([deletedAt])
   @@map("messages")
+}
+
+model Tool {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  displayName    String
+  description    String   @db.Text
+  enabled        Boolean  @default(true)
+  schema         Json
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([name])
+  @@index([enabled])
+  @@map("tools")
+}
+
+model ToolExecution {
+  id             String              @id @default(uuid())
+  organizationId String
+  callId         String?
+  conversationId String?
+  agentId        String?
+  toolName       String
+  status         ToolExecutionStatus @default(PENDING)
+  input          Json
+  output         Json?
+  error          String?             @db.Text
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  call         Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  agent        Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([conversationId])
+  @@index([callId])
+  @@index([agentId])
+  @@index([toolName])
+  @@index([status])
+  @@index([createdAt])
+  @@map("tool_executions")
+}
+
+model AppointmentRequest {
+  id             String    @id @default(uuid())
+  organizationId String
+  conversationId String?
+  callId         String?
+  agentId        String?
+  name           String
+  phone          String
+  email          String?
+  preferredDate  DateTime?
+  notes          String?   @db.Text
+  status         String    @default("REQUESTED")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  call         Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
+  agent        Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([conversationId])
+  @@index([callId])
+  @@index([agentId])
+  @@index([phone])
+  @@index([email])
+  @@index([createdAt])
+  @@map("appointment_requests")
+}
+
+model Contact {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  phone          String?
+  email          String?
+  company        String?
+  notes          String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads        Lead[]
+
+  @@unique([organizationId, phone])
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([phone])
+  @@index([email])
+  @@map("contacts")
+}
+
+model Lead {
+  id             String     @id @default(uuid())
+  organizationId String
+  contactId      String
+  conversationId String?
+  callId         String?
+  agentId        String?
+  source         String     @default("AI_AGENT")
+  status         LeadStatus @default(NEW)
+  notes          String?    @db.Text
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  call         Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
+  agent        Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, contactId, source])
+  @@index([organizationId])
+  @@index([contactId])
+  @@index([conversationId])
+  @@index([callId])
+  @@index([agentId])
+  @@index([status])
+  @@index([source])
+  @@index([createdAt])
+  @@map("leads")
+}
+
+model EmailQueue {
+  id             String      @id @default(uuid())
+  organizationId String
+  conversationId String?
+  to             String
+  subject        String
+  body           String      @db.Text
+  status         QueueStatus @default(PENDING)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([conversationId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("email_queue")
+}
+
+model SmsQueue {
+  id             String      @id @default(uuid())
+  organizationId String
+  conversationId String?
+  phone          String
+  message        String      @db.Text
+  status         QueueStatus @default(PENDING)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([conversationId])
+  @@index([phone])
+  @@index([status])
+  @@index([createdAt])
+  @@map("sms_queue")
 }
 
 model FaqEntry {

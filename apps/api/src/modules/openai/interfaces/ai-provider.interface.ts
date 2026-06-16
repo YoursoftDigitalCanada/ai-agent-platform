@@ -3,10 +3,38 @@ export interface AiMessage {
   content: string;
 }
 
+export interface AiToolDefinition {
+  type: "function";
+  name: string;
+  description: string;
+  parameters: {
+    type: "object";
+    properties: Record<string, unknown>;
+    required?: string[];
+    additionalProperties?: boolean;
+  };
+}
+
+export interface AiToolCall {
+  id?: string;
+  callId: string;
+  name: string;
+  arguments: unknown;
+}
+
+export interface AiToolResult {
+  success: boolean;
+  message: string;
+  data?: unknown;
+  executionId?: string;
+}
+
 export interface GenerateResponseInput {
   instructions: string;
   messages: AiMessage[];
   user?: string;
+  tools?: AiToolDefinition[];
+  executeTool?: (toolCall: AiToolCall) => Promise<AiToolResult>;
 }
 
 export interface TokenUsage {
@@ -20,6 +48,12 @@ export interface GenerateResponseResult {
   model: string;
   tokenUsage: TokenUsage;
   raw: unknown;
+  toolCalls?: Array<{
+    callId: string;
+    name: string;
+    executionId?: string;
+    success: boolean;
+  }>;
 }
 
 export interface TranscriptionSegment {

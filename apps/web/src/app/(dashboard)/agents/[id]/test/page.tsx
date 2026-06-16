@@ -786,6 +786,7 @@ function responseFromMessage(message?: MessageSummary): SendChatMessageResponse 
       knowledgeBaseIds: metadata.knowledgeBaseIds ?? [],
       memoryUsed: Boolean(metadata.memoryUsed),
       memoryFactCount: metadata.memoryFactCount ?? 0,
+      toolCalls: [],
     },
   };
 }

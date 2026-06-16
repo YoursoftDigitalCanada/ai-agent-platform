@@ -9,6 +9,7 @@ import { RealtimeSessionService, voiceTenant } from "./realtime-session.service"
 import type { OpenAiRealtimeEvent, RealtimeConnection } from "./realtime.types";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
+import { ToolExecutorService } from "../tool/tool-executor.service";
 
 interface PlaybackState {
   itemId: string;
@@ -25,6 +26,7 @@ export class RealtimeEventProcessor {
   private readonly speechStoppedAt = new Map<string, number>();
   private readonly turnStartedAt = new Map<string, number>();
   private readonly playback = new Map<string, PlaybackState>();
+  private readonly processedToolCalls = new Set<string>();
 
   constructor(
     private readonly config: ConfigService,
@@ -35,6 +37,7 @@ export class RealtimeEventProcessor {
     private readonly retrieval: RetrievalService,
     private readonly persistence: DeferredPersistenceService,
     private readonly metrics: RealtimeMetricsService,
+    private readonly toolExecutor: ToolExecutorService,
   ) {}
 
   async process(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
@@ -113,6 +116,22 @@ export class RealtimeEventProcessor {
           }
         }
         return;
+      case "response.function_call_arguments.done":
+        await this.handleToolCall(connection, {
+          callId: event.call_id,
+          name: event.name,
+          arguments: event.arguments,
+        });
+        return;
+      case "response.output_item.done":
+        if (event.item?.type === "function_call") {
+          await this.handleToolCall(connection, {
+            callId: event.item.call_id,
+            name: event.item.name,
+            arguments: event.item.arguments,
+          });
+        }
+        return;
       case "response.completed":
       case "response.done":
         await this.persistAssistantResponse(connection, event);
@@ -132,6 +151,11 @@ export class RealtimeEventProcessor {
     this.speechStoppedAt.delete(streamSid);
     this.turnStartedAt.delete(streamSid);
     this.playback.delete(streamSid);
+    for (const callId of this.processedToolCalls) {
+      if (callId.startsWith(`${streamSid}:`)) {
+        this.processedToolCalls.delete(callId);
+      }
+    }
   }
 
   private async handleCallerTranscript(connection: RealtimeConnection, transcript: string) {
@@ -234,6 +258,49 @@ export class RealtimeEventProcessor {
     this.responseStartedAt.delete(connection.streamSid);
   }
 
+  private async handleToolCall(
+    connection: RealtimeConnection,
+    toolCall: { callId?: string; name?: string; arguments?: string },
+  ) {
+    if (!toolCall.callId || !toolCall.name) {
+      return;
+    }
+    const idempotencyKey = `${connection.streamSid}:${toolCall.callId}`;
+    if (this.processedToolCalls.has(idempotencyKey)) {
+      return;
+    }
+    this.processedToolCalls.add(idempotencyKey);
+
+    this.persistence.enqueue(async () => {
+      const { result, execution } = await this.toolExecutor.execute({
+        toolName: toolCall.name!,
+        input: parseToolArguments(toolCall.arguments),
+        context: {
+          tenant: voiceTenant(connection.context.organizationId),
+          organizationId: connection.context.organizationId,
+          agentId: connection.context.agentId,
+          conversationId: connection.conversationId,
+          callId: connection.context.callId,
+          source: "VOICE",
+        },
+      });
+      this.connections.send(connection.streamSid, {
+        type: "conversation.item.create",
+        item: {
+          type: "function_call_output",
+          call_id: toolCall.callId,
+          output: JSON.stringify({
+            success: result.success,
+            message: result.message,
+            data: "data" in result ? result.data ?? null : null,
+            executionId: execution.id,
+          }),
+        },
+      });
+      this.connections.send(connection.streamSid, { type: "response.create" });
+    });
+  }
+
   private async handleError(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
     const reason = event.error?.message ?? "OpenAI Realtime error.";
     this.logger.error(`OpenAI Realtime failure for ${connection.streamSid}: ${reason}`);
@@ -311,4 +378,15 @@ function buildKnowledgeContext(
 
 function readError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
+}
+
+function parseToolArguments(value: string | undefined): unknown {
+  if (!value) {
+    return {};
+  }
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
 }

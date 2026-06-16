@@ -16,7 +16,11 @@ describe("CallService", () => {
   it("lists calls with tenant-scoped filters", async () => {
     const deps = createDependencies();
     deps.calls.list.mockResolvedValue({ total: 1, data: [callFixture()] });
-    const service = new CallService(deps.calls as never);
+    const service = new CallService(
+      deps.calls as never,
+      deps.search as never,
+      deps.analytics as never,
+    );
 
     const result = await service.list(context, {
       page: 2,
@@ -44,7 +48,11 @@ describe("CallService", () => {
   it("blocks cross-tenant call details", async () => {
     const deps = createDependencies();
     deps.calls.findById.mockResolvedValue(null);
-    const service = new CallService(deps.calls as never);
+    const service = new CallService(
+      deps.calls as never,
+      deps.search as never,
+      deps.analytics as never,
+    );
 
     await expect(service.getById(context, "call-1")).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -55,6 +63,20 @@ function createDependencies() {
     calls: {
       list: jest.fn(),
       findById: jest.fn(),
+      stats: jest.fn(),
+    },
+    search: {
+      toRepositoryOptions: jest.fn((_organizationId, query) => ({
+        organizationId: "org-1",
+        page: query.page ?? 1,
+        limit: query.limit ?? 20,
+        search: query.search,
+        status: query.status,
+        agentId: query.agentId,
+        phoneNumberId: query.phoneNumberId,
+      })),
+    },
+    analytics: {
       stats: jest.fn(),
     },
   };

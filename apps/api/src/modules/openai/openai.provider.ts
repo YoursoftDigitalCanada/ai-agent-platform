@@ -1,6 +1,8 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { openAsBlob } from "node:fs";
 import type {
+  AiToolCall,
+  AiToolResult,
   AiProvider,
   GenerateResponseInput,
   GenerateResponseResult,
@@ -18,6 +20,11 @@ interface ResponsesApiResponse {
     total_tokens?: number;
   };
   output?: Array<{
+    id?: string;
+    type?: string;
+    call_id?: string;
+    name?: string;
+    arguments?: string;
     content?: Array<{ text?: string }>;
   }>;
 }
@@ -48,37 +55,57 @@ export class OpenAiProvider implements AiProvider {
     const model = this.openaiConfig.responseModel();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.openaiConfig.timeoutMs());
+    const baseMessages = input.messages.map((message) => ({
+      role: message.role,
+      content: [{ type: "input_text", text: message.content }],
+    }));
+    const executedTools: GenerateResponseResult["toolCalls"] = [];
+    let responseBody: ResponsesApiResponse | null = null;
 
-    let response: Response;
     try {
-      response = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.openaiConfig.apiKey()}`,
-          "Content-Type": "application/json",
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
+      let responseInput: unknown[] = baseMessages;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        responseBody = await this.createResponse({
           model,
           instructions: input.instructions,
-          input: input.messages.map((message) => ({
-            role: message.role,
-            content: [{ type: "input_text", text: message.content }],
-          })),
+          responseInput,
           user: input.user,
-        }),
-      });
+          tools: input.tools,
+          signal: controller.signal,
+        });
+
+        const toolCalls = extractToolCalls(responseBody);
+        if (!toolCalls.length || !input.executeTool) {
+          break;
+        }
+
+        const outputs = await Promise.all(
+          toolCalls.map(async (toolCall) => {
+            const result = await input.executeTool!(toolCall);
+            executedTools.push({
+              callId: toolCall.callId,
+              name: toolCall.name,
+              executionId: result.executionId,
+              success: result.success,
+            });
+            return toFunctionCallOutput(toolCall, result);
+          }),
+        );
+        responseInput = [...baseMessages, ...toolCallItems(responseBody), ...outputs];
+      }
     } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        throw error;
+      }
       throw new ServiceUnavailableException(readNetworkError(error));
     } finally {
       clearTimeout(timeout);
     }
 
-    if (!response.ok) {
-      throw new ServiceUnavailableException(readOpenAiStatusMessage(response.status));
+    const body = responseBody;
+    if (!body) {
+      throw new ServiceUnavailableException("AI response generation failed. Please try again.");
     }
-
-    const body = (await response.json()) as ResponsesApiResponse;
     const content = body.output_text ?? extractOutputText(body);
     if (!content) {
       throw new ServiceUnavailableException("AI response was empty. Please try again.");
@@ -93,7 +120,41 @@ export class OpenAiProvider implements AiProvider {
         totalTokens: body.usage?.total_tokens ?? 0,
       },
       raw: { id: body.id },
+      toolCalls: executedTools,
     };
+  }
+
+  private async createResponse(input: {
+    model: string;
+    instructions: string;
+    responseInput: unknown[];
+    user?: string;
+    tools?: GenerateResponseInput["tools"];
+    signal: AbortSignal;
+  }) {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.openaiConfig.apiKey()}`,
+        "Content-Type": "application/json",
+      },
+      signal: input.signal,
+      body: JSON.stringify({
+        model: input.model,
+        instructions: input.instructions,
+        input: input.responseInput,
+        user: input.user,
+        ...(input.tools?.length
+          ? { tools: input.tools, parallel_tool_calls: true }
+          : {}),
+      }),
+    });
+
+    if (!response.ok) {
+      throw new ServiceUnavailableException(readOpenAiStatusMessage(response.status));
+    }
+
+    return (await response.json()) as ResponsesApiResponse;
   }
 
   async generateEmbedding(input: { texts: string[]; user?: string }) {
@@ -187,6 +248,45 @@ function extractOutputText(body: ResponsesApiResponse): string | null {
     .join("\n")
     .trim();
   return text || null;
+}
+
+function extractToolCalls(body: ResponsesApiResponse): AiToolCall[] {
+  return (body.output ?? [])
+    .filter((item) => item.type === "function_call" && item.call_id && item.name)
+    .map((item) => ({
+      id: item.id,
+      callId: item.call_id!,
+      name: item.name!,
+      arguments: parseToolArguments(item.arguments),
+    }));
+}
+
+function toolCallItems(body: ResponsesApiResponse) {
+  return (body.output ?? []).filter((item) => item.type === "function_call");
+}
+
+function toFunctionCallOutput(toolCall: AiToolCall, result: AiToolResult) {
+  return {
+    type: "function_call_output",
+    call_id: toolCall.callId,
+    output: JSON.stringify({
+      success: result.success,
+      message: result.message,
+      data: result.data ?? null,
+      executionId: result.executionId,
+    }),
+  };
+}
+
+function parseToolArguments(value: string | undefined): unknown {
+  if (!value) {
+    return {};
+  }
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
 }
 
 function readOpenAiStatusMessage(status: number): string {

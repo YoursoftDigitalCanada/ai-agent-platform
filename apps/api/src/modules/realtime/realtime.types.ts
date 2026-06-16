@@ -29,7 +29,17 @@ export interface OpenAiRealtimeEvent {
   session?: { id?: string };
   delta?: string;
   transcript?: string;
-  item?: { id?: string; type?: string; role?: string };
+  item?: {
+    id?: string;
+    type?: string;
+    role?: string;
+    call_id?: string;
+    name?: string;
+    arguments?: string;
+  };
+  call_id?: string;
+  name?: string;
+  arguments?: string;
   response?: {
     id?: string;
     usage?: {

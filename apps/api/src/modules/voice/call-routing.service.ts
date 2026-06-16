@@ -8,7 +8,10 @@ import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 export class CallRoutingService {
   private readonly cache = new Map<
     string,
-    { value: Awaited<ReturnType<PhoneNumberRepository["findRoutableByPhoneNumber"]>>; expiresAt: number }
+    {
+      value: Awaited<ReturnType<PhoneNumberRepository["findRoutableByPhoneNumber"]>>;
+      expiresAt: number;
+    }
   >();
 
   constructor(
@@ -28,8 +31,7 @@ export class CallRoutingService {
     const value = await this.phoneNumbers.findRoutableByPhoneNumber(normalized);
     this.cache.set(normalized, {
       value,
-      expiresAt:
-        Date.now() + (this.config.get<number>("voice.routingCacheTtlMs") ?? 30_000),
+      expiresAt: Date.now() + (this.config.get<number>("voice.routingCacheTtlMs") ?? 30_000),
     });
     return value;
   }

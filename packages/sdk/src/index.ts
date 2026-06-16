@@ -16,6 +16,8 @@ import type {
   CallListQuery,
   CallListResponse,
   CallSessionSummary,
+  CallTimelineResponse,
+  CallExportFormat,
   RealtimeSessionSummary,
   CreateAgentInput,
   CreateConversationInput,
@@ -75,6 +77,11 @@ import type {
   UpdateOrganizationInput,
   UpdateWidgetInput,
   TwilioConnectionResponse,
+  ToolExecutionListQuery,
+  ToolExecutionListResponse,
+  ToolStats,
+  ToolSummary,
+  UpdateToolStatusInput,
   VoiceDashboardStats,
   WidgetDetails,
   WidgetListQuery,
@@ -579,6 +586,14 @@ export class ApiClient {
     return this.request<CallDetails>(`/voice/calls/${callId}`);
   }
 
+  async callTimeline(callId: string): Promise<CallTimelineResponse> {
+    return this.request<CallTimelineResponse>(`/voice/calls/${callId}/timeline`);
+  }
+
+  async exportCalls(query: CallListQuery = {}, format: CallExportFormat = "csv"): Promise<Blob> {
+    return this.requestBlob(`/voice/calls/export${toQuerySuffix({ ...query, format })}`);
+  }
+
   async callSessions(callId: string): Promise<CallSessionSummary[]> {
     return this.request<CallSessionSummary[]>(`/voice/calls/${callId}/sessions`);
   }
@@ -605,12 +620,8 @@ export class ApiClient {
     });
   }
 
-  async callTranscripts(
-    query: CallTranscriptListQuery = {},
-  ): Promise<CallTranscriptListResponse> {
-    return this.request<CallTranscriptListResponse>(
-      `/voice/transcripts${toQuerySuffix(query)}`,
-    );
+  async callTranscripts(query: CallTranscriptListQuery = {}): Promise<CallTranscriptListResponse> {
+    return this.request<CallTranscriptListResponse>(`/voice/transcripts${toQuerySuffix(query)}`);
   }
 
   async callTranscript(transcriptId: string): Promise<CallTranscriptDetails> {
@@ -622,9 +633,7 @@ export class ApiClient {
   }
 
   async callTranscriptSegments(transcriptId: string): Promise<CallTranscriptSegment[]> {
-    return this.request<CallTranscriptSegment[]>(
-      `/voice/transcripts/${transcriptId}/segments`,
-    );
+    return this.request<CallTranscriptSegment[]>(`/voice/transcripts/${transcriptId}/segments`);
   }
 
   async reprocessCallTranscript(
@@ -664,6 +673,25 @@ export class ApiClient {
     });
   }
 
+  async tools(): Promise<ToolSummary[]> {
+    return this.request<ToolSummary[]>("/tools");
+  }
+
+  async updateTool(name: string, input: UpdateToolStatusInput): Promise<ToolSummary> {
+    return this.request<ToolSummary>(`/tools/${name}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async toolExecutions(query: ToolExecutionListQuery = {}): Promise<ToolExecutionListResponse> {
+    return this.request<ToolExecutionListResponse>(`/tools/executions${toQuerySuffix(query)}`);
+  }
+
+  async toolStats(): Promise<ToolStats> {
+    return this.request<ToolStats>("/tools/stats");
+  }
+
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = this.getAccessToken ? await this.getAccessToken() : null;
     const headers = new Headers(init.headers);
@@ -690,6 +718,31 @@ export class ApiClient {
     }
 
     return response.json() as Promise<T>;
+  }
+
+  async requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+    const token = this.getAccessToken ? await this.getAccessToken() : null;
+    const headers = new Headers(init.headers);
+
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => null);
+      const message =
+        typeof errorBody?.message === "string"
+          ? errorBody.message
+          : `API request failed with status ${response.status}`;
+      throw new Error(message);
+    }
+
+    return response.blob();
   }
 }
 

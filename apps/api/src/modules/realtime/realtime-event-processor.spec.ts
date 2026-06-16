@@ -34,6 +34,9 @@ describe("RealtimeEventProcessor", () => {
     observe: jest.fn(),
     increment: jest.fn(),
   };
+  const toolExecutor = {
+    execute: jest.fn(),
+  };
   const processor = new RealtimeEventProcessor(
     config as never,
     connections as never,
@@ -43,6 +46,7 @@ describe("RealtimeEventProcessor", () => {
     retrieval as never,
     persistence as never,
     metrics as never,
+    toolExecutor as never,
   );
   const connection = {
     realtimeSessionId: "realtime-1",

@@ -5,6 +5,7 @@ import { MessageRepository } from "../conversation/repositories/message.reposito
 import { MemoryModule } from "../memory/memory.module";
 import { RagModule } from "../rag/rag.module";
 import { TenantModule } from "../tenant/tenant.module";
+import { ToolModule } from "../tool/tool.module";
 import { ChatController } from "./chat.controller";
 import { ConversationContextService } from "./conversation-context.service";
 import { OpenAiConfigService } from "./openai-config.service";
@@ -13,7 +14,7 @@ import { PromptAssemblyService } from "./prompt-assembly.service";
 import { ResponseGenerationService } from "./response-generation.service";
 
 @Module({
-  imports: [AuthModule, TenantModule, RagModule, MemoryModule],
+  imports: [AuthModule, TenantModule, RagModule, MemoryModule, ToolModule],
   controllers: [ChatController],
   providers: [
     OpenAiConfigService,
@@ -24,6 +25,6 @@ import { ResponseGenerationService } from "./response-generation.service";
     ConversationRepository,
     MessageRepository,
   ],
-  exports: [OpenAiProvider, OpenAiConfigService],
+  exports: [OpenAiProvider, OpenAiConfigService, ResponseGenerationService],
 })
 export class OpenAiModule {}

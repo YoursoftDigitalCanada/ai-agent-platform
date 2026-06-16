@@ -34,8 +34,7 @@ export class VoiceService {
       realtimeStats,
       recordingStats,
       transcriptStats,
-    ] =
-      await Promise.all([
+    ] = await Promise.all([
       this.phoneNumbers.analytics(context),
       this.calls.stats(context),
       this.sessions.stats(context),

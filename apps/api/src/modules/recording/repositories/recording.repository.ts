@@ -44,7 +44,11 @@ export class RecordingRepository {
 
   markProcessing(organizationId: string, recordingId: string) {
     return this.prisma.callRecording.updateMany({
-      where: { id: recordingId, organizationId, status: { in: ["RECORDING", "PENDING", "FAILED"] } },
+      where: {
+        id: recordingId,
+        organizationId,
+        status: { in: ["RECORDING", "PENDING", "FAILED"] },
+      },
       data: { status: "PROCESSING" },
     });
   }
@@ -59,36 +63,45 @@ export class RecordingRepository {
       fileSizeBytes: number;
     },
   ) {
-    return this.prisma.callRecording.update({
-      where: { id: recordingId, organizationId },
-      data: {
-        ...input,
-        status: "AVAILABLE",
-        recordingCompletedAt: new Date(),
-      },
-      include: this.defaultInclude(),
+    return this.prisma.$transaction(async (tx) => {
+      const recording = await tx.callRecording.update({
+        where: { id: recordingId, organizationId },
+        data: {
+          ...input,
+          status: "AVAILABLE",
+          recordingCompletedAt: new Date(),
+        },
+        include: this.defaultInclude(),
+      });
+      await tx.call.updateMany({
+        where: { id: recording.callId, organizationId },
+        data: { callRecordingId: recording.id },
+      });
+      return recording;
     });
   }
 
   markFailed(organizationId: string, recordingId: string, reason: string) {
-    return this.prisma.callRecording.updateMany({
-      where: { id: recordingId, organizationId, status: { not: "DELETED" } },
-      data: {
-        status: "FAILED",
-        storageProvider: null,
-        storagePath: null,
-      },
-    }).then((result) =>
-      result.count > 0
-        ? this.createAuditEvent({
-            organizationId,
-            action: "recording.failed",
-            entityType: "CallRecording",
-            entityId: recordingId,
-            metadata: { reason },
-          })
-        : null,
-    );
+    return this.prisma.callRecording
+      .updateMany({
+        where: { id: recordingId, organizationId, status: { not: "DELETED" } },
+        data: {
+          status: "FAILED",
+          storageProvider: null,
+          storagePath: null,
+        },
+      })
+      .then((result) =>
+        result.count > 0
+          ? this.createAuditEvent({
+              organizationId,
+              action: "recording.failed",
+              entityType: "CallRecording",
+              entityId: recordingId,
+              metadata: { reason },
+            })
+          : null,
+      );
   }
 
   markDeleted(organizationId: string, recordingId: string) {

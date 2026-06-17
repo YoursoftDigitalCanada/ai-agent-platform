@@ -128,7 +128,7 @@ describe("RealtimeGateway reliability", () => {
     expect(gateway.has("MZFAIL")).toBe(false);
   });
 
-  it("configures OpenAI Realtime with g711_ulaw for Twilio media streams", async () => {
+  it("configures OpenAI Realtime with PCMU for Twilio media streams", async () => {
     agentContext.load.mockResolvedValue(contextFor("MZFORMAT"));
     sessions.create.mockResolvedValue({
       session: { id: "realtime-format" },
@@ -150,10 +150,10 @@ describe("RealtimeGateway reliability", () => {
         session: expect.objectContaining({
           audio: expect.objectContaining({
             input: expect.objectContaining({
-              format: { type: "g711_ulaw" },
+              format: { type: "audio/pcmu" },
             }),
             output: expect.objectContaining({
-              format: { type: "g711_ulaw" },
+              format: { type: "audio/pcmu" },
             }),
           }),
         }),

@@ -99,7 +99,7 @@ export class RealtimeGateway implements OnModuleDestroy {
           ...(tools.length ? { tools, tool_choice: "auto" } : {}),
           audio: {
             input: {
-              format: { type: "g711_ulaw" },
+              format: { type: "audio/pcmu" },
               transcription: {
                 model:
                   this.config.get<string>("openai.realtimeTranscriptionModel") ??
@@ -118,7 +118,7 @@ export class RealtimeGateway implements OnModuleDestroy {
               },
             },
             output: {
-              format: { type: "g711_ulaw" },
+              format: { type: "audio/pcmu" },
               voice: context.voice,
             },
           },

@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { LoggerModule } from "nestjs-pino";
 import { AnalyticsModule } from "./modules/analytics/analytics.module";
 import { AgentModule } from "./modules/agent/agent.module";
+import { AppointmentModule } from "./modules/appointment/appointment.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { BillingModule } from "./modules/billing/billing.module";
 import { ConversationModule } from "./modules/conversation/conversation.module";
@@ -84,6 +85,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     StorageModule,
     AnalyticsModule,
     WidgetModule,
+    AppointmentModule,
     HealthModule,
   ],
 })

@@ -3,6 +3,12 @@ import type {
   AgentDetails,
   AgentListQuery,
   AgentListResponse,
+  AppointmentDetails,
+  AppointmentListQuery,
+  AppointmentListResponse,
+  AvailabilityRule,
+  AvailabilitySlot,
+  AvailabilitySlotsQuery,
   CallDetails,
   CallRecordingDetails,
   CallRecordingDownloadAccess,
@@ -19,6 +25,8 @@ import type {
   CallExportFormat,
   RealtimeSessionSummary,
   CreateAgentInput,
+  CreateAppointmentInput,
+  CreateAvailabilityInput,
   CreateConversationInput,
   CreateDocumentInput,
   CreateFaqInput,
@@ -69,6 +77,8 @@ import type {
   SendChatMessageInput,
   SendChatMessageResponse,
   UpdateAgentInput,
+  UpdateAppointmentInput,
+  UpdateAvailabilityInput,
   UpdateDocumentInput,
   UpdateFaqInput,
   UpdateKnowledgeBaseInput,
@@ -228,6 +238,47 @@ export const authApi = {
     return apiRequest<AgentDetails>(`/agents/${agentId}/duplicate`, {
       method: "POST",
     });
+  },
+  appointments(query: AppointmentListQuery = {}) {
+    return apiRequest<AppointmentListResponse>(`/appointments${toQuerySuffix(query)}`);
+  },
+  appointment(appointmentId: string) {
+    return apiRequest<AppointmentDetails>(`/appointments/${appointmentId}`);
+  },
+  createAppointment(input: CreateAppointmentInput) {
+    return apiRequest<AppointmentDetails>("/appointments", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updateAppointment(appointmentId: string, input: UpdateAppointmentInput) {
+    return apiRequest<AppointmentDetails>(`/appointments/${appointmentId}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  cancelAppointment(appointmentId: string) {
+    return apiRequest<AppointmentDetails>(`/appointments/${appointmentId}`, {
+      method: "DELETE",
+    });
+  },
+  availability() {
+    return apiRequest<AvailabilityRule[]>("/availability");
+  },
+  createAvailability(input: CreateAvailabilityInput) {
+    return apiRequest<AvailabilityRule>("/availability", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updateAvailability(availabilityId: string, input: UpdateAvailabilityInput) {
+    return apiRequest<AvailabilityRule>(`/availability/${availabilityId}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  availabilitySlots(query: AvailabilitySlotsQuery) {
+    return apiRequest<AvailabilitySlot[]>(`/availability/slots${toQuerySuffix(query)}`);
   },
   knowledgeBases(query: KnowledgeBaseListQuery = {}) {
     return apiRequest<KnowledgeBaseListResponse>(`/knowledge-bases${toQuerySuffix(query)}`);

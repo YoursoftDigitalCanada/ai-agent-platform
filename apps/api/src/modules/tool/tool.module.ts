@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AppointmentModule } from "../appointment/appointment.module";
 import { AuthModule } from "../auth/auth.module";
 import { ConversationRepository } from "../conversation/repositories/conversation.repository";
 import { MessageRepository } from "../conversation/repositories/message.repository";
@@ -13,7 +14,7 @@ import { ToolService } from "./tool.service";
 import { ToolValidationService } from "./tool-validation.service";
 
 @Module({
-  imports: [AuthModule, TenantModule],
+  imports: [AuthModule, TenantModule, AppointmentModule],
   controllers: [ToolController],
   providers: [
     BuiltInToolsFactory,

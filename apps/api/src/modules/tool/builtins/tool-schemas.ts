@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { ToolJsonSchema } from "../tool.types";
 
 export const bookAppointmentSchema = z.object({
-  name: z.string().min(1).max(120),
+  customerName: z.string().min(1).max(120),
   phone: z.string().min(7).max(32),
-  email: z.string().email().optional(),
-  preferredDate: z.string().datetime().optional(),
+  email: z.string().email(),
+  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  preferredTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  timezone: z.string().min(1).max(80),
   notes: z.string().max(2000).optional(),
 });
 
@@ -49,17 +51,24 @@ export function objectSchema(
 export const builtInJsonSchemas = {
   bookAppointment: objectSchema(
     {
-      name: { type: "string", description: "Customer full name." },
+      customerName: { type: "string", description: "Customer full name." },
       phone: { type: "string", description: "Customer phone number." },
       email: { type: "string", format: "email", description: "Customer email address." },
       preferredDate: {
         type: "string",
-        format: "date-time",
-        description: "Requested appointment date and time in ISO 8601 format.",
+        description: "Requested appointment date as YYYY-MM-DD in the customer's timezone.",
+      },
+      preferredTime: {
+        type: "string",
+        description: "Requested appointment start time as HH:mm in 24-hour local time.",
+      },
+      timezone: {
+        type: "string",
+        description: "IANA timezone for the appointment, for example America/Toronto.",
       },
       notes: { type: "string", description: "Relevant appointment notes." },
     },
-    ["name", "phone"],
+    ["customerName", "phone", "email", "preferredDate", "preferredTime", "timezone"],
   ),
   sendEmail: objectSchema(
     {

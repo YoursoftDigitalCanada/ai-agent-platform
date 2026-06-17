@@ -10,6 +10,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/coverage/**",
       "**/generated/**",
+      "apps/api/scripts/**",
       "**/jest.config.*",
       "pnpm-lock.yaml"
     ]

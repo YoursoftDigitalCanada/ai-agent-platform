@@ -46,6 +46,8 @@ export type RecordingStatus =
 export type TranscriptStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
 export type SpeakerType = "USER" | "ASSISTANT" | "SYSTEM" | "UNKNOWN";
 export type ToolExecutionStatus = "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "REJECTED";
+export type AppointmentStatus = "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+export type AppointmentSource = "VOICE" | "CHAT" | "WIDGET" | "MANUAL";
 
 export interface OrganizationSummary {
   id: string;
@@ -149,6 +151,131 @@ export type UpdateAgentInput = Partial<CreateAgentInput>;
 export interface AgentOption {
   label: string;
   value: string;
+}
+
+export interface AppointmentSummary {
+  id: string;
+  organizationId: string;
+  agentId: string;
+  contactId: string | null;
+  conversationId: string | null;
+  callId: string | null;
+  title: string;
+  description: string | null;
+  status: AppointmentStatus;
+  timezone: string;
+  startTime: string;
+  endTime: string;
+  source: AppointmentSource;
+  confirmationNumber: string;
+  idempotencyKey: string | null;
+  notes: string | null;
+  metadata: unknown;
+  createdAt: string;
+  updatedAt: string;
+  agent?: { id: string; name: string; status: AgentStatus };
+  contact?: { id: string; name: string; phone: string | null; email: string | null } | null;
+  conversation?: {
+    id: string;
+    status: ConversationStatus;
+    channel: ConversationChannel;
+    source: ConversationSource;
+  } | null;
+  call?: {
+    id: string;
+    twilioCallSid: string;
+    callerNumber: string;
+    calledNumber: string;
+  } | null;
+}
+
+export type AppointmentDetails = AppointmentSummary;
+
+export interface AppointmentListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  data: AppointmentSummary[];
+}
+
+export interface AppointmentListQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: AppointmentStatus;
+  agentId?: string;
+  contactId?: string;
+  callId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+export interface CreateAppointmentInput {
+  agentId: string;
+  contactId?: string;
+  conversationId?: string;
+  callId?: string;
+  title: string;
+  description?: string;
+  status?: AppointmentStatus;
+  timezone: string;
+  preferredDate: string;
+  preferredTime: string;
+  durationMinutes?: number;
+  source?: AppointmentSource;
+  notes?: string;
+}
+
+export type UpdateAppointmentInput = Partial<
+  Pick<
+    CreateAppointmentInput,
+    | "title"
+    | "description"
+    | "status"
+    | "timezone"
+    | "preferredDate"
+    | "preferredTime"
+    | "durationMinutes"
+    | "notes"
+  >
+>;
+
+export interface AvailabilityRule {
+  id: string;
+  organizationId: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isEnabled: boolean;
+  timezone: string;
+  bufferBeforeMinutes: number;
+  bufferAfterMinutes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateAvailabilityInput {
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  isEnabled?: boolean;
+  timezone: string;
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+}
+
+export type UpdateAvailabilityInput = Partial<CreateAvailabilityInput>;
+
+export interface AvailabilitySlot {
+  startTime: string;
+  endTime: string;
+  timezone: string;
+}
+
+export interface AvailabilitySlotsQuery {
+  date: string;
+  agentId?: string;
+  durationMinutes?: number;
 }
 
 export interface WidgetSummary {

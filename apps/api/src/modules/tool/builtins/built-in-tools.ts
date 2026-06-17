@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { AppointmentService, mapToolSource } from "../../appointment/appointment.service";
 import type { ToolDefinition } from "../tool.types";
 import { ToolExecutionRepository } from "../repositories/tool-execution.repository";
 import {
@@ -17,7 +18,10 @@ type SendSmsInput = z.infer<typeof sendSmsSchema>;
 
 @Injectable()
 export class BuiltInToolsFactory {
-  constructor(private readonly repository: ToolExecutionRepository) {}
+  constructor(
+    private readonly repository: ToolExecutionRepository,
+    private readonly appointments: AppointmentService,
+  ) {}
 
   tools(): ToolDefinition[] {
     return [
@@ -25,25 +29,34 @@ export class BuiltInToolsFactory {
         name: "book_appointment",
         displayName: "Book Appointment",
         description:
-          "Capture an appointment request from a customer. This stores the request only; calendar integration is not active yet.",
+          "Book a local appointment for a customer after confirming date, time, timezone, phone, and email.",
         schema: bookAppointmentSchema,
         jsonSchema: builtInJsonSchemas.bookAppointment,
         execute: async (input, context) => {
-          const request = await this.repository.createAppointmentRequest({
-            organizationId: context.organizationId,
+          const result = await this.appointments.bookFromTool(context.tenant, {
+            agentId: context.agentId ?? "",
             conversationId: context.conversationId,
             callId: context.callId,
-            agentId: context.agentId,
-            name: input.name,
+            source: mapToolSource(context.source),
+            customerName: input.customerName,
             phone: input.phone,
             email: input.email,
-            preferredDate: input.preferredDate ? new Date(input.preferredDate) : undefined,
+            preferredDate: input.preferredDate,
+            preferredTime: input.preferredTime,
+            timezone: input.timezone,
             notes: input.notes,
           });
           return {
             success: true,
-            message: "Appointment request captured.",
-            data: { appointmentRequestId: request.id, status: request.status },
+            message: result.message,
+            data: {
+              appointmentId: result.appointment.id,
+              confirmationNumber: result.appointment.confirmationNumber,
+              startTime: result.appointment.startTime.toISOString(),
+              endTime: result.appointment.endTime.toISOString(),
+              timezone: result.appointment.timezone,
+              status: result.appointment.status,
+            },
           };
         },
       } satisfies ToolDefinition<BookAppointmentInput>,

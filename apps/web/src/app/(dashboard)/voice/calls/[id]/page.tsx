@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  CalendarCheck,
   Clock3,
   Download,
   FileAudio,
@@ -67,6 +68,10 @@ export default function CallDetailsPage() {
   const toolExecutions = useQuery({
     queryKey: ["voice-call-tool-executions", params.id],
     queryFn: () => authApi.toolExecutions({ callId: params.id, limit: 10 }),
+  });
+  const appointments = useQuery({
+    queryKey: ["voice-call-appointments", params.id],
+    queryFn: () => authApi.appointments({ callId: params.id, limit: 10 }),
   });
   const deleteRecording = useMutation({
     mutationFn: authApi.deleteCallRecording,
@@ -334,6 +339,11 @@ export default function CallDetailsPage() {
             loading={toolExecutions.isLoading}
             executions={toolExecutions.data?.data ?? []}
           />
+
+          <AppointmentsPanel
+            loading={appointments.isLoading}
+            appointments={appointments.data?.data ?? []}
+          />
         </>
       ) : (
         <EmptyState
@@ -343,6 +353,59 @@ export default function CallDetailsPage() {
         />
       )}
     </div>
+  );
+}
+
+function AppointmentsPanel({
+  loading,
+  appointments,
+}: {
+  loading: boolean;
+  appointments: Array<Awaited<ReturnType<typeof authApi.appointments>>["data"][number]>;
+}) {
+  return (
+    <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="flex items-center gap-3">
+        <CalendarCheck className="h-5 w-5 text-zinc-500" aria-hidden="true" />
+        <div>
+          <h2 className="text-base font-semibold">Appointments Created</h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Bookings linked to this call through the AI action framework.
+          </p>
+        </div>
+      </div>
+      <div className="mt-5">
+        {loading ? <SkeletonBlock className="h-24" /> : null}
+        {!loading && appointments.length === 0 ? (
+          <p className="text-sm text-zinc-500">No appointments were created from this call.</p>
+        ) : null}
+        <div className="grid gap-3 md:grid-cols-2">
+          {appointments.map((appointment) => (
+            <div
+              key={appointment.id}
+              className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">{appointment.title}</p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {new Date(appointment.startTime).toLocaleString()} · {appointment.timezone}
+                  </p>
+                </div>
+                <span className="rounded-full border border-zinc-200 px-2 py-1 text-xs font-medium dark:border-zinc-800">
+                  {appointment.status}
+                </span>
+              </div>
+              <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                <Detail label="Confirmation" value={appointment.confirmationNumber} />
+                <Detail label="Source" value={appointment.source} />
+                <Detail label="Contact" value={appointment.contact?.name ?? "Not linked"} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 

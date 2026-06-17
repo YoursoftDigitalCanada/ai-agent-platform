@@ -1,0 +1,313 @@
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import type { AppointmentStatus, Prisma } from "../../../generated/prisma";
+import { PrismaService } from "../../database/prisma.service";
+import type { TenantContext } from "../tenant/tenant.service";
+import { addMinutes, localDateTimeToUtc } from "./appointment-time";
+import {
+  APPOINTMENT_PROVIDER,
+  type AppointmentProvider,
+  type BookAppointmentInput,
+} from "./appointment-provider";
+import { BookingValidator } from "./booking-validator";
+import { appointmentSuccessMessage } from "./local-appointment.provider";
+import type {
+  CreateAppointmentDto,
+  ListAppointmentsQueryDto,
+  UpdateAppointmentDto,
+} from "./dto/appointment.dto";
+import { AppointmentRepository } from "./repositories/appointment.repository";
+
+@Injectable()
+export class AppointmentService {
+  constructor(
+    private readonly appointments: AppointmentRepository,
+    private readonly validator: BookingValidator,
+    @Inject(APPOINTMENT_PROVIDER)
+    private readonly appointmentProvider: AppointmentProvider,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async list(context: TenantContext, query: ListAppointmentsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const result = await this.appointments.list({
+      organizationId: context.organizationId,
+      page,
+      limit,
+      search: normalizeOptionalText(query.search) ?? undefined,
+      status: query.status as AppointmentStatus | undefined,
+      agentId: query.agentId,
+      contactId: query.contactId,
+      callId: query.callId,
+      dateFrom: query.dateFrom ? new Date(query.dateFrom) : undefined,
+      dateTo: query.dateTo ? new Date(query.dateTo) : undefined,
+    });
+    return {
+      total: result.total,
+      page,
+      limit,
+      data: result.data.map(toAppointmentResponse),
+    };
+  }
+
+  async getById(context: TenantContext, appointmentId: string) {
+    const appointment = await this.appointments.findById(context.organizationId, appointmentId);
+    if (!appointment) throw new NotFoundException("Appointment not found.");
+    return toAppointmentResponse(appointment);
+  }
+
+  async create(context: TenantContext, input: CreateAppointmentDto) {
+    const appointment = await this.appointmentProvider.book(context, {
+      agentId: input.agentId,
+      contactId: input.contactId,
+      conversationId: input.conversationId,
+      callId: input.callId,
+      title: input.title,
+      description: input.description,
+      status: input.status ?? "CONFIRMED",
+      timezone: input.timezone,
+      preferredDate: input.preferredDate,
+      preferredTime: input.preferredTime,
+      durationMinutes: input.durationMinutes ?? 30,
+      source: input.source ?? "MANUAL",
+      notes: input.notes,
+    });
+    await this.audit(context, "appointment.confirmed", appointment.id, {
+      confirmationNumber: appointment.confirmationNumber,
+      source: appointment.source,
+    });
+    return toAppointmentResponse(appointment);
+  }
+
+  async update(context: TenantContext, appointmentId: string, input: UpdateAppointmentDto) {
+    const existing = await this.appointments.findById(context.organizationId, appointmentId);
+    if (!existing) throw new NotFoundException("Appointment not found.");
+
+    let startTime = existing.startTime;
+    let endTime = existing.endTime;
+    const timezone = input.timezone ?? existing.timezone;
+    if (input.preferredDate || input.preferredTime || input.durationMinutes || input.timezone) {
+      const duration =
+        input.durationMinutes ??
+        Math.max(
+          15,
+          Math.round((existing.endTime.getTime() - existing.startTime.getTime()) / 60_000),
+        );
+      startTime = localDateTimeToUtc(
+        input.preferredDate ?? existing.startTime.toISOString().slice(0, 10),
+        input.preferredTime ?? toUtcTime(existing.startTime),
+        timezone,
+      );
+      endTime = addMinutes(startTime, duration);
+    }
+    const status = (input.status ?? existing.status) as AppointmentStatus;
+    await this.validator.validate({
+      context,
+      agentId: existing.agentId,
+      contactId: existing.contactId,
+      conversationId: existing.conversationId,
+      callId: existing.callId,
+      startTime,
+      endTime,
+      timezone,
+      status,
+      excludeAppointmentId: appointmentId,
+    });
+
+    const appointment = await this.appointments.update(context.organizationId, appointmentId, {
+      ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+      ...(input.description !== undefined
+        ? { description: normalizeOptionalText(input.description) }
+        : {}),
+      ...(input.notes !== undefined ? { notes: normalizeOptionalText(input.notes) } : {}),
+      ...(input.status !== undefined ? { status } : {}),
+      timezone,
+      startTime,
+      endTime,
+    });
+    await this.audit(context, "appointment.updated", appointment.id, {
+      confirmationNumber: appointment.confirmationNumber,
+      status: appointment.status,
+    });
+    return toAppointmentResponse(appointment);
+  }
+
+  async cancel(context: TenantContext, appointmentId: string) {
+    const existing = await this.appointments.findById(context.organizationId, appointmentId);
+    if (!existing) throw new NotFoundException("Appointment not found.");
+    const appointment = await this.appointments.cancel(context.organizationId, appointmentId);
+    await this.audit(context, "appointment.cancelled", appointment.id, {
+      confirmationNumber: appointment.confirmationNumber,
+    });
+    return toAppointmentResponse(appointment);
+  }
+
+  async bookFromTool(
+    context: TenantContext,
+    input: {
+      agentId: string;
+      conversationId?: string;
+      callId?: string;
+      source: "VOICE" | "CHAT" | "WIDGET" | "MANUAL";
+      customerName: string;
+      phone: string;
+      email?: string;
+      preferredDate: string;
+      preferredTime: string;
+      timezone: string;
+      notes?: string;
+    },
+  ) {
+    const contact = await this.upsertContact(context.organizationId, {
+      name: input.customerName,
+      phone: input.phone,
+      email: input.email,
+      notes: input.notes,
+    });
+    const idempotencyKey = createAppointmentIdempotencyKey({
+      agentId: input.agentId,
+      conversationId: input.conversationId ?? null,
+      callId: input.callId ?? null,
+      customerName: input.customerName,
+      phone: input.phone,
+      email: input.email ?? null,
+      preferredDate: input.preferredDate,
+      preferredTime: input.preferredTime,
+      timezone: input.timezone,
+      source: input.source,
+    });
+    const appointment = await this.appointmentProvider.book(context, {
+      agentId: input.agentId,
+      contactId: contact.id,
+      conversationId: input.conversationId,
+      callId: input.callId,
+      title: `Appointment with ${input.customerName}`,
+      status: "CONFIRMED",
+      timezone: input.timezone,
+      preferredDate: input.preferredDate,
+      preferredTime: input.preferredTime,
+      durationMinutes: 30,
+      source: input.source,
+      notes: input.notes,
+      idempotencyKey,
+      metadata: { customerName: input.customerName, phone: input.phone, email: input.email ?? null },
+    } satisfies BookAppointmentInput);
+    await this.audit(context, "appointment.confirmed", appointment.id, {
+      confirmationNumber: appointment.confirmationNumber,
+      source: appointment.source,
+      tool: "book_appointment",
+    });
+    return {
+      appointment,
+      message: appointmentSuccessMessage(appointment),
+    };
+  }
+
+  private async upsertContact(
+    organizationId: string,
+    input: { name: string; phone: string; email?: string; notes?: string },
+  ) {
+    const existing = await this.prisma.contact.findFirst({
+      where: {
+        organizationId,
+        OR: [{ phone: input.phone }, ...(input.email ? [{ email: input.email }] : [])],
+      },
+    });
+    if (existing) {
+      return this.prisma.contact.update({
+        where: { id: existing.id },
+        data: {
+          name: input.name,
+          phone: input.phone,
+          email: input.email ?? existing.email,
+          notes: input.notes ?? existing.notes,
+        },
+      });
+    }
+    return this.prisma.contact.create({
+      data: {
+        organizationId,
+        name: input.name,
+        phone: input.phone,
+        email: input.email,
+        notes: input.notes,
+      },
+    });
+  }
+
+  private audit(
+    context: TenantContext,
+    action: string,
+    entityId: string,
+    metadata?: Prisma.InputJsonValue,
+  ) {
+    return this.appointments.createAuditEvent({
+      organizationId: context.organizationId,
+      actorUserId: context.userId.startsWith("public-") ? undefined : context.userId,
+      action,
+      entityType: "Appointment",
+      entityId,
+      metadata,
+    });
+  }
+}
+
+export function createAppointmentIdempotencyKey(input: Record<string, unknown>) {
+  const stable = Object.keys(input)
+    .sort()
+    .map((key) => `${key}:${String(input[key] ?? "")}`)
+    .join("|");
+  return createHash("sha256").update(stable).digest("hex");
+}
+
+export function mapToolSource(source: "CHAT" | "VOICE" | "WIDGET" | "TEST") {
+  if (source === "VOICE") return "VOICE";
+  if (source === "WIDGET") return "WIDGET";
+  return "CHAT";
+}
+
+function toAppointmentResponse(appointment: {
+  id: string;
+  organizationId: string;
+  agentId: string;
+  contactId: string | null;
+  conversationId: string | null;
+  callId: string | null;
+  title: string;
+  description: string | null;
+  status: string;
+  timezone: string;
+  startTime: Date;
+  endTime: Date;
+  source: string;
+  confirmationNumber: string;
+  idempotencyKey: string | null;
+  notes: string | null;
+  metadata: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+  agent?: { id: string; name: string; status: string };
+  contact?: { id: string; name: string; phone: string | null; email: string | null } | null;
+  conversation?: { id: string; status: string; channel: string; source: string } | null;
+  call?: {
+    id: string;
+    twilioCallSid: string;
+    callerNumber: string;
+    calledNumber: string;
+  } | null;
+}) {
+  return appointment;
+}
+
+function normalizeOptionalText(value?: string | null): string | null {
+  const normalized = value?.trim();
+  return normalized ? normalized : null;
+}
+
+function toUtcTime(date: Date): string {
+  return `${date.getUTCHours().toString().padStart(2, "0")}:${date
+    .getUTCMinutes()
+    .toString()
+    .padStart(2, "0")}`;
+}

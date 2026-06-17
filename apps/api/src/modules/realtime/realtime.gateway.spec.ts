@@ -127,6 +127,39 @@ describe("RealtimeGateway reliability", () => {
     expect(closeTwilio).toHaveBeenCalledTimes(1);
     expect(gateway.has("MZFAIL")).toBe(false);
   });
+
+  it("configures OpenAI Realtime with g711_ulaw for Twilio media streams", async () => {
+    agentContext.load.mockResolvedValue(contextFor("MZFORMAT"));
+    sessions.create.mockResolvedValue({
+      session: { id: "realtime-format" },
+      conversationId: "conversation-format",
+      tenant: { organizationId: "org-MZFORMAT" },
+    });
+
+    await gateway.start({
+      streamSid: "MZFORMAT",
+      callSid: "CAFORMAT",
+      sendToTwilio: jest.fn().mockReturnValue(true),
+      closeTwilio: jest.fn(),
+    });
+
+    expect(connections.send).toHaveBeenCalledWith(
+      "MZFORMAT",
+      expect.objectContaining({
+        type: "session.update",
+        session: expect.objectContaining({
+          audio: expect.objectContaining({
+            input: expect.objectContaining({
+              format: { type: "g711_ulaw" },
+            }),
+            output: expect.objectContaining({
+              format: { type: "g711_ulaw" },
+            }),
+          }),
+        }),
+      }),
+    );
+  });
 });
 
 function contextFor(streamSid: string) {

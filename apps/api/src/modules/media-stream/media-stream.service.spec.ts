@@ -84,6 +84,34 @@ describe("MediaStreamService", () => {
     expect(realtime.media).toHaveBeenCalledWith("MZ123", "base64-audio");
   });
 
+  it("ignores Twilio dtmf control events without closing the stream", async () => {
+    await expect(
+      service.handleEvent("conn-1", {
+        event: "dtmf",
+        streamSid: "MZ123",
+        dtmf: { track: "inbound_track", digit: "1" },
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(audioPackets.process).not.toHaveBeenCalled();
+    expect(realtime.media).not.toHaveBeenCalled();
+    expect(realtime.stop).not.toHaveBeenCalled();
+  });
+
+  it("ignores Twilio mark control events without closing the stream", async () => {
+    await expect(
+      service.handleEvent("conn-1", {
+        event: "mark",
+        streamSid: "MZ123",
+        mark: { name: "assistant-audio" },
+      }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(audioPackets.process).not.toHaveBeenCalled();
+    expect(realtime.media).not.toHaveBeenCalled();
+    expect(realtime.stop).not.toHaveBeenCalled();
+  });
+
   it("closes stream sessions on stop events", async () => {
     lifecycle.stop.mockResolvedValue({ id: "session-1" });
 

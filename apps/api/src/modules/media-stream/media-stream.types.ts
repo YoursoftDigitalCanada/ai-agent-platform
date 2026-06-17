@@ -2,6 +2,8 @@ export type TwilioMediaStreamEvent =
   | TwilioConnectedEvent
   | TwilioStartEvent
   | TwilioMediaEvent
+  | TwilioDtmfEvent
+  | TwilioMarkEvent
   | TwilioStopEvent;
 
 export interface TwilioConnectedEvent {
@@ -36,6 +38,25 @@ export interface TwilioMediaEvent {
     chunk?: string;
     timestamp?: string;
     payload?: string;
+  };
+}
+
+export interface TwilioDtmfEvent {
+  event: "dtmf";
+  sequenceNumber?: string;
+  streamSid: string;
+  dtmf?: {
+    track?: string;
+    digit?: string;
+  };
+}
+
+export interface TwilioMarkEvent {
+  event: "mark";
+  sequenceNumber?: string;
+  streamSid: string;
+  mark?: {
+    name?: string;
   };
 }
 

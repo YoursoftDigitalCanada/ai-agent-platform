@@ -44,6 +44,9 @@ export class MediaStreamService {
         return this.handleStart(connectionId, parsed, sendToTwilio, closeTwilio);
       case "media":
         return this.handleMedia(parsed);
+      case "dtmf":
+      case "mark":
+        return { ok: true };
       case "stop":
         return this.handleStop(connectionId, parsed);
       default:
@@ -130,6 +133,8 @@ function parseTwilioEvent(event: unknown): TwilioMediaStreamEvent {
     candidate.event !== "connected" &&
     candidate.event !== "start" &&
     candidate.event !== "media" &&
+    candidate.event !== "dtmf" &&
+    candidate.event !== "mark" &&
     candidate.event !== "stop"
   ) {
     throw new BadRequestException("Unsupported Twilio media event.");

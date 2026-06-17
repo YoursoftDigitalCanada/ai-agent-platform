@@ -151,6 +151,10 @@ describe("RealtimeGateway reliability", () => {
           audio: expect.objectContaining({
             input: expect.objectContaining({
               format: { type: "audio/pcmu" },
+              turn_detection: expect.objectContaining({
+                type: "semantic_vad",
+                eagerness: "high",
+              }),
             }),
             output: expect.objectContaining({
               format: { type: "audio/pcmu" },

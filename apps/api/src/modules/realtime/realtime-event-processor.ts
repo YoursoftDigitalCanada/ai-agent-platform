@@ -17,6 +17,8 @@ interface PlaybackState {
   firstWriteAt?: number;
 }
 
+type PendingResponse = { instructions?: string };
+
 @Injectable()
 export class RealtimeEventProcessor {
   private readonly logger = new Logger(RealtimeEventProcessor.name);
@@ -26,6 +28,9 @@ export class RealtimeEventProcessor {
   private readonly speechStoppedAt = new Map<string, number>();
   private readonly turnStartedAt = new Map<string, number>();
   private readonly playback = new Map<string, PlaybackState>();
+  private readonly activeResponses = new Set<string>();
+  private readonly pendingResponses = new Map<string, PendingResponse>();
+  private readonly sentResponses = new Map<string, PendingResponse>();
   private readonly processedToolCalls = new Set<string>();
 
   constructor(
@@ -54,6 +59,8 @@ export class RealtimeEventProcessor {
       case "session.updated":
         return;
       case "response.created":
+        this.activeResponses.add(connection.streamSid);
+        this.sentResponses.delete(connection.streamSid);
         this.responseStartedAt.set(connection.streamSid, this.metrics.now());
         this.observeFrom("openai_response_created_ms", this.speechStoppedAt, connection.streamSid);
         this.assistantText.set(connection.streamSid, "");
@@ -134,8 +141,10 @@ export class RealtimeEventProcessor {
         return;
       case "response.completed":
       case "response.done":
+        this.activeResponses.delete(connection.streamSid);
         this.playback.delete(connection.streamSid);
         await this.persistAssistantResponse(connection, event);
+        this.flushPendingResponse(connection);
         return;
       case "error":
         await this.handleError(connection, event);
@@ -152,6 +161,9 @@ export class RealtimeEventProcessor {
     this.speechStoppedAt.delete(streamSid);
     this.turnStartedAt.delete(streamSid);
     this.playback.delete(streamSid);
+    this.activeResponses.delete(streamSid);
+    this.pendingResponses.delete(streamSid);
+    this.sentResponses.delete(streamSid);
     for (const callId of this.processedToolCalls) {
       if (callId.startsWith(`${streamSid}:`)) {
         this.processedToolCalls.delete(callId);
@@ -181,11 +193,28 @@ export class RealtimeEventProcessor {
     const ragStartedAt = this.metrics.now();
     if (connection.context.knowledgeBaseIds.length > 0) {
       try {
-        chunks = await this.retrieval.search({
-          organizationId: connection.context.organizationId,
-          knowledgeBaseIds: connection.context.knowledgeBaseIds,
-          query,
-        });
+        const timeoutMs = configuredNumber(
+          this.config,
+          "openai.realtimeRagTimeoutMs",
+          350,
+        );
+        const result = await within(
+          this.retrieval.search({
+            organizationId: connection.context.organizationId,
+            knowledgeBaseIds: connection.context.knowledgeBaseIds,
+            query,
+            topK: configuredNumber(this.config, "openai.realtimeRagTopK", 3),
+          }),
+          timeoutMs,
+        );
+        if (result.timedOut) {
+          this.logger.warn(
+            `Realtime RAG exceeded ${timeoutMs}ms for ${connection.streamSid}; responding without knowledge context.`,
+          );
+          this.metrics.increment("realtime_rag_timeouts");
+        } else {
+          chunks = result.value;
+        }
       } catch (error) {
         this.logger.warn(`Realtime RAG retrieval failed: ${readError(error)}`);
       }
@@ -202,21 +231,15 @@ export class RealtimeEventProcessor {
     }));
     this.sources.set(connection.streamSid, sourceMetadata as Prisma.InputJsonValue);
 
-    const configuredContextBudget = this.config.get<number>("rag.maxContextLength");
-    const contextBudget =
-      typeof configuredContextBudget === "number" && Number.isFinite(configuredContextBudget)
-        ? configuredContextBudget
-        : 6_000;
-    this.connections.send(connection.streamSid, {
-      type: "response.create",
-      response: {
-        output_modalities: ["audio"],
-        ...(chunks.length > 0
-          ? {
-              instructions: buildKnowledgeContext(chunks, contextBudget),
-            }
-          : {}),
-      },
+    const contextBudget = configuredNumber(
+      this.config,
+      "openai.realtimeRagContextLength",
+      3_000,
+    );
+    this.requestResponse(connection, {
+      ...(chunks.length > 0
+        ? { instructions: buildKnowledgeContext(chunks, contextBudget) }
+        : {}),
     });
   }
 
@@ -298,15 +321,29 @@ export class RealtimeEventProcessor {
           }),
         },
       });
-      this.connections.send(connection.streamSid, { type: "response.create" });
+      this.requestResponse(connection, {});
     });
   }
 
   private async handleError(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
     const reason = event.error?.message ?? "OpenAI Realtime error.";
+    if (isActiveResponseConflict(reason)) {
+      const requested = this.sentResponses.get(connection.streamSid);
+      if (requested) {
+        this.pendingResponses.set(connection.streamSid, requested);
+      }
+      this.sentResponses.delete(connection.streamSid);
+      this.activeResponses.add(connection.streamSid);
+      this.logger.warn(
+        `Deferring response for ${connection.streamSid} until the active OpenAI response finishes.`,
+      );
+      return;
+    }
     if (isBenignCancellationError(reason)) {
       this.logger.warn(`Ignoring stale OpenAI cancellation for ${connection.streamSid}: ${reason}`);
       this.playback.delete(connection.streamSid);
+      this.activeResponses.delete(connection.streamSid);
+      this.flushPendingResponse(connection);
       return;
     }
     this.logger.error(`OpenAI Realtime failure for ${connection.streamSid}: ${reason}`);
@@ -318,6 +355,37 @@ export class RealtimeEventProcessor {
       return;
     }
     this.assistantText.set(streamSid, `${this.assistantText.get(streamSid) ?? ""}${delta}`);
+  }
+
+  private requestResponse(connection: RealtimeConnection, response: PendingResponse) {
+    if (this.activeResponses.has(connection.streamSid)) {
+      this.pendingResponses.set(connection.streamSid, response);
+      return;
+    }
+    this.activeResponses.add(connection.streamSid);
+    this.sentResponses.set(connection.streamSid, response);
+    try {
+      this.connections.send(connection.streamSid, {
+        type: "response.create",
+        response: {
+          output_modalities: ["audio"],
+          ...(response.instructions ? { instructions: response.instructions } : {}),
+        },
+      });
+    } catch (error) {
+      this.activeResponses.delete(connection.streamSid);
+      this.sentResponses.delete(connection.streamSid);
+      throw error;
+    }
+  }
+
+  private flushPendingResponse(connection: RealtimeConnection) {
+    const pending = this.pendingResponses.get(connection.streamSid);
+    if (!pending || this.activeResponses.has(connection.streamSid)) {
+      return;
+    }
+    this.pendingResponses.delete(connection.streamSid);
+    this.requestResponse(connection, pending);
   }
 
   private async handleBargeIn(connection: RealtimeConnection) {
@@ -392,6 +460,42 @@ function isBenignCancellationError(reason: string): boolean {
     normalized.includes("cancellation failed") &&
     normalized.includes("no active response")
   );
+}
+
+function isActiveResponseConflict(reason: string): boolean {
+  const normalized = reason.toLowerCase();
+  return (
+    normalized.includes("active response") &&
+    normalized.includes("wait until the response is finished")
+  );
+}
+
+function configuredNumber(
+  config: ConfigService,
+  key: string,
+  fallback: number,
+): number {
+  const value = config.get<number>(key);
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+async function within<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 function parseToolArguments(value: string | undefined): unknown {

@@ -72,6 +72,9 @@ describe("RealtimeEventProcessor", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    config.get.mockImplementation((key: string) =>
+      key === "openai.realtimeModel" ? "gpt-realtime" : undefined,
+    );
     processor.clear(connection.streamSid);
   });
 
@@ -97,6 +100,7 @@ describe("RealtimeEventProcessor", () => {
       organizationId: "org-1",
       knowledgeBaseIds: ["kb-1"],
       query: "When are you open?",
+      topK: 3,
     });
     expect(connections.send).toHaveBeenCalledWith("MZ123", {
       type: "response.create",
@@ -116,6 +120,26 @@ describe("RealtimeEventProcessor", () => {
     });
 
     expect(connections.send).toHaveBeenCalledTimes(1);
+    expect(connections.send).toHaveBeenCalledWith("MZ123", {
+      type: "response.create",
+      response: { output_modalities: ["audio"] },
+    });
+  });
+
+  it("does not let slow RAG block realtime response generation", async () => {
+    config.get.mockImplementation((key: string) => {
+      if (key === "openai.realtimeRagTimeoutMs") return 1;
+      if (key === "openai.realtimeModel") return "gpt-realtime";
+      return undefined;
+    });
+    retrieval.search.mockImplementation(() => new Promise(() => undefined));
+
+    await processor.process(connection, {
+      type: "conversation.item.input_audio_transcription.completed",
+      transcript: "What are your opening hours?",
+    });
+
+    expect(metrics.increment).toHaveBeenCalledWith("realtime_rag_timeouts");
     expect(connections.send).toHaveBeenCalledWith("MZ123", {
       type: "response.create",
       response: { output_modalities: ["audio"] },
@@ -184,5 +208,39 @@ describe("RealtimeEventProcessor", () => {
     expect(connections.send).not.toHaveBeenCalledWith("MZ123", {
       type: "response.cancel",
     });
+  });
+
+  it("defers a caller response until an interrupted response is finished", async () => {
+    retrieval.search.mockResolvedValue([]);
+    await processor.process(connection, { type: "response.created" });
+
+    await processor.process(connection, {
+      type: "conversation.item.input_audio_transcription.completed",
+      transcript: "Can you help me?",
+    });
+
+    expect(connections.send).not.toHaveBeenCalledWith(
+      "MZ123",
+      expect.objectContaining({ type: "response.create" }),
+    );
+
+    await processor.process(connection, { type: "response.done" });
+
+    expect(connections.send).toHaveBeenCalledWith("MZ123", {
+      type: "response.create",
+      response: { output_modalities: ["audio"] },
+    });
+  });
+
+  it("does not terminate the call when OpenAI reports an active response race", async () => {
+    await expect(
+      processor.process(connection, {
+        type: "error",
+        error: {
+          message:
+            "Conversation already has an active response in progress. Wait until the response is finished before creating a new one.",
+        },
+      }),
+    ).resolves.toBeUndefined();
   });
 });

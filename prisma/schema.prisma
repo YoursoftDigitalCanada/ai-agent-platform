@@ -111,9 +111,30 @@ enum ToolExecutionStatus {
 
 enum LeadStatus {
   NEW
-  QUALIFIED
   CONTACTED
+  QUALIFIED
+  BOOKED
+  CUSTOMER
+  LOST
   CLOSED
+}
+
+enum LeadSource {
+  VOICE
+  CHAT
+  WIDGET
+  MANUAL
+  IMPORT
+  AI_AGENT
+}
+
+enum TimelineEventType {
+  CALL
+  CHAT
+  APPOINTMENT
+  SMS
+  EMAIL
+  NOTE
 }
 
 enum QueueStatus {
@@ -282,6 +303,7 @@ model Organization {
   smsQueue             SmsQueue[]
   invitations          OrganizationInvitation[]
   auditEvents          AuditEvent[]
+  leadTimelineEvents   LeadTimelineEvent[]
 
   @@index([slug])
   @@index([status])
@@ -1116,6 +1138,7 @@ model Appointment {
   conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   call         Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId])
   @@index([agentId])
   @@index([contactId])
@@ -1125,7 +1148,6 @@ model Appointment {
   @@index([status])
   @@index([organizationId, agentId, startTime])
   @@index([organizationId, status, startTime])
-  @@unique([organizationId, idempotencyKey])
   @@map("appointments")
 }
 
@@ -1151,57 +1173,99 @@ model Availability {
 }
 
 model Contact {
-  id             String   @id @default(uuid())
-  organizationId String
-  name           String
-  phone          String?
-  email          String?
-  company        String?
-  notes          String?  @db.Text
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                String    @id @default(uuid())
+  organizationId    String
+  name              String
+  firstName         String?
+  lastName          String?
+  phone             String?
+  email             String?
+  company           String?
+  timezone          String?
+  preferredLanguage String?
+  tags              String[]  @default([])
+  notes             String?   @db.Text
+  metadata          Json      @default("{}")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   leads        Lead[]
   appointments Appointment[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
   @@index([organizationId])
+  @@index([organizationId, updatedAt])
   @@index([phone])
   @@index([email])
+  @@index([deletedAt])
   @@map("contacts")
 }
 
 model Lead {
-  id             String     @id @default(uuid())
-  organizationId String
-  contactId      String
-  conversationId String?
-  callId         String?
-  agentId        String?
-  source         String     @default("AI_AGENT")
-  status         LeadStatus @default(NEW)
-  notes          String?    @db.Text
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id                String     @id @default(uuid())
+  organizationId    String
+  contactId         String
+  conversationId    String?
+  callId            String?
+  agentId           String?
+  source            LeadSource @default(AI_AGENT)
+  status            LeadStatus @default(NEW)
+  score             Int        @default(0)
+  lastInteractionAt DateTime?
+  notes             String?    @db.Text
+  metadata          Json       @default("{}")
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  deletedAt         DateTime?
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contact      Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  call         Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
-  agent        Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact        Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversation   Conversation?       @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  call           Call?               @relation(fields: [callId], references: [id], onDelete: SetNull)
+  agent          Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  timelineEvents LeadTimelineEvent[]
 
+  @@unique([organizationId, contactId])
   @@unique([organizationId, contactId, source])
   @@index([organizationId])
   @@index([contactId])
+  @@index([organizationId, contactId])
   @@index([conversationId])
   @@index([callId])
   @@index([agentId])
   @@index([status])
   @@index([source])
+  @@index([organizationId, status, lastInteractionAt])
+  @@index([organizationId, source, lastInteractionAt])
   @@index([createdAt])
+  @@index([deletedAt])
   @@map("leads")
+}
+
+model LeadTimelineEvent {
+  id             String            @id @default(uuid())
+  organizationId String
+  leadId         String
+  type           TimelineEventType
+  title          String
+  description    String?           @db.Text
+  referenceType  String?
+  referenceId    String?
+  metadata       Json              @default("{}")
+  createdAt      DateTime          @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([leadId])
+  @@index([organizationId, leadId, createdAt])
+  @@index([organizationId, type, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("lead_timeline_events")
 }
 
 model EmailQueue {

@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import type { Prisma, ToolExecutionStatus } from "../../../../generated/prisma";
+import type { LeadSource, Prisma, ToolExecutionStatus } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 
 export interface ToolExecutionListOptions {
@@ -229,7 +229,7 @@ export class ToolExecutionRepository {
             notes: input.notes,
           },
         });
-    const source = input.source ?? "AI_AGENT";
+    const source = normalizeLeadSource(input.source);
     const lead = await this.prisma.lead.upsert({
       where: {
         organizationId_contactId_source: {
@@ -267,4 +267,13 @@ export class ToolExecutionRepository {
   }) {
     return this.prisma.auditEvent.create({ data: input });
   }
+}
+
+function normalizeLeadSource(value?: string): LeadSource {
+  if (value === "VOICE") return "VOICE";
+  if (value === "CHAT") return "CHAT";
+  if (value === "WIDGET") return "WIDGET";
+  if (value === "MANUAL") return "MANUAL";
+  if (value === "IMPORT") return "IMPORT";
+  return "AI_AGENT";
 }

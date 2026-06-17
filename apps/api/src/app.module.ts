@@ -11,6 +11,7 @@ import { EmbeddingModule } from "./modules/embedding/embedding.module";
 import { FaqModule } from "./modules/faq/faq.module";
 import { HealthModule } from "./modules/health/health.module";
 import { KnowledgeBaseModule } from "./modules/knowledge-base/knowledge-base.module";
+import { LeadModule } from "./modules/lead/lead.module";
 import { MailModule } from "./modules/mail/mail.module";
 import { MemoryModule } from "./modules/memory/memory.module";
 import { OrganizationModule } from "./modules/organization/organization.module";
@@ -69,6 +70,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     AgentModule,
     ConversationModule,
     KnowledgeBaseModule,
+    LeadModule,
     OpenAiModule,
     WebsiteScraperModule,
     EmbeddingModule,

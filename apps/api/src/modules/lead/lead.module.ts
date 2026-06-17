@@ -1,0 +1,16 @@
+import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
+import { TenantModule } from "../tenant/tenant.module";
+import { ContactResolver } from "./contact-resolver.service";
+import { LeadController } from "./lead.controller";
+import { LeadService } from "./lead.service";
+import { LeadTimelineService } from "./lead-timeline.service";
+import { LeadRepository } from "./repositories/lead.repository";
+
+@Module({
+  imports: [AuthModule, TenantModule],
+  controllers: [LeadController],
+  providers: [LeadRepository, ContactResolver, LeadTimelineService, LeadService],
+  exports: [LeadService, LeadTimelineService],
+})
+export class LeadModule {}

@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { AppointmentService, mapToolSource } from "../../appointment/appointment.service";
+import { LeadService } from "../../lead/lead.service";
 import type { ToolDefinition } from "../tool.types";
 import { ToolExecutionRepository } from "../repositories/tool-execution.repository";
 import {
@@ -21,6 +22,7 @@ export class BuiltInToolsFactory {
   constructor(
     private readonly repository: ToolExecutionRepository,
     private readonly appointments: AppointmentService,
+    private readonly leads: LeadService,
   ) {}
 
   tools(): ToolDefinition[] {
@@ -90,8 +92,7 @@ export class BuiltInToolsFactory {
         schema: createLeadSchema,
         jsonSchema: builtInJsonSchemas.createLead,
         execute: async (input, context) => {
-          const { contact, lead } = await this.repository.upsertContactAndLead({
-            organizationId: context.organizationId,
+          const { contact, lead } = await this.leads.capture(context.tenant, {
             conversationId: context.conversationId,
             callId: context.callId,
             agentId: context.agentId,
@@ -105,7 +106,12 @@ export class BuiltInToolsFactory {
           return {
             success: true,
             message: "Lead created.",
-            data: { contactId: contact.id, leadId: lead.id, status: lead.status },
+            data: {
+              contactId: contact.id,
+              leadId: lead.id,
+              status: lead.status,
+              score: lead.score,
+            },
           };
         },
       } satisfies ToolDefinition<CreateLeadInput>,

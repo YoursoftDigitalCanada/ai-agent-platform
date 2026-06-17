@@ -46,7 +46,7 @@ export class MemoryQueue implements OnModuleInit, OnModuleDestroy {
 
   enqueueRefresh(input: MemoryJobContext, messageCount: number) {
     return this.queue.add("RefreshMemory", input, {
-      jobId: `memory:${input.organizationId}:${input.conversationId}:${messageCount}`,
+      jobId: `memory-${input.organizationId}-${input.conversationId}-${messageCount}`,
     });
   }
 

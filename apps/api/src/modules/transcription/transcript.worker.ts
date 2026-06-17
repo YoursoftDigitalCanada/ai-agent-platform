@@ -93,8 +93,8 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
     }
     await this.queue.add(force ? "RetryTranscript" : "GenerateTranscript", job, {
       jobId: force
-        ? `transcript:${transcript.id}:retry:${Date.now()}`
-        : `transcript:${transcript.id}`,
+        ? `transcript-${transcript.id}-retry-${Date.now()}`
+        : `transcript-${transcript.id}`,
     });
     return true;
   }
@@ -187,7 +187,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
     );
     if (job.attemptsMade >= maxAttempts) {
       await this.deadLetterQueue?.add("GenerateTranscript", job.data, {
-        jobId: `dead:${job.data.transcriptId}:${Date.now()}`,
+        jobId: `dead-${job.data.transcriptId}-${Date.now()}`,
         removeOnComplete: false,
         removeOnFail: false,
       });

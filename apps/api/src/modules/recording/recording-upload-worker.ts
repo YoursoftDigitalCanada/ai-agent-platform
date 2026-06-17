@@ -70,7 +70,7 @@ export class RecordingUploadWorker implements OnModuleInit, OnModuleDestroy {
 
     try {
       await this.queue.add("FinalizeRecording", job, {
-        jobId: `recording:${job.organizationId}:${job.recordingId}:finalize`,
+        jobId: `recording-${job.organizationId}-${job.recordingId}-finalize`,
       });
     } catch (error) {
       this.logger.warn(`Unable to enqueue recording finalization: ${readError(error)}`);

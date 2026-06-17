@@ -48,13 +48,13 @@ export class EmbeddingQueue implements OnModuleInit, OnModuleDestroy {
 
   async enqueueDocument(input: EmbeddingJobContext) {
     return this.queue.add("ProcessDocument", input, {
-      jobId: `document:${input.organizationId}:${input.documentId}`,
+      jobId: `document-${input.organizationId}-${input.documentId}`,
     });
   }
 
   async enqueueWebsite(input: EmbeddingJobContext) {
     return this.queue.add("ProcessWebsite", input, {
-      jobId: `website:${input.organizationId}:${input.websiteSourceId}`,
+      jobId: `website-${input.organizationId}-${input.websiteSourceId}`,
     });
   }
 

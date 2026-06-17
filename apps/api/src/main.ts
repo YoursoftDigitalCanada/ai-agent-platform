@@ -39,6 +39,8 @@ async function bootstrap(): Promise<void> {
   });
   app.enableCors({
     origin: apiConfig.corsOrigins.includes("*") ? true : apiConfig.corsOrigins,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "X-Requested-With"],
     credentials: true,
   });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });

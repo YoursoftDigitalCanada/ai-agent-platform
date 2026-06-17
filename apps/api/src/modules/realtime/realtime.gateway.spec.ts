@@ -159,6 +159,16 @@ describe("RealtimeGateway reliability", () => {
         }),
       }),
     );
+    expect(connections.send).toHaveBeenCalledWith(
+      "MZFORMAT",
+      expect.objectContaining({
+        type: "response.create",
+        response: expect.objectContaining({
+          output_modalities: ["audio"],
+          instructions: expect.stringContaining("Greet the caller briefly"),
+        }),
+      }),
+    );
   });
 });
 

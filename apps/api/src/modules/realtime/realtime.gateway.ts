@@ -125,6 +125,14 @@ export class RealtimeGateway implements OnModuleDestroy {
         },
       });
       connection.ready = true;
+      this.connections.send(input.streamSid, {
+        type: "response.create",
+        response: {
+          output_modalities: ["audio"],
+          instructions:
+            "Greet the caller briefly and ask how you can help. Do not mention internal setup, tools, or system details.",
+        },
+      });
       for (const payload of connection.startupAudio.splice(0)) {
         this.forwardAudio(connection, payload);
       }

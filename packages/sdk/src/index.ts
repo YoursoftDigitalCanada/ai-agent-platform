@@ -695,7 +695,7 @@ export class ApiClient {
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = this.getAccessToken ? await this.getAccessToken() : null;
     const headers = new Headers(init.headers);
-    if (!(init.body instanceof FormData)) {
+    if (init.body && !(init.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
     }
 

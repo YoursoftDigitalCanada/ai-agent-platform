@@ -664,7 +664,7 @@ async function fetchWithAuth(path: string, options: ApiRequestOptions): Promise<
 function rawFetch(path: string, options: ApiRequestOptions): Promise<Response> {
   const headers = new Headers(options.headers);
 
-  if (!(options.body instanceof FormData)) {
+  if (options.body && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
 

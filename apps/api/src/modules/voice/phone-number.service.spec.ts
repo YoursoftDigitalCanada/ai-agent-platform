@@ -73,12 +73,35 @@ describe("PhoneNumberService", () => {
     expect(deps.phoneNumbers.upsertFromProvider).not.toHaveBeenCalled();
   });
 
-  it("rejects non-E.164 phone numbers during sync", async () => {
+  it("normalizes Twilio North American formatted numbers during sync", async () => {
     const deps = createDependencies();
     deps.twilio.listPhoneNumbers.mockResolvedValue([
       {
         providerSid: "PN123",
         phoneNumber: "415-555-1234",
+        friendlyName: "Main Line",
+        country: "US",
+        capabilities: { voice: true, sms: true, mms: false },
+        voiceWebhookUrl: null,
+        smsWebhookUrl: null,
+      },
+    ]);
+    deps.phoneNumbers.upsertFromProvider.mockResolvedValue(phoneNumberFixture());
+    const service = createService(deps);
+
+    await service.sync(context);
+
+    expect(deps.phoneNumbers.upsertFromProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ phoneNumber: "+14155551234" }),
+    );
+  });
+
+  it("rejects invalid phone numbers during sync", async () => {
+    const deps = createDependencies();
+    deps.twilio.listPhoneNumbers.mockResolvedValue([
+      {
+        providerSid: "PN123",
+        phoneNumber: "12345",
         friendlyName: "Main Line",
         country: "US",
         capabilities: { voice: true, sms: true, mms: false },

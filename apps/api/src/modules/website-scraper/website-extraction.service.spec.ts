@@ -60,6 +60,48 @@ describe("WebsiteExtractionService", () => {
     expect(result.wordCount).toBeGreaterThan(5);
   });
 
+  it("extracts same-origin bundled JavaScript phrases when an SPA shell has no body content", async () => {
+    const urlSafety = createUrlSafetyMock();
+    const service = new WebsiteExtractionService(urlSafety);
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = input.toString();
+      if (url.endsWith("/static/js/main.js")) {
+        return createHtmlResponse(
+          `const hero="All your leads, automations, and customer follow-ups in one CRM workspace.";
+           const cta="Visualize your pipeline and close more deals with AI powered sales workflows.";`,
+          { contentType: "application/javascript" },
+        );
+      }
+
+      return createHtmlResponse(`
+        <html>
+          <head>
+            <title>Zodo</title>
+            <meta name="description" content="AI-powered CRM for small and mid-sized businesses." />
+            <script defer src="/static/js/main.js"></script>
+            <script async src="https://analytics.example.com/tracker.js"></script>
+          </head>
+          <body><noscript>You need JavaScript.</noscript><div id="root"></div></body>
+        </html>
+      `);
+    }) as jest.Mock;
+
+    const result = await service.extract("https://zodo.ca/");
+
+    expect(result.title).toBe("Zodo");
+    expect(result.description).toBe("AI-powered CRM for small and mid-sized businesses.");
+    expect(result.content).toContain("All your leads");
+    expect(result.content).toContain("AI powered sales workflows");
+    expect(global.fetch).toHaveBeenCalledWith(
+      "https://zodo.ca/static/js/main.js",
+      expect.any(Object),
+    );
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      "https://analytics.example.com/tracker.js",
+      expect.any(Object),
+    );
+  });
+
   it("rejects non-HTML responses", async () => {
     const urlSafety = createUrlSafetyMock();
     const service = new WebsiteExtractionService(urlSafety);

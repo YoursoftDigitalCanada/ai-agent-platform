@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Logger,
   Param,
   ParseUUIDPipe,
   Post,
@@ -20,6 +21,8 @@ import { WebsiteScraperService } from "./website-scraper.service";
 @UseGuards(JwtAuthGuard)
 @Controller("website-sources")
 export class WebsiteScraperController {
+  private readonly logger = new Logger(WebsiteScraperController.name);
+
   constructor(
     private readonly websiteScraperService: WebsiteScraperService,
     private readonly queue: WebsiteScraperQueue,
@@ -29,7 +32,7 @@ export class WebsiteScraperController {
   @Post()
   async create(@CurrentUser() user: JwtPayload, @Body() body: CreateWebsiteSourceDto) {
     const source = await this.websiteScraperService.create(this.tenant.fromUser(user), body);
-    await this.queue.enqueue({
+    void this.enqueueScrape({
       websiteSourceId: source.id,
       actorUserId: user.userId,
       kind: "initial",
@@ -53,7 +56,7 @@ export class WebsiteScraperController {
       this.tenant.fromUser(user),
       sourceId,
     );
-    await this.queue.enqueue({
+    void this.enqueueScrape({
       websiteSourceId: source.id,
       actorUserId: user.userId,
       kind: "rescrape",
@@ -64,5 +67,21 @@ export class WebsiteScraperController {
   @Delete(":id")
   delete(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) sourceId: string) {
     return this.websiteScraperService.delete(this.tenant.fromUser(user), sourceId);
+  }
+
+  private async enqueueScrape(input: {
+    websiteSourceId: string;
+    actorUserId?: string;
+    kind: "initial" | "rescrape";
+  }) {
+    try {
+      await this.queue.enqueue(input);
+    } catch (error) {
+      this.logger.warn(
+        `Unable to enqueue website scrape ${input.websiteSourceId}: ${
+          error instanceof Error ? error.message : "Unknown queue error"
+        }`,
+      );
+    }
   }
 }

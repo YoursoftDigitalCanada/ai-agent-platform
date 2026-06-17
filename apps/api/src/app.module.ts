@@ -6,6 +6,7 @@ import { AgentModule } from "./modules/agent/agent.module";
 import { AppointmentModule } from "./modules/appointment/appointment.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { BillingModule } from "./modules/billing/billing.module";
+import { CommunicationModule } from "./modules/communication/communication.module";
 import { ConversationModule } from "./modules/conversation/conversation.module";
 import { EmbeddingModule } from "./modules/embedding/embedding.module";
 import { FaqModule } from "./modules/faq/faq.module";
@@ -68,6 +69,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     UserModule,
     OrganizationModule,
     AgentModule,
+    CommunicationModule,
     ConversationModule,
     KnowledgeBaseModule,
     LeadModule,

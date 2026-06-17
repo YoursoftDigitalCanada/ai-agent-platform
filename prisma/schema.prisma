@@ -137,6 +137,19 @@ enum TimelineEventType {
   NOTE
 }
 
+enum CommunicationChannel {
+  SMS
+  EMAIL
+  WHATSAPP
+  WEB_CHAT
+  VOICE
+}
+
+enum CommunicationDirection {
+  INBOUND
+  OUTBOUND
+}
+
 enum QueueStatus {
   PENDING
   PROCESSING
@@ -299,6 +312,7 @@ model Organization {
   availabilityRules    Availability[]
   contacts             Contact[]
   leads                Lead[]
+  communicationThreads CommunicationThread[]
   emailQueue           EmailQueue[]
   smsQueue             SmsQueue[]
   invitations          OrganizationInvitation[]
@@ -1190,9 +1204,10 @@ model Contact {
   updatedAt         DateTime  @updatedAt
   deletedAt         DateTime?
 
-  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  leads        Lead[]
-  appointments Appointment[]
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads                Lead[]
+  appointments         Appointment[]
+  communicationThreads CommunicationThread[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -1202,6 +1217,28 @@ model Contact {
   @@index([email])
   @@index([deletedAt])
   @@map("contacts")
+}
+
+model CommunicationThread {
+  id             String                  @id @default(uuid())
+  organizationId String
+  contactId      String
+  channel        CommunicationChannel
+  lastMessageAt  DateTime?
+  lastDirection  CommunicationDirection?
+  unreadCount    Int                     @default(0)
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, contactId, channel])
+  @@index([organizationId])
+  @@index([contactId])
+  @@index([organizationId, channel, lastMessageAt])
+  @@index([organizationId, unreadCount])
+  @@map("communication_threads")
 }
 
 model Lead {

@@ -10,7 +10,7 @@ const context = {
 describe("LeadService", () => {
   it("captures leads through the contact resolver and scores by source", async () => {
     const deps = createDependencies();
-    const service = new LeadService(deps.repository as never, deps.contacts as never, deps.timeline as never);
+    const service = createService(deps);
 
     await service.capture(context, {
       name: "Jane Customer",
@@ -31,7 +31,7 @@ describe("LeadService", () => {
 
   it("keeps one lead while creating a timeline event for every channel interaction", async () => {
     const deps = createDependencies();
-    const service = new LeadService(deps.repository as never, deps.contacts as never, deps.timeline as never);
+    const service = createService(deps);
 
     await service.capture(context, { name: "Jane Customer", email: "jane@example.com", source: "VOICE" });
     await service.capture(context, { name: "Jane Customer", email: "jane@example.com", source: "WIDGET" });
@@ -42,6 +42,7 @@ describe("LeadService", () => {
       expect.objectContaining({ contactId: "contact-1" }),
     );
     expect(deps.timeline.create).toHaveBeenCalledTimes(3);
+    expect(deps.communicationThreads.recordMessage).toHaveBeenCalledTimes(3);
     expect(deps.timeline.create.mock.calls.map(([event]) => event.type)).toEqual([
       "CALL",
       "CHAT",
@@ -52,7 +53,7 @@ describe("LeadService", () => {
   it("soft deletes leads without touching linked call or conversation records", async () => {
     const deps = createDependencies();
     deps.repository.findLeadById.mockResolvedValue(lead());
-    const service = new LeadService(deps.repository as never, deps.contacts as never, deps.timeline as never);
+    const service = createService(deps);
 
     await service.delete(context, "lead-1");
 
@@ -73,7 +74,19 @@ function createDependencies() {
     timeline: {
       create: jest.fn().mockResolvedValue({ id: "timeline-1" }),
     },
+    communicationThreads: {
+      recordMessage: jest.fn().mockResolvedValue({ id: "thread-1" }),
+    },
   };
+}
+
+function createService(deps: ReturnType<typeof createDependencies>) {
+  return new LeadService(
+    deps.repository as never,
+    deps.contacts as never,
+    deps.timeline as never,
+    deps.communicationThreads as never,
+  );
 }
 
 function lead() {

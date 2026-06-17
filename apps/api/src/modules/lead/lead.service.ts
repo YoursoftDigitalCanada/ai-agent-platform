@@ -1,5 +1,12 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { LeadSource, LeadStatus, Prisma, TimelineEventType } from "../../../generated/prisma";
+import type {
+  CommunicationChannel,
+  LeadSource,
+  LeadStatus,
+  Prisma,
+  TimelineEventType,
+} from "../../../generated/prisma";
+import { CommunicationThreadService } from "../communication/communication-thread.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { ContactResolver } from "./contact-resolver.service";
 import { LeadTimelineService } from "./lead-timeline.service";
@@ -23,6 +30,7 @@ export class LeadService {
     private readonly repository: LeadRepository,
     private readonly contacts: ContactResolver,
     private readonly timeline: LeadTimelineService,
+    private readonly communicationThreads: CommunicationThreadService,
   ) {}
 
   async capture(context: TenantContext, input: CaptureLeadInput) {
@@ -61,6 +69,12 @@ export class LeadService {
         conversationId: input.conversationId ?? null,
         callId: input.callId ?? null,
       } satisfies Prisma.InputJsonValue,
+    });
+    await this.communicationThreads.recordMessage({
+      organizationId: context.organizationId,
+      contactId: contact.id,
+      channel: communicationChannelForSource(source),
+      direction: "INBOUND",
     });
 
     return { contact, lead, timelineEvent: event };
@@ -149,4 +163,10 @@ function scoreForSource(source: LeadSource) {
   if (source === "VOICE") return 20;
   if (source === "CHAT" || source === "WIDGET") return 15;
   return 5;
+}
+
+function communicationChannelForSource(source: LeadSource): CommunicationChannel {
+  if (source === "VOICE") return "VOICE";
+  if (source === "WIDGET" || source === "CHAT") return "WEB_CHAT";
+  return "EMAIL";
 }

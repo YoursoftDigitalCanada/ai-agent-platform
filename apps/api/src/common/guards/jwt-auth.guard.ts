@@ -23,9 +23,13 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException("Missing bearer token");
     }
 
-    request.user = await this.jwtService.verifyAsync<JwtPayload>(token, {
-      secret: this.config.getOrThrow<string>("jwt.accessSecret"),
-    });
+    try {
+      request.user = await this.jwtService.verifyAsync<JwtPayload>(token, {
+        secret: this.config.getOrThrow<string>("jwt.accessSecret"),
+      });
+    } catch {
+      throw new UnauthorizedException("Invalid or expired token");
+    }
     return true;
   }
 }

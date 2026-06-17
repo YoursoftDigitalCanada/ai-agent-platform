@@ -31,6 +31,14 @@ describe("JwtAuthGuard", () => {
       UnauthorizedException,
     );
   });
+
+  it("rejects expired or invalid tokens as unauthorized", async () => {
+    jwt.verifyAsync.mockRejectedValue(new Error("jwt expired"));
+
+    await expect(
+      guard.canActivate(contextFor(requestWithAuth("Bearer expired-token")) as never),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
 });
 
 function requestWithAuth(authorization?: string) {

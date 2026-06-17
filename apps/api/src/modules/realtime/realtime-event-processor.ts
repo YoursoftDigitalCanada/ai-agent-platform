@@ -134,6 +134,7 @@ export class RealtimeEventProcessor {
         return;
       case "response.completed":
       case "response.done":
+        this.playback.delete(connection.streamSid);
         await this.persistAssistantResponse(connection, event);
         return;
       case "error":
@@ -303,6 +304,11 @@ export class RealtimeEventProcessor {
 
   private async handleError(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
     const reason = event.error?.message ?? "OpenAI Realtime error.";
+    if (isBenignCancellationError(reason)) {
+      this.logger.warn(`Ignoring stale OpenAI cancellation for ${connection.streamSid}: ${reason}`);
+      this.playback.delete(connection.streamSid);
+      return;
+    }
     this.logger.error(`OpenAI Realtime failure for ${connection.streamSid}: ${reason}`);
     throw new Error(reason);
   }
@@ -378,6 +384,14 @@ function buildKnowledgeContext(
 
 function readError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
+}
+
+function isBenignCancellationError(reason: string): boolean {
+  const normalized = reason.toLowerCase();
+  return (
+    normalized.includes("cancellation failed") &&
+    normalized.includes("no active response")
+  );
 }
 
 function parseToolArguments(value: string | undefined): unknown {

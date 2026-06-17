@@ -155,4 +155,34 @@ describe("RealtimeEventProcessor", () => {
       }),
     );
   });
+
+  it("ignores cancellation errors when no OpenAI response is active", async () => {
+    await expect(
+      processor.process(connection, {
+        type: "error",
+        error: {
+          message: "Cancellation failed: no active response found",
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("does not cancel a response after completed playback", async () => {
+    await processor.process(connection, {
+      type: "response.output_item.added",
+      item: { id: "item-1", role: "assistant" },
+    });
+    await processor.process(connection, {
+      type: "response.output_audio.delta",
+      delta: Buffer.alloc(800).toString("base64"),
+    });
+    await processor.process(connection, { type: "response.done" });
+    connections.send.mockClear();
+
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+
+    expect(connections.send).not.toHaveBeenCalledWith("MZ123", {
+      type: "response.cancel",
+    });
+  });
 });

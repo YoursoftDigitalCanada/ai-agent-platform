@@ -67,6 +67,22 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     socket.write(createHandshakeResponse(websocketKey));
 
     let buffer: Buffer<ArrayBufferLike> = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
+    let frameQueue = Promise.resolve();
+    let finalized = false;
+
+    const enqueueFrame = (frame: WebSocketFrame) => {
+      frameQueue = frameQueue.then(() => this.handleFrame(connectionId, socket, frame));
+    };
+
+    const finalize = () => {
+      if (finalized) {
+        return;
+      }
+      finalized = true;
+      this.sockets.delete(connectionId);
+      this.pendingAudioPackets.delete(connectionId);
+      void frameQueue.finally(() => this.mediaStreams.handleDisconnect(connectionId));
+    };
 
     socket.on("data", (chunk) => {
       try {
@@ -77,7 +93,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
         const result = extractFrames(buffer);
         buffer = result.remaining;
         for (const frame of result.frames) {
-          void this.handleFrame(connectionId, socket, frame);
+          enqueueFrame(frame);
         }
       } catch (error) {
         this.logger.warn(`Closing malformed Twilio media socket: ${readError(error)}`);
@@ -85,17 +101,11 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
       }
     });
 
-    socket.on("close", () => {
-      this.sockets.delete(connectionId);
-      this.pendingAudioPackets.delete(connectionId);
-      void this.mediaStreams.handleDisconnect(connectionId);
-    });
+    socket.on("close", finalize);
 
     socket.on("error", (error) => {
       this.logger.warn(`Twilio media socket error: ${error.message}`);
-      this.sockets.delete(connectionId);
-      this.pendingAudioPackets.delete(connectionId);
-      void this.mediaStreams.handleDisconnect(connectionId);
+      finalize();
     });
   }
 

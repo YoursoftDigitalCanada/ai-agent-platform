@@ -34,7 +34,7 @@ const envSchema = z.object({
   REALTIME_MAX_BUFFERED_AUDIO_PACKETS: z.coerce.number().int().positive().default(100),
   REALTIME_MAX_BUFFERED_AUDIO_BYTES: z.coerce.number().int().positive().default(65536),
   REALTIME_PERSISTENCE_QUEUE_SIZE: z.coerce.number().int().positive().default(1000),
-  REALTIME_VAD_MODE: z.enum(["server_vad", "semantic_vad"]).default("semantic_vad"),
+  REALTIME_VAD_MODE: z.enum(["server_vad", "semantic_vad"]).default("server_vad"),
   REALTIME_VAD_EAGERNESS: z.enum(["low", "medium", "high", "auto"]).default("high"),
   REALTIME_VAD_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
   REALTIME_VAD_PREFIX_PADDING_MS: z.coerce.number().int().nonnegative().default(300),

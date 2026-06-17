@@ -2,9 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RecordingStatus } from "@ai-agent-platform/types";
-import { Download, FileAudio, Search, Trash2 } from "lucide-react";
+import { Download, FileAudio, Pause, Play, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@ai-agent-platform/ui";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -25,6 +25,7 @@ export default function RecordingsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<RecordingStatus | "ALL">("ALL");
+  const playback = useRecordingPlayback();
   const recordings = useQuery({
     queryKey: ["voice-recordings", { search, status }],
     queryFn: () =>
@@ -124,6 +125,16 @@ export default function RecordingsPage() {
                   <td className="px-4 py-4">{new Date(recording.createdAt).toLocaleString()}</td>
                   <td className="px-4 py-4">
                     <div className="flex items-center gap-2">
+                      <PlaybackButton
+                        recordingId={recording.id}
+                        disabled={recording.status !== "AVAILABLE"}
+                        isActive={playback.activeRecordingId === recording.id}
+                        isPlaying={
+                          playback.activeRecordingId === recording.id && playback.isPlaying
+                        }
+                        isLoading={playback.loadingRecordingId === recording.id}
+                        onToggle={() => void playback.toggle(recording.id)}
+                      />
                       <DownloadButton
                         recordingId={recording.id}
                         disabled={recording.status !== "AVAILABLE"}
@@ -134,6 +145,7 @@ export default function RecordingsPage() {
                         disabled={removeRecording.isPending || recording.status === "DELETED"}
                         onClick={() => {
                           if (window.confirm("Delete this recording?")) {
+                            playback.stop(recording.id);
                             removeRecording.mutate(recording.id);
                           }
                         }}
@@ -159,6 +171,135 @@ export default function RecordingsPage() {
       ) : null}
     </div>
   );
+}
+
+function PlaybackButton({
+  recordingId,
+  disabled,
+  isActive,
+  isPlaying,
+  isLoading,
+  onToggle,
+}: {
+  recordingId: string;
+  disabled: boolean;
+  isActive: boolean;
+  isPlaying: boolean;
+  isLoading: boolean;
+  onToggle: () => void;
+}) {
+  const label = isLoading ? "Loading recording" : isPlaying ? "Pause recording" : "Play recording";
+
+  return (
+    <Button
+      variant={isActive ? "default" : "outline"}
+      size="icon"
+      disabled={disabled || isLoading}
+      onClick={onToggle}
+      aria-label={`${label} ${recordingId}`}
+      title={label}
+    >
+      {isPlaying ? (
+        <Pause className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Play className="h-4 w-4" aria-hidden="true" />
+      )}
+    </Button>
+  );
+}
+
+function useRecordingPlayback() {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const requestVersionRef = useRef(0);
+  const [activeRecordingId, setActiveRecordingId] = useState<string | null>(null);
+  const [loadingRecordingId, setLoadingRecordingId] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  useEffect(() => {
+    const audio = new Audio();
+    audio.preload = "metadata";
+    audioRef.current = audio;
+
+    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => setIsPlaying(false);
+    const handleEnded = () => setIsPlaying(false);
+
+    audio.addEventListener("play", handlePlay);
+    audio.addEventListener("pause", handlePause);
+    audio.addEventListener("ended", handleEnded);
+
+    return () => {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      audio.removeEventListener("play", handlePlay);
+      audio.removeEventListener("pause", handlePause);
+      audio.removeEventListener("ended", handleEnded);
+      audioRef.current = null;
+    };
+  }, []);
+
+  async function toggle(recordingId: string) {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+
+    if (activeRecordingId === recordingId && audio.src) {
+      if (audio.paused) {
+        await audio.play();
+      } else {
+        audio.pause();
+      }
+      return;
+    }
+
+    audio.pause();
+    const requestVersion = requestVersionRef.current + 1;
+    requestVersionRef.current = requestVersion;
+    setLoadingRecordingId(recordingId);
+    try {
+      const access = await authApi.callRecordingDownload(recordingId);
+      if (requestVersionRef.current !== requestVersion) {
+        return;
+      }
+      audio.src = access.url;
+      setActiveRecordingId(recordingId);
+      await audio.play();
+    } catch {
+      if (requestVersionRef.current === requestVersion) {
+        audio.removeAttribute("src");
+        setActiveRecordingId(null);
+        setIsPlaying(false);
+      }
+    } finally {
+      if (requestVersionRef.current === requestVersion) {
+        setLoadingRecordingId(null);
+      }
+    }
+  }
+
+  function stop(recordingId: string) {
+    if (activeRecordingId !== recordingId && loadingRecordingId !== recordingId) {
+      return;
+    }
+    requestVersionRef.current += 1;
+    const audio = audioRef.current;
+    audio?.pause();
+    audio?.removeAttribute("src");
+    audio?.load();
+    setActiveRecordingId(null);
+    setLoadingRecordingId(null);
+    setIsPlaying(false);
+  }
+
+  return {
+    activeRecordingId,
+    loadingRecordingId,
+    isPlaying,
+    toggle,
+    stop,
+  };
 }
 
 function DownloadButton({ recordingId, disabled }: { recordingId: string; disabled: boolean }) {

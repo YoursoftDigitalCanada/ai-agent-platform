@@ -22,6 +22,6 @@ import { SourceCitationService } from "./source-citation.service";
     RagRepository,
     OpenAIEmbeddingProvider,
   ],
-  exports: [RetrievalService, ContextBuilderService, SourceCitationService],
+  exports: [RetrievalService, ContextBuilderService, SourceCitationService, RagRepository],
 })
 export class RagModule {}

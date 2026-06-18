@@ -91,15 +91,15 @@ export class MediaStreamService {
       sendToTwilio,
       closeTwilio,
     });
-    this.logger.debug(`Twilio media stream started: ${event.start.streamSid}`);
+    this.logger.debug("Twilio media stream started.");
     return session;
   }
 
   private async handleMedia(event: Extract<TwilioMediaStreamEvent, { event: "media" }>) {
-    const result = await this.audioPackets.process(event);
     if (event.media.payload) {
       this.realtime.media(event.streamSid, event.media.payload);
     }
+    const result = await this.audioPackets.process(event);
     return result;
   }
 

@@ -33,6 +33,14 @@ describe("RealtimeGateway reliability", () => {
   const toolRegistry = {
     availableForModel: jest.fn().mockResolvedValue([]),
   };
+  const knowledge = {
+    startupContext: jest.fn().mockResolvedValue({ text: "", warm: true }),
+    toolFor: jest.fn().mockReturnValue([]),
+  };
+  const metrics = {
+    now: jest.fn(() => performance.now()),
+    observe: jest.fn(),
+  };
   const gateway = new RealtimeGateway(
     config as never,
     agentContext as never,
@@ -42,6 +50,8 @@ describe("RealtimeGateway reliability", () => {
     events as never,
     twilio as never,
     toolRegistry as never,
+    knowledge as never,
+    metrics as never,
   );
 
   beforeEach(() => {
@@ -49,6 +59,8 @@ describe("RealtimeGateway reliability", () => {
     connections.connect.mockResolvedValue(undefined);
     agentContext.memoryInstructions.mockResolvedValue("");
     toolRegistry.availableForModel.mockResolvedValue([]);
+    knowledge.startupContext.mockResolvedValue({ text: "", warm: true });
+    knowledge.toolFor.mockReturnValue([]);
   });
 
   it("keeps 20 concurrent calls isolated by stream", async () => {
@@ -154,6 +166,7 @@ describe("RealtimeGateway reliability", () => {
               turn_detection: expect.objectContaining({
                 type: "semantic_vad",
                 eagerness: "high",
+                create_response: true,
               }),
             }),
             output: expect.objectContaining({

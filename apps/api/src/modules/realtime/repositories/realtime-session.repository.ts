@@ -38,11 +38,12 @@ export class RealtimeSessionRepository {
                 systemPrompt: true,
                 language: true,
                 voice: true,
+                updatedAt: true,
                 status: true,
                 deletedAt: true,
                 knowledgeBases: {
                   where: { deletedAt: null, status: "ACTIVE" },
-                  select: { id: true },
+                  select: { id: true, updatedAt: true },
                 },
               },
             },

@@ -6,10 +6,12 @@ export interface RealtimeAgentContext {
   callSessionId: string;
   agentId: string;
   agentName: string;
+  agentUpdatedAt?: string;
   systemPrompt: string;
   language: string;
   voice: RealtimeVoice;
   knowledgeBaseIds: string[];
+  knowledgeBaseUpdatedAt?: string[];
 }
 
 export interface RealtimeConnection {
@@ -22,6 +24,8 @@ export interface RealtimeConnection {
   closeTwilio: () => void;
   ready: boolean;
   startupAudio: string[];
+  lastTwilioAudioAt?: number;
+  startupKnowledgeWarm?: boolean;
 }
 
 export interface OpenAiRealtimeEvent {
@@ -53,4 +57,6 @@ export interface OpenAiRealtimeEvent {
     type?: string;
     code?: string;
   };
+  audio_start_ms?: number;
+  audio_end_ms?: number;
 }

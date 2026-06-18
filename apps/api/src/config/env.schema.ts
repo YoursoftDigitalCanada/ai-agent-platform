@@ -34,7 +34,7 @@ const envSchema = z.object({
   REALTIME_MAX_BUFFERED_AUDIO_PACKETS: z.coerce.number().int().positive().default(100),
   REALTIME_MAX_BUFFERED_AUDIO_BYTES: z.coerce.number().int().positive().default(65536),
   REALTIME_PERSISTENCE_QUEUE_SIZE: z.coerce.number().int().positive().default(1000),
-  REALTIME_VAD_MODE: z.enum(["server_vad", "semantic_vad"]).default("server_vad"),
+  REALTIME_VAD_MODE: z.enum(["server_vad", "semantic_vad"]).default("semantic_vad"),
   REALTIME_VAD_EAGERNESS: z.enum(["low", "medium", "high", "auto"]).default("high"),
   REALTIME_VAD_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
   REALTIME_VAD_PREFIX_PADDING_MS: z.coerce.number().int().nonnegative().default(300),
@@ -42,6 +42,14 @@ const envSchema = z.object({
   REALTIME_RAG_TIMEOUT_MS: z.coerce.number().int().positive().max(2000).default(350),
   REALTIME_RAG_TOP_K: z.coerce.number().int().positive().max(10).default(3),
   REALTIME_RAG_CONTEXT_LENGTH: z.coerce.number().int().positive().max(12000).default(3000),
+  REALTIME_STARTUP_KNOWLEDGE_BUDGET_CHARS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(12000)
+    .default(2000),
+  REALTIME_STARTUP_FAQ_LIMIT: z.coerce.number().int().positive().max(50).default(8),
+  REALTIME_STARTUP_CHUNK_LIMIT: z.coerce.number().int().positive().max(50).default(8),
   VOICE_ROUTING_CACHE_TTL_MS: z.coerce.number().int().positive().default(30000),
   OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
   OPENAI_EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(1536),
@@ -127,6 +135,9 @@ export const envConfig = () => {
       realtimeRagTimeoutMs: env.REALTIME_RAG_TIMEOUT_MS,
       realtimeRagTopK: env.REALTIME_RAG_TOP_K,
       realtimeRagContextLength: env.REALTIME_RAG_CONTEXT_LENGTH,
+      realtimeStartupKnowledgeBudgetChars: env.REALTIME_STARTUP_KNOWLEDGE_BUDGET_CHARS,
+      realtimeStartupFaqLimit: env.REALTIME_STARTUP_FAQ_LIMIT,
+      realtimeStartupChunkLimit: env.REALTIME_STARTUP_CHUNK_LIMIT,
       embeddingModel: env.OPENAI_EMBEDDING_MODEL,
       embeddingDimensions: env.OPENAI_EMBEDDING_DIMENSIONS,
       ragModel: env.OPENAI_RAG_MODEL,

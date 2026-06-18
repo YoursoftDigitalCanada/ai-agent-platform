@@ -20,7 +20,7 @@ describe("RealtimeEventProcessor", () => {
     storeUserTranscript: jest.fn(),
     storeAssistantTranscript: jest.fn(),
   };
-  const retrieval = {
+  const knowledge = {
     search: jest.fn(),
   };
   const persistence = {
@@ -32,6 +32,7 @@ describe("RealtimeEventProcessor", () => {
   const metrics = {
     now: jest.fn(() => performance.now()),
     observe: jest.fn(),
+    observeValue: jest.fn(),
     increment: jest.fn(),
   };
   const toolExecutor = {
@@ -43,7 +44,7 @@ describe("RealtimeEventProcessor", () => {
     audioBridge as never,
     sessions as never,
     conversations as never,
-    retrieval as never,
+    knowledge as never,
     persistence as never,
     metrics as never,
     toolExecutor as never,
@@ -78,72 +79,83 @@ describe("RealtimeEventProcessor", () => {
     processor.clear(connection.streamSid);
   });
 
-  it("stores caller transcripts, injects tenant-scoped RAG context, and requests a response", async () => {
-    retrieval.search.mockResolvedValue([
-      {
-        chunkId: "chunk-1",
-        chunkText: "Office hours are 9 to 5.",
-        sourceId: "document-1",
-        sourceType: "PDF",
-        sourceName: "Hours.pdf",
-        relevanceScore: 0.91,
-        knowledgeBaseId: "kb-1",
-      },
-    ]);
-
+  it("stores caller transcripts without gating normal realtime responses on RAG", async () => {
     await processor.process(connection, {
       type: "conversation.item.input_audio_transcription.completed",
       transcript: "When are you open?",
     });
 
-    expect(retrieval.search).toHaveBeenCalledWith({
-      organizationId: "org-1",
-      knowledgeBaseIds: ["kb-1"],
-      query: "When are you open?",
-      topK: 3,
+    expect(knowledge.search).not.toHaveBeenCalled();
+    expect(connections.send).not.toHaveBeenCalledWith(
+      "MZ123",
+      expect.objectContaining({ type: "response.create" }),
+    );
+    expect(conversations.storeUserTranscript).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1" }),
+      "conversation-1",
+      "When are you open?",
+      expect.objectContaining({ source: "realtime_voice" }),
+    );
+  });
+
+  it("runs search_knowledge as a tenant-scoped realtime tool and continues the response", async () => {
+    knowledge.search.mockResolvedValue({
+      success: true,
+      message: "Knowledge search completed.",
+      chunks: [
+        {
+          chunkId: "chunk-1",
+          sourceId: "document-1",
+          sourceType: "document",
+          sourceName: "Hours.pdf",
+          relevanceScore: 0.91,
+          knowledgeBaseId: "kb-1",
+          text: "Office hours are 9 to 5.",
+        },
+      ],
     });
+
+    await processor.process(connection, {
+      type: "response.output_item.done",
+      item: {
+        type: "function_call",
+        call_id: "call-1",
+        name: "search_knowledge",
+        arguments: JSON.stringify({ query: "When are you open?" }),
+      },
+    });
+
+    expect(knowledge.search).toHaveBeenCalledWith(connection.context, {
+      query: "When are you open?",
+    });
+    expect(connections.send).toHaveBeenCalledWith(
+      "MZ123",
+      expect.objectContaining({
+        type: "conversation.item.create",
+        item: expect.objectContaining({
+          type: "function_call_output",
+          call_id: "call-1",
+        }),
+      }),
+    );
     expect(connections.send).toHaveBeenCalledWith("MZ123", {
       type: "response.create",
-      response: {
-        output_modalities: ["audio"],
-        instructions: expect.stringContaining("Office hours are 9 to 5."),
-      },
+      response: { output_modalities: ["audio"] },
     });
   });
 
-  it("continues response generation when retrieval returns no results", async () => {
-    retrieval.search.mockResolvedValue([]);
-
-    await processor.process(connection, {
+  it("answers immediately even when no knowledge base exists", async () => {
+    const noKnowledgeConnection = {
+      ...connection,
+      context: { ...connection.context, knowledgeBaseIds: [] },
+    };
+    await processor.process(noKnowledgeConnection, {
       type: "conversation.item.input_audio_transcription.completed",
       transcript: "Hello",
     });
 
-    expect(connections.send).toHaveBeenCalledTimes(1);
-    expect(connections.send).toHaveBeenCalledWith("MZ123", {
-      type: "response.create",
-      response: { output_modalities: ["audio"] },
-    });
-  });
-
-  it("does not let slow RAG block realtime response generation", async () => {
-    config.get.mockImplementation((key: string) => {
-      if (key === "openai.realtimeRagTimeoutMs") return 1;
-      if (key === "openai.realtimeModel") return "gpt-realtime";
-      return undefined;
-    });
-    retrieval.search.mockImplementation(() => new Promise(() => undefined));
-
-    await processor.process(connection, {
-      type: "conversation.item.input_audio_transcription.completed",
-      transcript: "What are your opening hours?",
-    });
-
-    expect(metrics.increment).toHaveBeenCalledWith("realtime_rag_timeouts");
-    expect(connections.send).toHaveBeenCalledWith("MZ123", {
-      type: "response.create",
-      response: { output_modalities: ["audio"] },
-    });
+    expect(knowledge.search).not.toHaveBeenCalled();
+    expect(noKnowledgeConnection.context.knowledgeBaseIds).toEqual([]);
   });
 
   it("clears buffered Twilio audio when the caller interrupts", async () => {
@@ -210,13 +222,22 @@ describe("RealtimeEventProcessor", () => {
     });
   });
 
-  it("defers a caller response until an interrupted response is finished", async () => {
-    retrieval.search.mockResolvedValue([]);
+  it("defers a tool continuation until the active response is finished", async () => {
+    knowledge.search.mockResolvedValue({
+      success: true,
+      message: "No matching knowledge found.",
+      chunks: [],
+    });
     await processor.process(connection, { type: "response.created" });
 
     await processor.process(connection, {
-      type: "conversation.item.input_audio_transcription.completed",
-      transcript: "Can you help me?",
+      type: "response.output_item.done",
+      item: {
+        type: "function_call",
+        call_id: "tool-call-pending",
+        name: "search_knowledge",
+        arguments: JSON.stringify({ query: "Can you help me?" }),
+      },
     });
 
     expect(connections.send).not.toHaveBeenCalledWith(

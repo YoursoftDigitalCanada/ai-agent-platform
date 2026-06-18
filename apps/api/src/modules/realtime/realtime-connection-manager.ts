@@ -13,6 +13,7 @@ interface ManagedRealtimeConnection {
 export class RealtimeConnectionManager {
   private readonly logger = new Logger(RealtimeConnectionManager.name);
   private readonly connections = new Map<string, ManagedRealtimeConnection>();
+  private hasConnectedBefore = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -42,6 +43,7 @@ export class RealtimeConnectionManager {
       },
     );
     const connectStartedAt = this.metrics.now();
+    const cold = !this.hasConnectedBefore;
 
     return new Promise((resolve, reject) => {
       let opened = false;
@@ -55,6 +57,11 @@ export class RealtimeConnectionManager {
         clearTimeout(timeout);
         this.connections.set(streamSid, { socket, pendingAudioPackets: 0 });
         this.metrics.observe("openai_connect_ms", connectStartedAt);
+        this.metrics.observe(
+          cold ? "openai_connect_cold_ms" : "openai_connect_warm_ms",
+          connectStartedAt,
+        );
+        this.hasConnectedBefore = true;
         this.metrics.increment("active_calls");
         resolve();
       });
@@ -108,14 +115,13 @@ export class RealtimeConnectionManager {
       return false;
     }
 
-    const maxPackets =
-      this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
+    const maxPackets = this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
     const maxBytes = this.config.get<number>("openai.realtimeMaxBufferedAudioBytes") ?? 65_536;
     if (
       connection.pendingAudioPackets >= maxPackets ||
       connection.socket.bufferedAmount >= maxBytes
     ) {
-      this.logger.warn(`Dropping stale Twilio audio for ${streamSid}: realtime backpressure.`);
+      this.logger.warn("Dropping stale Twilio audio due to realtime backpressure.");
       this.metrics.increment("dropped_audio_frames");
       this.metrics.increment("backpressure_events");
       return false;

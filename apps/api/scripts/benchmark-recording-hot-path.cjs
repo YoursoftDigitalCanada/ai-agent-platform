@@ -1,13 +1,11 @@
 /* global Buffer, global, process, require */
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { performance } = require("node:perf_hooks");
-const {
-  RecordingBufferService,
-} = require("../dist/modules/recording/recording-buffer.service.js");
+const { RecordingBufferService } = require("../dist/modules/recording/recording-buffer.service.js");
 const { RealtimeAudioBridge } = require("../dist/modules/realtime/realtime-audio-bridge.js");
 
 const packetsPerCall = Number(process.env.RECORDING_BENCHMARK_PACKETS_PER_CALL ?? 500);
-const concurrencyLevels = (process.env.RECORDING_BENCHMARK_CONCURRENCY ?? "20,50,100")
+const concurrencyLevels = (process.env.RECORDING_BENCHMARK_CONCURRENCY ?? "1,5,20,50")
   .split(",")
   .map(Number)
   .filter((value) => Number.isFinite(value) && value > 0);
@@ -48,7 +46,17 @@ async function main() {
 
     const baselineDurations = [];
     const recordingDurations = [];
+    const twilioWriteDurations = [];
     const totalPackets = concurrentCalls * packetsPerCall;
+    let backpressureEvents = 0;
+    const lagSamples = [];
+    let lagTimer;
+    let expectedLagAt = performance.now() + 10;
+    lagTimer = setInterval(() => {
+      const now = performance.now();
+      lagSamples.push(Math.max(0, now - expectedLagAt));
+      expectedLagAt = now + 10;
+    }, 10);
 
     for (let packet = 0; packet < totalPackets; packet += 1) {
       const startedAt = performance.now();
@@ -65,9 +73,18 @@ async function main() {
           payload,
         });
         recordingDurations.push((performance.now() - startedAt) * 1000);
+        const writeStartedAt = performance.now();
+        bridge.forwardOpenAiAudio({
+          streamSid: `MZ${call}`,
+          realtimeSessionId: `realtime-${call}`,
+          payload,
+          sendToTwilio: () => true,
+        });
+        twilioWriteDurations.push((performance.now() - writeStartedAt) * 1000);
       }
     }
 
+    clearInterval(lagTimer);
     const bufferMetrics = buffers.metrics();
     const heapAtPeak = process.memoryUsage().heapUsed;
     await Promise.all(
@@ -84,16 +101,20 @@ async function main() {
       recordingP50Microseconds: percentile(recordingDurations, 0.5),
       recordingP95Microseconds: percentile(recordingDurations, 0.95),
       recordingP99Microseconds: percentile(recordingDurations, 0.99),
+      firstAudioToTwilioWriteP50Microseconds: percentile(twilioWriteDurations, 0.5),
+      firstAudioToTwilioWriteP95Microseconds: percentile(twilioWriteDurations, 0.95),
+      firstAudioToTwilioWriteP99Microseconds: percentile(twilioWriteDurations, 0.99),
+      eventLoopLagP50Ms: percentile(lagSamples, 0.5),
+      eventLoopLagP95Ms: percentile(lagSamples, 0.95),
+      eventLoopLagP99Ms: percentile(lagSamples, 0.99),
       incrementalP95Microseconds: Number(
-        (
-          percentile(recordingDurations, 0.95) -
-          percentile(baselineDurations, 0.95)
-        ).toFixed(3),
+        (percentile(recordingDurations, 0.95) - percentile(baselineDurations, 0.95)).toFixed(3),
       ),
       activeCallsAtPeak: bufferMetrics.activeCalls,
       totalBufferedBytesAtPeak: bufferMetrics.totalBufferedBytes,
       maximumCallBufferedBytesAtPeak: bufferMetrics.maximumCallBufferedBytes,
       droppedBytes: bufferMetrics.droppedBytes,
+      backpressureEvents,
       heapGrowthAtPeakBytes: heapAtPeak - heapBefore,
       heapRetainedAfterCloseBytes: heapAfter - heapBefore,
     });

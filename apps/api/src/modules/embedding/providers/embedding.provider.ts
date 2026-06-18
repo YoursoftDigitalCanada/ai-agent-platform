@@ -1,6 +1,7 @@
 export interface GenerateEmbeddingsInput {
   texts: string[];
   user?: string;
+  signal?: AbortSignal;
 }
 
 export interface GenerateEmbeddingsResult {

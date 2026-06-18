@@ -29,10 +29,14 @@ export class RealtimeAgentContextService {
       callSessionId: callSession.id,
       agentId: agent.id,
       agentName: agent.name,
+      agentUpdatedAt: agent.updatedAt?.toISOString(),
       systemPrompt: agent.systemPrompt,
       language: agent.language,
       voice: mapRealtimeVoice(agent.voice),
       knowledgeBaseIds: agent.knowledgeBases.map((knowledgeBase) => knowledgeBase.id),
+      knowledgeBaseUpdatedAt: agent.knowledgeBases
+        .map((knowledgeBase) => knowledgeBase.updatedAt?.toISOString())
+        .filter((value): value is string => Boolean(value)),
     };
 
     return context;

@@ -33,6 +33,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
+      signal: input.signal,
       body: JSON.stringify({
         model,
         input: input.texts,

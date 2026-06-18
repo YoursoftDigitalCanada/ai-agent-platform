@@ -1,4 +1,5 @@
-import { Controller, Get, Param, ParseUUIDPipe, UseGuards } from "@nestjs/common";
+import { Controller, Get, Param, ParseUUIDPipe, Res, UseGuards } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import type { JwtPayload } from "../auth/auth.types";
@@ -28,5 +29,10 @@ export class RealtimeController {
   @Get("realtime/metrics")
   metricsSnapshot() {
     return this.metrics.snapshot();
+  }
+
+  @Get("realtime/metrics/prometheus")
+  prometheus(@Res() reply: FastifyReply) {
+    return reply.type("text/plain; version=0.0.4").send(this.metrics.prometheus());
   }
 }

@@ -36,9 +36,7 @@ export class RealtimeAudioBridge {
     if (accepted) {
       this.sessions.recordAudioReceived(input.realtimeSessionId);
     } else {
-      this.logger.warn(
-        `Dropping stale OpenAI audio for ${input.streamSid}: Twilio backpressure.`,
-      );
+      this.logger.warn("Dropping stale OpenAI audio due to Twilio backpressure.");
     }
   }
 }

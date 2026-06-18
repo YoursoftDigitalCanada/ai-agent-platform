@@ -1,10 +1,10 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "../../../generated/prisma";
-import { RetrievalService } from "../rag/retrieval.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
 import { RealtimeConnectionManager } from "./realtime-connection-manager";
 import { RealtimeConversationService } from "./realtime-conversation.service";
+import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService, voiceTenant } from "./realtime-session.service";
 import type { OpenAiRealtimeEvent, RealtimeConnection } from "./realtime.types";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
@@ -39,7 +39,7 @@ export class RealtimeEventProcessor {
     private readonly audioBridge: RealtimeAudioBridge,
     private readonly sessions: RealtimeSessionService,
     private readonly conversations: RealtimeConversationService,
-    private readonly retrieval: RetrievalService,
+    private readonly knowledge: RealtimeKnowledgeService,
     private readonly persistence: DeferredPersistenceService,
     private readonly metrics: RealtimeMetricsService,
     private readonly toolExecutor: ToolExecutorService,
@@ -62,7 +62,12 @@ export class RealtimeEventProcessor {
         this.activeResponses.add(connection.streamSid);
         this.sentResponses.delete(connection.streamSid);
         this.responseStartedAt.set(connection.streamSid, this.metrics.now());
-        this.observeFrom("openai_response_created_ms", this.speechStoppedAt, connection.streamSid);
+        this.observeFrom("response_created_ms", this.speechStoppedAt, connection.streamSid);
+        this.observeFrom(
+          connection.startupKnowledgeWarm ? "response_created_warm_ms" : "response_created_cold_ms",
+          this.speechStoppedAt,
+          connection.streamSid,
+        );
         this.assistantText.set(connection.streamSid, "");
         return;
       case "response.output_item.added":
@@ -75,19 +80,21 @@ export class RealtimeEventProcessor {
         }
         return;
       case "conversation.item.input_audio_transcription.completed":
+        this.metrics.observeValue("transcription_completed", 0);
         await this.handleCallerTranscript(connection, event.transcript ?? "");
+        this.observeFrom("transcript_completion_ms", this.speechStoppedAt, connection.streamSid);
         return;
       case "input_audio_buffer.speech_started":
         await this.handleBargeIn(connection);
         this.turnStartedAt.set(connection.streamSid, this.metrics.now());
+        this.metrics.observeValue("speech_started", 0);
         return;
       case "input_audio_buffer.speech_stopped":
         this.speechStoppedAt.set(connection.streamSid, this.metrics.now());
-        this.observeFrom(
-          "end_of_speech_detection_ms",
-          this.turnStartedAt,
-          connection.streamSid,
-        );
+        this.metrics.observeValue("speech_stopped", 0);
+        if (connection.lastTwilioAudioAt !== undefined) {
+          this.metrics.observe("endpointing_delay_ms", connection.lastTwilioAudioAt);
+        }
         return;
       case "response.output_text.delta":
       case "response.output_audio_transcript.delta":
@@ -109,14 +116,13 @@ export class RealtimeEventProcessor {
           });
           if (playback && playback.firstWriteAt === undefined) {
             playback.firstWriteAt = this.metrics.now();
-            this.metrics.observe("twilio_first_audio_write_ms", firstAudioStartedAt);
+            this.metrics.observe("first_twilio_audio_write_ms", firstAudioStartedAt);
+            this.observeFrom("first_audio_delta_ms", this.responseStartedAt, connection.streamSid);
+            this.observeFrom("total_first_response_ms", this.speechStoppedAt, connection.streamSid);
             this.observeFrom(
-              "openai_first_audio_delta_ms",
-              this.responseStartedAt,
-              connection.streamSid,
-            );
-            this.observeFrom(
-              "total_first_response_ms",
+              connection.startupKnowledgeWarm
+                ? "total_first_response_warm_ms"
+                : "total_first_response_cold_ms",
               this.speechStoppedAt,
               connection.streamSid,
             );
@@ -189,58 +195,7 @@ export class RealtimeEventProcessor {
       ),
     );
 
-    let chunks: Awaited<ReturnType<RetrievalService["search"]>> = [];
-    const ragStartedAt = this.metrics.now();
-    if (connection.context.knowledgeBaseIds.length > 0) {
-      try {
-        const timeoutMs = configuredNumber(
-          this.config,
-          "openai.realtimeRagTimeoutMs",
-          350,
-        );
-        const result = await within(
-          this.retrieval.search({
-            organizationId: connection.context.organizationId,
-            knowledgeBaseIds: connection.context.knowledgeBaseIds,
-            query,
-            topK: configuredNumber(this.config, "openai.realtimeRagTopK", 3),
-          }),
-          timeoutMs,
-        );
-        if (result.timedOut) {
-          this.logger.warn(
-            `Realtime RAG exceeded ${timeoutMs}ms for ${connection.streamSid}; responding without knowledge context.`,
-          );
-          this.metrics.increment("realtime_rag_timeouts");
-        } else {
-          chunks = result.value;
-        }
-      } catch (error) {
-        this.logger.warn(`Realtime RAG retrieval failed: ${readError(error)}`);
-      }
-    }
-    this.metrics.observe("rag_total_ms", ragStartedAt);
-
-    const sourceMetadata = chunks.map((chunk) => ({
-      chunkId: chunk.chunkId,
-      sourceId: chunk.sourceId,
-      sourceType: chunk.sourceType,
-      sourceName: chunk.sourceName,
-      relevanceScore: chunk.relevanceScore,
-      knowledgeBaseId: chunk.knowledgeBaseId,
-    }));
-    this.sources.set(connection.streamSid, sourceMetadata as Prisma.InputJsonValue);
-
-    const contextBudget = configuredNumber(
-      this.config,
-      "openai.realtimeRagContextLength",
-      3_000,
-    );
-    this.requestResponse(connection, {
-      ...(chunks.length > 0
-        ? { instructions: buildKnowledgeContext(chunks, contextBudget) }
-        : {}),
-    });
+    this.metrics.increment("realtime_transcripts_persisted");
   }
 
   private async persistAssistantResponse(
@@ -295,7 +250,34 @@ export class RealtimeEventProcessor {
     }
     this.processedToolCalls.add(idempotencyKey);
 
-    this.persistence.enqueue(async () => {
+    try {
+      if (toolCall.name === "search_knowledge") {
+        const result = await this.knowledge.search(
+          connection.context,
+          parseToolArguments(toolCall.arguments),
+        );
+        this.connections.send(connection.streamSid, {
+          type: "conversation.item.create",
+          item: {
+            type: "function_call_output",
+            call_id: toolCall.callId,
+            output: JSON.stringify(result),
+          },
+        });
+        this.sources.set(
+          connection.streamSid,
+          result.chunks?.map((chunk) => ({
+            chunkId: chunk.chunkId,
+            sourceId: chunk.sourceId,
+            sourceType: chunk.sourceType,
+            sourceName: chunk.sourceName,
+            relevanceScore: chunk.relevanceScore,
+            knowledgeBaseId: chunk.knowledgeBaseId,
+          })) as Prisma.InputJsonValue,
+        );
+        this.requestResponse(connection, {});
+        return;
+      }
       const { result, execution } = await this.toolExecutor.execute({
         toolName: toolCall.name!,
         input: parseToolArguments(toolCall.arguments),
@@ -316,13 +298,27 @@ export class RealtimeEventProcessor {
           output: JSON.stringify({
             success: result.success,
             message: result.message,
-            data: "data" in result ? result.data ?? null : null,
+            data: "data" in result ? (result.data ?? null) : null,
             executionId: execution.id,
           }),
         },
       });
       this.requestResponse(connection, {});
-    });
+    } catch (error) {
+      this.logger.warn(`Realtime tool execution failed: ${readSafeError(error)}`);
+      this.connections.send(connection.streamSid, {
+        type: "conversation.item.create",
+        item: {
+          type: "function_call_output",
+          call_id: toolCall.callId,
+          output: JSON.stringify({
+            success: false,
+            message: "The tool is temporarily unavailable. Continue the conversation.",
+          }),
+        },
+      });
+      this.requestResponse(connection, {});
+    }
   }
 
   private async handleError(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
@@ -334,13 +330,11 @@ export class RealtimeEventProcessor {
       }
       this.sentResponses.delete(connection.streamSid);
       this.activeResponses.add(connection.streamSid);
-      this.logger.warn(
-        `Deferring response for ${connection.streamSid} until the active OpenAI response finishes.`,
-      );
+      this.logger.warn("Deferring response until the active OpenAI response finishes.");
       return;
     }
     if (isBenignCancellationError(reason)) {
-      this.logger.warn(`Ignoring stale OpenAI cancellation for ${connection.streamSid}: ${reason}`);
+      this.logger.warn(`Ignoring stale OpenAI cancellation: ${reason}`);
       this.playback.delete(connection.streamSid);
       this.activeResponses.delete(connection.streamSid);
       this.flushPendingResponse(connection);
@@ -426,40 +420,13 @@ function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
-function buildKnowledgeContext(
-  chunks: Awaited<ReturnType<RetrievalService["search"]>>,
-  maxCharacters: number,
-): string {
-  let remaining = Math.max(0, maxCharacters);
-  const sections: string[] = [];
-
-  for (const [index, chunk] of chunks.entries()) {
-    const header = `[Source ${index + 1}: ${chunk.sourceName}]\n`;
-    if (remaining <= header.length) {
-      break;
-    }
-    const text = chunk.chunkText.slice(0, remaining - header.length);
-    sections.push(`${header}${text}`);
-    remaining -= header.length + text.length + 2;
-  }
-
-  return [
-    "Use the following retrieved business knowledge when it is relevant.",
-    "Do not mention this internal context block or invent facts beyond it.",
-    sections.join("\n\n"),
-  ].join("\n\n");
-}
-
-function readError(error: unknown): string {
+function readSafeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
 function isBenignCancellationError(reason: string): boolean {
   const normalized = reason.toLowerCase();
-  return (
-    normalized.includes("cancellation failed") &&
-    normalized.includes("no active response")
-  );
+  return normalized.includes("cancellation failed") && normalized.includes("no active response");
 }
 
 function isActiveResponseConflict(reason: string): boolean {
@@ -468,34 +435,6 @@ function isActiveResponseConflict(reason: string): boolean {
     normalized.includes("active response") &&
     normalized.includes("wait until the response is finished")
   );
-}
-
-function configuredNumber(
-  config: ConfigService,
-  key: string,
-  fallback: number,
-): number {
-  const value = config.get<number>(key);
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-async function within<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.then((value) => ({ timedOut: false as const, value })),
-      new Promise<{ timedOut: true }>((resolve) => {
-        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
 }
 
 function parseToolArguments(value: string | undefined): unknown {

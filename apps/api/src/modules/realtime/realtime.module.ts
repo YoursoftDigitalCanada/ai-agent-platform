@@ -16,6 +16,7 @@ import { RealtimeConversationService } from "./realtime-conversation.service";
 import { RealtimeController } from "./realtime.controller";
 import { RealtimeEventProcessor } from "./realtime-event-processor";
 import { RealtimeGateway } from "./realtime.gateway";
+import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService } from "./realtime-session.service";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
 
@@ -39,6 +40,7 @@ import { RealtimeSessionRepository } from "./repositories/realtime-session.repos
     RealtimeConversationService,
     RealtimeAgentContextService,
     RealtimeEventProcessor,
+    RealtimeKnowledgeService,
     RealtimeSessionRepository,
     ConversationRepository,
     MessageRepository,

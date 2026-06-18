@@ -31,66 +31,100 @@ export class RagRepository {
     vector: number[];
     topK: number;
     threshold: number;
+    timeoutMs?: number;
   }) {
     if (input.knowledgeBaseIds.length === 0 || input.vector.length !== 1536) {
       return Promise.resolve([]);
     }
-    const vector = `[${input.vector.join(",")}]`;
-    const candidateLimit = Math.max(input.topK, input.topK * 10);
-    return this.prisma.$queryRaw<VectorSearchRow[]>`
-      WITH nearest AS MATERIALIZED (
-        SELECT
-          embedding."chunkId",
-          embedding.embedding <=> ${vector}::vector AS distance
-        FROM "knowledge_embeddings" embedding
-        JOIN "knowledge_chunks" candidate_chunk
-          ON candidate_chunk.id = embedding."chunkId"
-        WHERE embedding."organizationId" = ${input.organizationId}
-          AND candidate_chunk."organizationId" = ${input.organizationId}
-          AND candidate_chunk."knowledgeBaseId" IN (${Prisma.join(input.knowledgeBaseIds)})
-          AND embedding.embedding IS NOT NULL
-        ORDER BY embedding.embedding <=> ${vector}::vector
-        LIMIT ${candidateLimit}
-      )
-      SELECT
-        chunk.id AS "chunkId",
-        chunk."knowledgeBaseId",
-        kb.name AS "knowledgeBaseName",
-        chunk."chunkIndex",
-        chunk."chunkText",
-        chunk."tokenCount",
-        COALESCE(document.id, website.id, faq.id) AS "sourceId",
-        CASE
-          WHEN document.id IS NOT NULL THEN 'document'
-          WHEN website.id IS NOT NULL THEN 'website'
-          ELSE 'faq'
-        END AS "sourceType",
-        COALESCE(
-          NULLIF(document.name, ''),
-          document."originalFileName",
-          NULLIF(website.title, ''),
-          website.url,
-          faq.question
-        ) AS "sourceName",
-        1 - nearest.distance AS "relevanceScore"
-      FROM nearest
-      JOIN "knowledge_chunks" chunk ON chunk.id = nearest."chunkId"
-      JOIN "knowledge_bases" kb ON kb.id = chunk."knowledgeBaseId"
-      LEFT JOIN documents document
-        ON document.id = chunk."documentId" AND document."deletedAt" IS NULL
-      LEFT JOIN website_sources website
-        ON website.id = chunk."websiteSourceId"
-        AND website."deletedAt" IS NULL AND website.status = 'COMPLETED'
-      LEFT JOIN faq_entries faq
-        ON faq.id = chunk."faqEntryId"
-        AND faq."deletedAt" IS NULL AND faq.status = 'ACTIVE'
-      WHERE chunk."organizationId" = ${input.organizationId}
-        AND chunk."knowledgeBaseId" IN (${Prisma.join(input.knowledgeBaseIds)})
-        AND (document.id IS NOT NULL OR website.id IS NOT NULL OR faq.id IS NOT NULL)
-        AND 1 - nearest.distance >= ${input.threshold}
-      ORDER BY nearest.distance, chunk.id
-      LIMIT ${input.topK}
-    `;
+    if (input.timeoutMs && input.timeoutMs > 0) {
+      return this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SET LOCAL statement_timeout = ${input.timeoutMs}`;
+          return runVectorSearch(tx, input);
+        },
+        { timeout: input.timeoutMs + 250 },
+      );
+    }
+    return runVectorSearch(this.prisma, input);
+  }
+
+  findExactFaq(input: { organizationId: string; knowledgeBaseIds: string[]; query: string }) {
+    if (input.knowledgeBaseIds.length === 0) {
+      return Promise.resolve(null);
+    }
+    return this.prisma.faqEntry.findFirst({
+      where: {
+        organizationId: input.organizationId,
+        knowledgeBaseId: { in: input.knowledgeBaseIds },
+        status: "ACTIVE",
+        deletedAt: null,
+        question: { equals: input.query.trim(), mode: "insensitive" },
+      },
+      select: {
+        id: true,
+        knowledgeBaseId: true,
+        question: true,
+        answer: true,
+        updatedAt: true,
+      },
+    });
+  }
+
+  findStartupKnowledge(input: {
+    organizationId: string;
+    knowledgeBaseIds: string[];
+    faqLimit: number;
+    chunkLimit: number;
+  }) {
+    if (input.knowledgeBaseIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.prisma.knowledgeBase.findMany({
+      where: {
+        id: { in: input.knowledgeBaseIds },
+        organizationId: input.organizationId,
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        updatedAt: true,
+        faqEntries: {
+          where: { organizationId: input.organizationId, status: "ACTIVE", deletedAt: null },
+          orderBy: { updatedAt: "desc" },
+          take: input.faqLimit,
+          select: { id: true, question: true, answer: true, updatedAt: true },
+        },
+        knowledgeChunks: {
+          where: { organizationId: input.organizationId },
+          orderBy: { updatedAt: "desc" },
+          take: input.chunkLimit,
+          select: {
+            id: true,
+            chunkText: true,
+            updatedAt: true,
+            documentId: true,
+            websiteSourceId: true,
+            faqEntryId: true,
+          },
+        },
+      },
+    });
+  }
+
+  latestKnowledgeUpdatedAt(input: { organizationId: string; knowledgeBaseIds: string[] }) {
+    if (input.knowledgeBaseIds.length === 0) {
+      return Promise.resolve(null);
+    }
+    return this.prisma.knowledgeChunk.aggregate({
+      where: {
+        organizationId: input.organizationId,
+        knowledgeBaseId: { in: input.knowledgeBaseIds },
+      },
+      _max: { updatedAt: true },
+    });
   }
 
   createSearchEvent(input: {
@@ -171,6 +205,74 @@ export class RagRepository {
   }) {
     return this.prisma.auditEvent.create({ data: input });
   }
+}
+
+function runVectorSearch(
+  prisma: Pick<PrismaService, "$queryRaw">,
+  input: {
+    organizationId: string;
+    knowledgeBaseIds: string[];
+    vector: number[];
+    topK: number;
+    threshold: number;
+  },
+) {
+  const vector = `[${input.vector.join(",")}]`;
+  const candidateLimit = Math.max(input.topK, input.topK * 10);
+  return prisma.$queryRaw<VectorSearchRow[]>`
+    WITH nearest AS MATERIALIZED (
+      SELECT
+        embedding."chunkId",
+        embedding.embedding <=> ${vector}::vector AS distance
+      FROM "knowledge_embeddings" embedding
+      JOIN "knowledge_chunks" candidate_chunk
+        ON candidate_chunk.id = embedding."chunkId"
+      WHERE embedding."organizationId" = ${input.organizationId}
+        AND candidate_chunk."organizationId" = ${input.organizationId}
+        AND candidate_chunk."knowledgeBaseId" IN (${Prisma.join(input.knowledgeBaseIds)})
+        AND embedding.embedding IS NOT NULL
+      ORDER BY embedding.embedding <=> ${vector}::vector
+      LIMIT ${candidateLimit}
+    )
+    SELECT
+      chunk.id AS "chunkId",
+      chunk."knowledgeBaseId",
+      kb.name AS "knowledgeBaseName",
+      chunk."chunkIndex",
+      chunk."chunkText",
+      chunk."tokenCount",
+      COALESCE(document.id, website.id, faq.id) AS "sourceId",
+      CASE
+        WHEN document.id IS NOT NULL THEN 'document'
+        WHEN website.id IS NOT NULL THEN 'website'
+        ELSE 'faq'
+      END AS "sourceType",
+      COALESCE(
+        NULLIF(document.name, ''),
+        document."originalFileName",
+        NULLIF(website.title, ''),
+        website.url,
+        faq.question
+      ) AS "sourceName",
+      1 - nearest.distance AS "relevanceScore"
+    FROM nearest
+    JOIN "knowledge_chunks" chunk ON chunk.id = nearest."chunkId"
+    JOIN "knowledge_bases" kb ON kb.id = chunk."knowledgeBaseId"
+    LEFT JOIN documents document
+      ON document.id = chunk."documentId" AND document."deletedAt" IS NULL
+    LEFT JOIN website_sources website
+      ON website.id = chunk."websiteSourceId"
+      AND website."deletedAt" IS NULL AND website.status = 'COMPLETED'
+    LEFT JOIN faq_entries faq
+      ON faq.id = chunk."faqEntryId"
+      AND faq."deletedAt" IS NULL AND faq.status = 'ACTIVE'
+    WHERE chunk."organizationId" = ${input.organizationId}
+      AND chunk."knowledgeBaseId" IN (${Prisma.join(input.knowledgeBaseIds)})
+      AND (document.id IS NOT NULL OR website.id IS NOT NULL OR faq.id IS NOT NULL)
+      AND 1 - nearest.distance >= ${input.threshold}
+    ORDER BY nearest.distance, chunk.id
+    LIMIT ${input.topK}
+  `;
 }
 
 export interface VectorSearchRow {

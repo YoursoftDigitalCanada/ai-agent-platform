@@ -741,6 +741,47 @@ export interface PublicWidgetChatInput extends PublicWidgetInitInput {
   message: string;
 }
 
+export type LeadStatus =
+  | "NEW"
+  | "CONTACTED"
+  | "QUALIFIED"
+  | "BOOKED"
+  | "CUSTOMER"
+  | "LOST"
+  | "CLOSED";
+export type LeadSource = "VOICE" | "CHAT" | "WIDGET" | "MANUAL" | "IMPORT" | "AI_AGENT";
+
+export interface LeadSummary {
+  id: string;
+  source: LeadSource;
+  status: LeadStatus;
+  score: number;
+  notes: string | null;
+  lastInteractionAt: string | null;
+  createdAt: string;
+  contact: {
+    id: string;
+    name: string;
+    phone: string | null;
+    email: string | null;
+    company: string | null;
+  };
+  agent: { id: string; name: string } | null;
+}
+
+export interface LeadListResponse {
+  data: LeadSummary[];
+  nextCursor: string | null;
+}
+
+export interface LeadListQuery {
+  limit?: number;
+  cursor?: string;
+  status?: LeadStatus;
+  source?: LeadSource;
+  search?: string;
+}
+
 export interface KnowledgeBaseSummary {
   id: string;
   organizationId: string;

@@ -57,6 +57,8 @@ import type {
   KnowledgeBaseDetails,
   KnowledgeBaseListQuery,
   KnowledgeBaseListResponse,
+  LeadListQuery,
+  LeadListResponse,
   LoginInput,
   MessageListQuery,
   MessageListResponse,
@@ -241,6 +243,9 @@ export const authApi = {
   },
   appointments(query: AppointmentListQuery = {}) {
     return apiRequest<AppointmentListResponse>(`/appointments${toQuerySuffix(query)}`);
+  },
+  leads(query: LeadListQuery = {}) {
+    return apiRequest<LeadListResponse>(`/leads${toQuerySuffix(query)}`);
   },
   appointment(appointmentId: string) {
     return apiRequest<AppointmentDetails>(`/appointments/${appointmentId}`);

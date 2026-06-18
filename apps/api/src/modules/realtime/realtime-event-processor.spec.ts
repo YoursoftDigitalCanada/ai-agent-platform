@@ -309,6 +309,33 @@ describe("RealtimeEventProcessor", () => {
     });
   });
 
+  it("keeps a tool continuation serialized when the caller interrupts during execution", async () => {
+    let finishSearch: ((value: { success: boolean; chunks: never[] }) => void) | undefined;
+    knowledge.search.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishSearch = resolve;
+        }),
+    );
+    await processor.process(connection, { type: "response.created" });
+    const toolProcessing = processor.process(connection, {
+      type: "response.function_call_arguments.done",
+      call_id: "slow-tool-call",
+      name: "search_knowledge",
+      arguments: JSON.stringify({ query: "policy" }),
+    });
+
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+    finishSearch?.({ success: true, chunks: [] });
+    await toolProcessing;
+    await processor.process(connection, { type: "response.done" });
+
+    expect(connections.send).toHaveBeenCalledWith("MZ123", { type: "response.cancel" });
+    expect(
+      connections.send.mock.calls.filter(([, event]) => event.type === "response.create"),
+    ).toHaveLength(1);
+  });
+
   it("does not terminate the call when OpenAI reports an active response race", async () => {
     await expect(
       processor.process(connection, {

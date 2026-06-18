@@ -51,7 +51,9 @@ export class RetrievalService {
       organizationId: input.organizationId,
       knowledgeBaseIds: input.knowledgeBaseIds,
       query: normalizedQuery,
+      timeoutMs: input.timeoutMs,
     });
+    input.signal?.throwIfAborted();
     if (exactFaq) {
       const result = [
         {

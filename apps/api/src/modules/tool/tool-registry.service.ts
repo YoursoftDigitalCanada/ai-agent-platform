@@ -7,6 +7,7 @@ import type { AiToolDefinition, ToolDefinition } from "./tool.types";
 @Injectable()
 export class ToolRegistryService implements OnModuleInit {
   private readonly tools = new Map<string, ToolDefinition>();
+  private readonly realtimeTools = new Map<string, AiToolDefinition>();
 
   constructor(
     private readonly builtIns: BuiltInToolsFactory,
@@ -25,6 +26,13 @@ export class ToolRegistryService implements OnModuleInit {
 
   all() {
     return [...this.tools.values()];
+  }
+
+  registerRealtimeTools(definitions: AiToolDefinition[]): AiToolDefinition[] {
+    for (const definition of definitions) {
+      this.realtimeTools.set(definition.name, definition);
+    }
+    return definitions.map((definition) => this.realtimeTools.get(definition.name)!);
   }
 
   async ensureCatalog(organizationId: string) {

@@ -50,9 +50,7 @@ export class RecordingUploadWorker implements OnModuleInit, OnModuleDestroy {
     );
     this.worker.on("failed", (job, error) => {
       this.logger.warn(
-        `Recording job ${job?.id ?? "unknown"} failed: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }`,
+        `Recording job failed: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     });
   }

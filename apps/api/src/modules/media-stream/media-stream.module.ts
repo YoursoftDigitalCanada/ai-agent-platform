@@ -3,6 +3,7 @@ import { AuthModule } from "../auth/auth.module";
 import { RecordingModule } from "../recording/recording.module";
 import { RealtimeModule } from "../realtime/realtime.module";
 import { TenantModule } from "../tenant/tenant.module";
+import { TwilioModule } from "../twilio/twilio.module";
 import { AudioPacketService } from "./audio-packet.service";
 import { CallSessionController } from "./call-session.controller";
 import { CallSessionService } from "./call-session.service";
@@ -12,7 +13,7 @@ import { CallSessionRepository } from "./repositories/call-session.repository";
 import { StreamLifecycleService } from "./stream-lifecycle.service";
 
 @Module({
-  imports: [AuthModule, TenantModule, RealtimeModule, RecordingModule],
+  imports: [AuthModule, TenantModule, RealtimeModule, RecordingModule, TwilioModule],
   controllers: [CallSessionController],
   providers: [
     MediaStreamGateway,

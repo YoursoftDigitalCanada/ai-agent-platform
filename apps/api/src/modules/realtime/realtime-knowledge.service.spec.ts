@@ -78,4 +78,26 @@ describe("RealtimeKnowledgeService", () => {
     expect(metrics.increment).toHaveBeenCalledWith("realtime_rag_timeouts");
     expect(metrics.increment).toHaveBeenCalledWith("realtime_rag_cancellations");
   });
+
+  it("keeps concurrent retrieval scopes isolated by active call context", async () => {
+    retrieval.search.mockResolvedValue([]);
+    const secondContext = {
+      ...context,
+      organizationId: "org-2",
+      agentId: "agent-2",
+      knowledgeBaseIds: ["kb-2"],
+    };
+
+    await Promise.all([
+      service.search(context, { query: "hours" }),
+      service.search(secondContext, { query: "pricing" }),
+    ]);
+
+    expect(retrieval.search).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", knowledgeBaseIds: ["kb-1"] }),
+    );
+    expect(retrieval.search).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-2", knowledgeBaseIds: ["kb-2"] }),
+    );
+  });
 });

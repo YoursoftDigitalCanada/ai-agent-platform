@@ -48,11 +48,16 @@ export class RagRepository {
     return runVectorSearch(this.prisma, input);
   }
 
-  findExactFaq(input: { organizationId: string; knowledgeBaseIds: string[]; query: string }) {
+  findExactFaq(input: {
+    organizationId: string;
+    knowledgeBaseIds: string[];
+    query: string;
+    timeoutMs?: number;
+  }) {
     if (input.knowledgeBaseIds.length === 0) {
       return Promise.resolve(null);
     }
-    return this.prisma.faqEntry.findFirst({
+    const find = (prisma: Pick<PrismaService, "faqEntry">) => prisma.faqEntry.findFirst({
       where: {
         organizationId: input.organizationId,
         knowledgeBaseId: { in: input.knowledgeBaseIds },
@@ -68,6 +73,16 @@ export class RagRepository {
         updatedAt: true,
       },
     });
+    if (input.timeoutMs && input.timeoutMs > 0) {
+      return this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SET LOCAL statement_timeout = ${input.timeoutMs}`;
+          return find(tx);
+        },
+        { timeout: input.timeoutMs + 250 },
+      );
+    }
+    return find(this.prisma);
   }
 
   findStartupKnowledge(input: {

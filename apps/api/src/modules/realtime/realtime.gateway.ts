@@ -96,23 +96,36 @@ export class RealtimeGateway implements OnModuleDestroy {
       closeTwilio: input.closeTwilio,
       ready: false,
       startupAudio: [],
+      startupStartedAt: contextStartedAt,
     };
     connectionHolder.current = connection;
     connection.startupKnowledgeWarm = true;
     this.active.set(input.streamSid, connection);
 
     try {
-      const [, memoryInstructions, tools, startupKnowledge] = await Promise.all([
+      const memoryStartedAt = this.metrics.now();
+      const memoryPromise = this.agentContext
+        .memoryInstructions(created.tenant, created.conversationId)
+        .finally(() => this.metrics.observe("startup_memory_ms", memoryStartedAt));
+      const toolsStartedAt = this.metrics.now();
+      const toolsPromise = this.toolRegistry
+        .availableForModel(context.organizationId)
+        .finally(() => this.metrics.observe("startup_tools_ms", toolsStartedAt));
+      const [connectResult, memoryInstructions, tools, startupKnowledge] = await Promise.all([
         connectPromise,
-        this.agentContext.memoryInstructions(created.tenant, created.conversationId),
-        this.toolRegistry.availableForModel(context.organizationId),
+        memoryPromise,
+        toolsPromise,
         startupKnowledgePromise,
       ]);
       connection.startupKnowledgeWarm = startupKnowledge.warm;
+      connection.coldStart = Boolean(connectResult?.cold || !startupKnowledge.warm);
       for (const queued of queuedEvents.splice(0)) {
         void this.events.process(connection, queued);
       }
-      const realtimeTools = [...tools, ...this.knowledge.toolFor(context)];
+      const realtimeTools = [
+        ...tools,
+        ...this.toolRegistry.registerRealtimeTools(this.knowledge.toolFor(context)),
+      ];
       this.connections.send(input.streamSid, {
         type: "session.update",
         session: {
@@ -167,6 +180,9 @@ export class RealtimeGateway implements OnModuleDestroy {
     if (!connection) {
       return;
     }
+    if (connection.inputAudioOriginAt === undefined) {
+      connection.inputAudioOriginAt = this.metrics.now() - pcmuDurationMs(payload);
+    }
     if (!connection.ready) {
       const maxPackets = this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
       if (connection.startupAudio.length >= maxPackets) {
@@ -179,7 +195,6 @@ export class RealtimeGateway implements OnModuleDestroy {
   }
 
   private forwardAudio(connection: RealtimeConnection, payload: string) {
-    connection.lastTwilioAudioAt = this.metrics.now();
     this.audioBridge.forwardTwilioAudio({
       streamSid: connection.streamSid,
       realtimeSessionId: connection.realtimeSessionId,
@@ -272,6 +287,10 @@ export class RealtimeGateway implements OnModuleDestroy {
       this.terminating.delete(streamSid);
     }
   }
+}
+
+function pcmuDurationMs(base64Payload: string): number {
+  return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
 function buildInstructions(

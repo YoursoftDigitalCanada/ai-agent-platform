@@ -96,10 +96,10 @@ export class MediaStreamService {
   }
 
   private async handleMedia(event: Extract<TwilioMediaStreamEvent, { event: "media" }>) {
+    const result = this.audioPackets.process(event);
     if (event.media.payload) {
       this.realtime.media(event.streamSid, event.media.payload);
     }
-    const result = await this.audioPackets.process(event);
     return result;
   }
 

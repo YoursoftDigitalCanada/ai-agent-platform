@@ -73,6 +73,7 @@ describe("RealtimeEventProcessor", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    metrics.now.mockImplementation(() => performance.now());
     config.get.mockImplementation((key: string) =>
       key === "openai.realtimeModel" ? "gpt-realtime" : undefined,
     );
@@ -144,6 +145,21 @@ describe("RealtimeEventProcessor", () => {
     });
   });
 
+  it("executes a duplicate realtime tool call exactly once", async () => {
+    knowledge.search.mockResolvedValue({ success: true, chunks: [] });
+    const event = {
+      type: "response.function_call_arguments.done",
+      call_id: "duplicate-call",
+      name: "search_knowledge",
+      arguments: JSON.stringify({ query: "hours" }),
+    };
+
+    await processor.process(connection, event);
+    await processor.process(connection, event);
+
+    expect(knowledge.search).toHaveBeenCalledTimes(1);
+  });
+
   it("answers immediately even when no knowledge base exists", async () => {
     const noKnowledgeConnection = {
       ...connection,
@@ -165,6 +181,16 @@ describe("RealtimeEventProcessor", () => {
       event: "clear",
       streamSid: "MZ123",
     });
+  });
+
+  it("measures endpointing from OpenAI's audio endpoint, not speech duration", async () => {
+    metrics.now.mockReturnValue(500);
+    await processor.process(
+      { ...connection, inputAudioOriginAt: 100 },
+      { type: "input_audio_buffer.speech_stopped", audio_end_ms: 350 },
+    );
+
+    expect(metrics.observeValue).toHaveBeenCalledWith("endpointing_delay_ms", 50);
   });
 
   it("cancels and truncates unplayed assistant audio during barge-in", async () => {
@@ -190,6 +216,36 @@ describe("RealtimeEventProcessor", () => {
         audio_end_ms: expect.any(Number),
       }),
     );
+  });
+
+  it("cancels an active response when interrupted before its first audio", async () => {
+    await processor.process(connection, { type: "response.created" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+
+    expect(connections.send).toHaveBeenCalledWith("MZ123", { type: "response.cancel" });
+  });
+
+  it("does not issue duplicate cancellation for repeated speech_started events", async () => {
+    await processor.process(connection, { type: "response.created" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+
+    expect(connections.send).toHaveBeenCalledTimes(1);
+    expect(connections.send).toHaveBeenCalledWith("MZ123", { type: "response.cancel" });
+  });
+
+  it("does not terminate event processing if sockets close during interruption", async () => {
+    await processor.process(connection, { type: "response.created" });
+    connections.send.mockImplementationOnce(() => {
+      throw new Error("socket closed");
+    });
+    connection.sendToTwilio.mockImplementationOnce(() => {
+      throw new Error("socket closed");
+    });
+
+    await expect(
+      processor.process(connection, { type: "input_audio_buffer.speech_started" }),
+    ).resolves.toBeUndefined();
   });
 
   it("ignores cancellation errors when no OpenAI response is active", async () => {

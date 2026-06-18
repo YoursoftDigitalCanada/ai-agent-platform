@@ -26,7 +26,7 @@ export class RealtimeConnectionManager {
     onClose: (reason: string) => void | Promise<void>,
     onFailure: (reason: string) => void | Promise<void>,
     safetyIdentifier: string,
-  ): Promise<void> {
+  ): Promise<{ cold: boolean }> {
     const apiKey = this.config.get<string>("openai.apiKey");
     if (!apiKey) {
       throw new ServiceUnavailableException("OpenAI API key is not configured.");
@@ -63,7 +63,7 @@ export class RealtimeConnectionManager {
         );
         this.hasConnectedBefore = true;
         this.metrics.increment("active_calls");
-        resolve();
+        resolve({ cold });
       });
 
       socket.on("message", (data) => {

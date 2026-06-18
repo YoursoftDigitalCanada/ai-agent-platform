@@ -35,11 +35,7 @@ export class TwilioWebhookGuard implements CanActivate {
     });
 
     if (!valid) {
-      this.logger.warn({
-        event: "twilio.invalid_webhook",
-        callSid: params.CallSid,
-        calledNumber: params.To,
-      });
+      this.logger.warn("Rejected invalid Twilio webhook signature.");
       await this.auditInvalidWebhook(params);
       throw new ForbiddenException("Invalid Twilio signature.");
     }

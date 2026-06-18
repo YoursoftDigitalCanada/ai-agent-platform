@@ -24,8 +24,10 @@ export interface RealtimeConnection {
   closeTwilio: () => void;
   ready: boolean;
   startupAudio: string[];
-  lastTwilioAudioAt?: number;
+  inputAudioOriginAt?: number;
   startupKnowledgeWarm?: boolean;
+  startupStartedAt?: number;
+  coldStart?: boolean;
 }
 
 export interface OpenAiRealtimeEvent {

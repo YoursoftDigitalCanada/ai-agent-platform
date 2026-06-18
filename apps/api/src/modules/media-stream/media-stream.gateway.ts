@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { MediaStreamService } from "./media-stream.service";
+import { TwilioSignatureService } from "../twilio/twilio-signature.service";
 
 const TWILIO_MEDIA_PATH = "/ws/twilio-media";
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -25,6 +26,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     private readonly httpAdapterHost: HttpAdapterHost,
     private readonly mediaStreams: MediaStreamService,
     private readonly config: ConfigService,
+    private readonly signatures: TwilioSignatureService,
   ) {}
 
   onModuleInit() {
@@ -49,6 +51,21 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!isAllowedOrigin(request.headers.origin)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
+    const signatureHeader = request.headers["x-twilio-signature"];
+    const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+    if (
+      !this.signatures.validateRequest({
+        url: this.mediaStreamUrl,
+        params: {},
+        signature,
+      })
+    ) {
+      this.logger.warn("Rejected unauthenticated Twilio media WebSocket upgrade.");
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
@@ -109,6 +126,15 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private get mediaStreamUrl(): string {
+    const baseUrl = this.config
+      .getOrThrow<string>("voice.webhookBaseUrl")
+      .replace(/\/$/, "")
+      .replace(/^https:\/\//, "wss://")
+      .replace(/^http:\/\//, "ws://");
+    return `${baseUrl}${TWILIO_MEDIA_PATH}`;
+  }
+
   private async handleFrame(connectionId: string, socket: Socket, frame: WebSocketFrame) {
     if (frame.opcode === 0x8) {
       socket.end(encodeFrame(Buffer.alloc(0), 0x8));
@@ -154,7 +180,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
       this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
     const maxBytes = this.config.get<number>("openai.realtimeMaxBufferedAudioBytes") ?? 65_536;
     if (isAudio && (pending >= maxPackets || socket.writableLength >= maxBytes)) {
-      this.logger.warn(`Dropping stale OpenAI audio for ${connectionId}: Twilio backpressure.`);
+      this.logger.warn("Dropping stale OpenAI audio due to Twilio backpressure.");
       return false;
     }
 

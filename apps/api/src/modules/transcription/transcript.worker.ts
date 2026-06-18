@@ -183,7 +183,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
     if (!job) return;
     const maxAttempts = job.opts.attempts ?? 1;
     this.logger.warn(
-      `Transcript job ${job.id ?? "unknown"} failed (${job.attemptsMade}/${maxAttempts}): ${error.message}`,
+      `Transcript job failed (${job.attemptsMade}/${maxAttempts}): ${error.message}`,
     );
     if (job.attemptsMade >= maxAttempts) {
       await this.deadLetterQueue?.add("GenerateTranscript", job.data, {

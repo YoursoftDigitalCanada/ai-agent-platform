@@ -11,7 +11,7 @@ describe("RealtimeGateway reliability", () => {
     memoryInstructions: jest.fn().mockResolvedValue(""),
   };
   const connections = {
-    connect: jest.fn().mockResolvedValue(undefined),
+    connect: jest.fn().mockResolvedValue({ cold: false }),
     send: jest.fn(),
     close: jest.fn(),
   };
@@ -32,6 +32,7 @@ describe("RealtimeGateway reliability", () => {
   };
   const toolRegistry = {
     availableForModel: jest.fn().mockResolvedValue([]),
+    registerRealtimeTools: jest.fn((tools: unknown[]) => tools),
   };
   const knowledge = {
     startupContext: jest.fn().mockResolvedValue({ text: "", warm: true }),
@@ -56,14 +57,15 @@ describe("RealtimeGateway reliability", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    connections.connect.mockResolvedValue(undefined);
+    connections.connect.mockResolvedValue({ cold: false });
     agentContext.memoryInstructions.mockResolvedValue("");
     toolRegistry.availableForModel.mockResolvedValue([]);
+    toolRegistry.registerRealtimeTools.mockImplementation((tools: unknown[]) => tools);
     knowledge.startupContext.mockResolvedValue({ text: "", warm: true });
     knowledge.toolFor.mockReturnValue([]);
   });
 
-  it("keeps 20 concurrent calls isolated by stream", async () => {
+  it("keeps 50 concurrent calls isolated by stream", async () => {
     agentContext.load.mockImplementation(async (streamSid: string) => contextFor(streamSid));
     sessions.create.mockImplementation(async (context: ReturnType<typeof contextFor>) => ({
       session: { id: `realtime-${context.callSessionId}` },
@@ -71,7 +73,7 @@ describe("RealtimeGateway reliability", () => {
       tenant: { organizationId: context.organizationId },
     }));
 
-    const starts = Array.from({ length: 20 }, (_, index) => {
+    const starts = Array.from({ length: 50 }, (_, index) => {
       const streamSid = `MZ${index}`;
       return gateway.start({
         streamSid,
@@ -82,8 +84,8 @@ describe("RealtimeGateway reliability", () => {
     });
     await Promise.all(starts);
 
-    expect(connections.connect).toHaveBeenCalledTimes(20);
-    for (let index = 0; index < 20; index += 1) {
+    expect(connections.connect).toHaveBeenCalledTimes(50);
+    for (let index = 0; index < 50; index += 1) {
       expect(gateway.has(`MZ${index}`)).toBe(true);
       gateway.media(`MZ${index}`, `audio-${index}`);
       expect(audioBridge.forwardTwilioAudio).toHaveBeenCalledWith({
@@ -93,7 +95,7 @@ describe("RealtimeGateway reliability", () => {
       });
     }
 
-    await Promise.all(Array.from({ length: 20 }, (_, index) => gateway.stop(`MZ${index}`)));
+    await Promise.all(Array.from({ length: 50 }, (_, index) => gateway.stop(`MZ${index}`)));
   });
 
   it("delivers a graceful fallback and cleans up once after OpenAI failure", async () => {

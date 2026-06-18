@@ -84,6 +84,22 @@ describe("MediaStreamService", () => {
     expect(realtime.media).toHaveBeenCalledWith("MZ123", "base64-audio");
   });
 
+  it("never forwards a malformed media packet to OpenAI", async () => {
+    audioPackets.process.mockImplementation(() => {
+      throw new Error("Media payload must be valid base64 audio.");
+    });
+
+    await expect(
+      service.handleEvent("conn-1", {
+        event: "media",
+        streamSid: "MZ123",
+        media: { payload: "not-base64!", track: "inbound", timestamp: "10" },
+      }),
+    ).rejects.toThrow("valid base64");
+
+    expect(realtime.media).not.toHaveBeenCalled();
+  });
+
   it("ignores Twilio dtmf control events without closing the stream", async () => {
     await expect(
       service.handleEvent("conn-1", {

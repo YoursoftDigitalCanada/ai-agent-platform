@@ -62,6 +62,7 @@ async function main() {
       const startedAt = performance.now();
       connections.sendAudio(payload);
       baselineDurations.push((performance.now() - startedAt) * 1000);
+      if (packet > 0 && packet % 250 === 0) await yieldToEventLoop();
     }
 
     for (let packet = 0; packet < packetsPerCall; packet += 1) {
@@ -82,7 +83,10 @@ async function main() {
         });
         twilioWriteDurations.push((performance.now() - writeStartedAt) * 1000);
       }
+      if (packet > 0 && packet % 25 === 0) await yieldToEventLoop();
     }
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     clearInterval(lagTimer);
     const bufferMetrics = buffers.metrics();
@@ -131,6 +135,10 @@ async function main() {
       2,
     )}\n`,
   );
+}
+
+function yieldToEventLoop() {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 function percentile(values, quantile) {

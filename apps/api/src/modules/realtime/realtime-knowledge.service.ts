@@ -100,7 +100,7 @@ export class RealtimeKnowledgeService {
         organizationId: context.organizationId,
         knowledgeBaseIds: context.knowledgeBaseIds,
         query,
-        topK: configuredNumber(this.config, "openai.realtimeRagTopK", 3),
+        topK: Math.min(3, Math.max(1, configuredNumber(this.config, "openai.realtimeRagTopK", 3))),
         timeoutMs,
         signal: abort.signal,
       });

@@ -29,6 +29,7 @@ export class RealtimeEventProcessor {
   private readonly turnStartedAt = new Map<string, number>();
   private readonly playback = new Map<string, PlaybackState>();
   private readonly activeResponses = new Set<string>();
+  private readonly cancellingResponses = new Set<string>();
   private readonly pendingResponses = new Map<string, PendingResponse>();
   private readonly sentResponses = new Map<string, PendingResponse>();
   private readonly processedToolCalls = new Set<string>();
@@ -64,7 +65,7 @@ export class RealtimeEventProcessor {
         this.responseStartedAt.set(connection.streamSid, this.metrics.now());
         this.observeFrom("response_created_ms", this.speechStoppedAt, connection.streamSid);
         this.observeFrom(
-          connection.startupKnowledgeWarm ? "response_created_warm_ms" : "response_created_cold_ms",
+          connection.coldStart ? "response_created_cold_ms" : "response_created_warm_ms",
           this.speechStoppedAt,
           connection.streamSid,
         );
@@ -92,8 +93,11 @@ export class RealtimeEventProcessor {
       case "input_audio_buffer.speech_stopped":
         this.speechStoppedAt.set(connection.streamSid, this.metrics.now());
         this.metrics.observeValue("speech_stopped", 0);
-        if (connection.lastTwilioAudioAt !== undefined) {
-          this.metrics.observe("endpointing_delay_ms", connection.lastTwilioAudioAt);
+        if (connection.inputAudioOriginAt !== undefined && event.audio_end_ms !== undefined) {
+          this.metrics.observeValue(
+            "endpointing_delay_ms",
+            this.metrics.now() - (connection.inputAudioOriginAt + event.audio_end_ms),
+          );
         }
         return;
       case "response.output_text.delta":
@@ -116,13 +120,17 @@ export class RealtimeEventProcessor {
           });
           if (playback && playback.firstWriteAt === undefined) {
             playback.firstWriteAt = this.metrics.now();
-            this.metrics.observe("first_twilio_audio_write_ms", firstAudioStartedAt);
+            this.metrics.observe("twilio_first_audio_write_ms", firstAudioStartedAt);
+            if (connection.startupStartedAt !== undefined) {
+              this.metrics.observe("first_greeting_audio_ms", connection.startupStartedAt);
+              connection.startupStartedAt = undefined;
+            }
             this.observeFrom("first_audio_delta_ms", this.responseStartedAt, connection.streamSid);
             this.observeFrom("total_first_response_ms", this.speechStoppedAt, connection.streamSid);
             this.observeFrom(
-              connection.startupKnowledgeWarm
-                ? "total_first_response_warm_ms"
-                : "total_first_response_cold_ms",
+              connection.coldStart
+                ? "total_first_response_cold_ms"
+                : "total_first_response_warm_ms",
               this.speechStoppedAt,
               connection.streamSid,
             );
@@ -148,6 +156,7 @@ export class RealtimeEventProcessor {
       case "response.completed":
       case "response.done":
         this.activeResponses.delete(connection.streamSid);
+        this.cancellingResponses.delete(connection.streamSid);
         this.playback.delete(connection.streamSid);
         await this.persistAssistantResponse(connection, event);
         this.flushPendingResponse(connection);
@@ -168,6 +177,7 @@ export class RealtimeEventProcessor {
     this.turnStartedAt.delete(streamSid);
     this.playback.delete(streamSid);
     this.activeResponses.delete(streamSid);
+    this.cancellingResponses.delete(streamSid);
     this.pendingResponses.delete(streamSid);
     this.sentResponses.delete(streamSid);
     for (const callId of this.processedToolCalls) {
@@ -337,10 +347,11 @@ export class RealtimeEventProcessor {
       this.logger.warn(`Ignoring stale OpenAI cancellation: ${reason}`);
       this.playback.delete(connection.streamSid);
       this.activeResponses.delete(connection.streamSid);
+      this.cancellingResponses.delete(connection.streamSid);
       this.flushPendingResponse(connection);
       return;
     }
-    this.logger.error(`OpenAI Realtime failure for ${connection.streamSid}: ${reason}`);
+    this.logger.error(`OpenAI Realtime failure: ${reason}`);
     throw new Error(reason);
   }
 
@@ -384,23 +395,39 @@ export class RealtimeEventProcessor {
 
   private async handleBargeIn(connection: RealtimeConnection) {
     const startedAt = this.metrics.now();
-    connection.sendToTwilio({ event: "clear", streamSid: connection.streamSid });
+    try {
+      connection.sendToTwilio({ event: "clear", streamSid: connection.streamSid });
+    } catch {
+      this.logger.warn("Twilio socket closed while clearing interrupted playback.");
+    }
     this.metrics.observe("barge_in_clear_ms", startedAt);
 
     const playback = this.playback.get(connection.streamSid);
+    const hasResponse = this.activeResponses.has(connection.streamSid) || Boolean(playback);
+    if (hasResponse && !this.cancellingResponses.has(connection.streamSid)) {
+      try {
+        this.connections.send(connection.streamSid, { type: "response.cancel" });
+        this.cancellingResponses.add(connection.streamSid);
+      } catch {
+        this.logger.warn("OpenAI socket closed while cancelling an interrupted response.");
+      }
+    }
     if (!playback) {
       return;
     }
-    this.connections.send(connection.streamSid, { type: "response.cancel" });
     const elapsedMs = playback.firstWriteAt
       ? Math.max(0, this.metrics.now() - playback.firstWriteAt)
       : 0;
-    this.connections.send(connection.streamSid, {
-      type: "conversation.item.truncate",
-      item_id: playback.itemId,
-      content_index: 0,
-      audio_end_ms: Math.floor(Math.min(elapsedMs, playback.audioSentMs)),
-    });
+    try {
+      this.connections.send(connection.streamSid, {
+        type: "conversation.item.truncate",
+        item_id: playback.itemId,
+        content_index: 0,
+        audio_end_ms: Math.floor(Math.min(elapsedMs, playback.audioSentMs)),
+      });
+    } catch {
+      this.logger.warn("OpenAI socket closed while truncating interrupted playback.");
+    }
     this.playback.delete(connection.streamSid);
   }
 

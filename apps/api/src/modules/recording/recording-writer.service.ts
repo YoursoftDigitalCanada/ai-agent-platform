@@ -36,7 +36,7 @@ export class RecordingWriterService implements OnModuleDestroy {
       .catch(() => undefined)
       .then(() => fs.appendFile(segmentPath, chunk))
       .catch((error) => {
-        this.logger.warn(`Recording chunk write failed for ${segmentPath}: ${readError(error)}`);
+        this.logger.warn(`Recording chunk write failed: ${readError(error)}`);
         this.writeErrors.set(
           rawPath,
           error instanceof Error ? error : new Error("Recording chunk write failed."),

@@ -35,9 +35,7 @@ export class StreamLifecycleService {
     try {
       return await this.sessions.stop(event.streamSid);
     } catch (error) {
-      this.logger.warn(
-        `Unable to stop unknown media stream ${event.streamSid}: ${readError(error)}`,
-      );
+      this.logger.warn(`Unable to stop unknown media stream: ${readError(error)}`);
       return null;
     }
   }
@@ -50,9 +48,7 @@ export class StreamLifecycleService {
     try {
       return await this.sessions.stop(streamSid);
     } catch (error) {
-      this.logger.warn(
-        `Unable to close disconnected media stream ${streamSid}: ${readError(error)}`,
-      );
+      this.logger.warn(`Unable to close disconnected media stream: ${readError(error)}`);
       return null;
     }
   }

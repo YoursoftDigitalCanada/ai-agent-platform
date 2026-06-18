@@ -11,10 +11,11 @@ import {
   Plus,
   Search,
   Trash2,
+  Upload,
 } from "lucide-react";
 import Link from "next/link";
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   DropdownMenu,
@@ -24,6 +25,7 @@ import {
   cn,
 } from "@ai-agent-platform/ui";
 import { DocumentForm } from "@/components/knowledge-bases/document-form";
+import { PdfUploadDropzone } from "@/components/knowledge-bases/pdf-upload-dropzone";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
@@ -54,11 +56,18 @@ export default function DocumentsPage() {
   const [documentModal, setDocumentModal] = useState<"create" | DocumentSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DocumentSummary | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [uploadKnowledgeBaseId, setUploadKnowledgeBaseId] = useState("");
 
   const knowledgeBasesQuery = useQuery({
     queryKey: ["knowledge-bases", "options"],
     queryFn: () => authApi.knowledgeBases({ limit: 100 }),
   });
+
+  useEffect(() => {
+    if (!uploadKnowledgeBaseId && knowledgeBasesQuery.data?.data[0]) {
+      setUploadKnowledgeBaseId(knowledgeBasesQuery.data.data[0].id);
+    }
+  }, [knowledgeBasesQuery.data, uploadKnowledgeBaseId]);
 
   const query = useQuery({
     queryKey: ["documents", { page, limit, search, uploadStatus, processingStatus }],
@@ -122,11 +131,13 @@ export default function DocumentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Documents"
-        description="Manage document metadata records before upload and ingestion pipelines are enabled."
+        description="Upload and manage company documents used by your AI agents."
         action={
-          <Button onClick={() => setDocumentModal("create")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Create Document
+          <Button asChild>
+            <a href="#upload-document">
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              Upload Document
+            </a>
           </Button>
         }
       />
@@ -139,6 +150,48 @@ export default function DocumentsPage() {
           </button>
         </div>
       ) : null}
+
+      <section id="upload-document" className="scroll-mt-6 space-y-4">
+        <div className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+          <h2 className="text-base font-semibold">Upload company document</h2>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            Select the knowledge base that should receive this PDF.
+          </p>
+          {knowledgeBasesQuery.isLoading ? (
+            <SkeletonBlock className="mt-4 h-10 max-w-xl" />
+          ) : knowledgeBasesQuery.data?.data.length ? (
+            <select
+              className="mt-4 h-10 w-full max-w-xl rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+              value={uploadKnowledgeBaseId}
+              onChange={(event) => setUploadKnowledgeBaseId(event.target.value)}
+            >
+              {knowledgeBasesQuery.data.data.map((knowledgeBase) => (
+                <option key={knowledgeBase.id} value={knowledgeBase.id}>
+                  {knowledgeBase.name}
+                  {knowledgeBase.assignedAgent
+                    ? ` — ${knowledgeBase.assignedAgent.name}`
+                    : " — Unassigned"}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-amber-700 dark:text-amber-300">
+              <span>Create a knowledge base before uploading a document.</span>
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/knowledge-bases/create">Create Knowledge Base</Link>
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {uploadKnowledgeBaseId ? (
+          <PdfUploadDropzone
+            key={uploadKnowledgeBaseId}
+            knowledgeBaseId={uploadKnowledgeBaseId}
+            onUploaded={() => setNotice("PDF uploaded successfully.")}
+          />
+        ) : null}
+      </section>
 
       <section className="rounded-md border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto] lg:items-center">

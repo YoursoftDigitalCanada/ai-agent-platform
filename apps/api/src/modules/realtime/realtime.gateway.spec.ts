@@ -2,7 +2,7 @@ import { RealtimeGateway } from "./realtime.gateway";
 
 describe("RealtimeGateway reliability", () => {
   const config = {
-    get: jest.fn((key: string) =>
+    get: jest.fn((key: string): string | number | undefined =>
       key === "openai.realtimeTranscriptionModel" ? "gpt-4o-mini-transcribe" : undefined,
     ),
   };
@@ -13,12 +13,14 @@ describe("RealtimeGateway reliability", () => {
   const connections = {
     connect: jest.fn().mockResolvedValue({ cold: false }),
     send: jest.fn(),
+    sendAudio: jest.fn().mockReturnValue(true),
     close: jest.fn(),
   };
   const sessions = {
     create: jest.fn(),
     failed: jest.fn(),
     disconnected: jest.fn(),
+    recordAudioSent: jest.fn(),
   };
   const audioBridge = {
     forwardTwilioAudio: jest.fn(),
@@ -41,6 +43,7 @@ describe("RealtimeGateway reliability", () => {
   const metrics = {
     now: jest.fn(() => performance.now()),
     observe: jest.fn(),
+    increment: jest.fn(),
   };
   const gateway = new RealtimeGateway(
     config as never,
@@ -58,6 +61,7 @@ describe("RealtimeGateway reliability", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     connections.connect.mockResolvedValue({ cold: false });
+    connections.sendAudio.mockReturnValue(true);
     agentContext.memoryInstructions.mockResolvedValue("");
     toolRegistry.availableForModel.mockResolvedValue([]);
     toolRegistry.registerRealtimeTools.mockImplementation((tools: unknown[]) => tools);
@@ -233,6 +237,40 @@ describe("RealtimeGateway reliability", () => {
         }),
       }),
     );
+  });
+
+  it("fills a Twilio input gap with bounded PCMU silence for OpenAI VAD", async () => {
+    jest.useFakeTimers();
+    config.get.mockImplementation((key: string) => {
+      if (key === "openai.realtimeInputGapFillMs") return 500;
+      if (key === "openai.realtimeInputGapSilenceMs") return 600;
+      if (key === "openai.realtimeTranscriptionModel") return "gpt-4o-mini-transcribe";
+      return undefined;
+    });
+    agentContext.load.mockResolvedValue(contextFor("MZGAP"));
+    sessions.create.mockResolvedValue({
+      session: { id: "realtime-gap" },
+      conversationId: "conversation-gap",
+      tenant: { organizationId: "org-MZGAP" },
+    });
+    await gateway.start({
+      streamSid: "MZGAP",
+      callSid: "CAGAP",
+      sendToTwilio: jest.fn().mockReturnValue(true),
+      closeTwilio: jest.fn(),
+    });
+
+    gateway.media("MZGAP", Buffer.alloc(160, 0xff).toString("base64"));
+    await jest.advanceTimersByTimeAsync(501);
+
+    expect(connections.sendAudio).toHaveBeenCalledWith(
+      "MZGAP",
+      Buffer.alloc(4_800, 0xff).toString("base64"),
+    );
+    expect(sessions.recordAudioSent).toHaveBeenCalledWith("realtime-gap");
+    expect(metrics.increment).toHaveBeenCalledWith("input_gap_silence_fills");
+    await gateway.stop("MZGAP");
+    jest.useRealTimers();
   });
 });
 

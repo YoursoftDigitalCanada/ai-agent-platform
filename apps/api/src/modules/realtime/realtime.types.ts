@@ -28,6 +28,8 @@ export interface RealtimeConnection {
   startupKnowledgeWarm?: boolean;
   startupStartedAt?: number;
   coldStart?: boolean;
+  lastInputAudioAt?: number;
+  inputGapTimer?: NodeJS.Timeout;
 }
 
 export interface OpenAiRealtimeEvent {

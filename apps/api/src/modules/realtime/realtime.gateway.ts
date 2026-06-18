@@ -183,6 +183,8 @@ export class RealtimeGateway implements OnModuleDestroy {
     if (connection.inputAudioOriginAt === undefined) {
       connection.inputAudioOriginAt = this.metrics.now() - pcmuDurationMs(payload);
     }
+    connection.lastInputAudioAt = this.metrics.now();
+    this.scheduleInputGapFill(connection);
     if (!connection.ready) {
       const maxPackets = this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
       if (connection.startupAudio.length >= maxPackets) {
@@ -200,6 +202,38 @@ export class RealtimeGateway implements OnModuleDestroy {
       realtimeSessionId: connection.realtimeSessionId,
       payload,
     });
+  }
+
+  private scheduleInputGapFill(connection: RealtimeConnection, delayMs?: number) {
+    if (connection.inputGapTimer) {
+      return;
+    }
+    const gapMs = this.config.get<number>("openai.realtimeInputGapFillMs") ?? 500;
+    connection.inputGapTimer = setTimeout(
+      () => this.handleInputGap(connection),
+      delayMs ?? gapMs,
+    );
+    connection.inputGapTimer.unref?.();
+  }
+
+  private handleInputGap(connection: RealtimeConnection) {
+    connection.inputGapTimer = undefined;
+    if (this.active.get(connection.streamSid) !== connection) {
+      return;
+    }
+    const gapMs = this.config.get<number>("openai.realtimeInputGapFillMs") ?? 500;
+    const elapsed = this.metrics.now() - (connection.lastInputAudioAt ?? this.metrics.now());
+    if (elapsed < gapMs || !connection.ready) {
+      this.scheduleInputGapFill(connection, connection.ready ? gapMs - elapsed : 100);
+      return;
+    }
+
+    const silenceMs = this.config.get<number>("openai.realtimeInputGapSilenceMs") ?? 600;
+    const silence = Buffer.alloc(Math.ceil((8_000 * silenceMs) / 1_000), 0xff).toString("base64");
+    if (this.connections.sendAudio(connection.streamSid, silence)) {
+      this.sessions.recordAudioSent(connection.realtimeSessionId);
+      this.metrics.increment("input_gap_silence_fills");
+    }
   }
 
   async stop(streamSid: string) {
@@ -253,6 +287,10 @@ export class RealtimeGateway implements OnModuleDestroy {
     }
     this.terminating.add(streamSid);
     this.active.delete(streamSid);
+    if (connection.inputGapTimer) {
+      clearTimeout(connection.inputGapTimer);
+      connection.inputGapTimer = undefined;
+    }
     this.events.clear(streamSid);
 
     try {

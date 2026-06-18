@@ -1,10 +1,16 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import type { AppointmentStatus } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import {
   getWeekday,
   minutesSinceMidnight,
   timeToMinutes,
+  canonicalTimezone,
 } from "./appointment-time";
 import { AvailabilityService } from "./availability.service";
 import { BookingConflictService } from "./booking-conflict.service";
@@ -45,7 +51,10 @@ export class BookingValidator {
     }
 
     if (input.contactId) {
-      const contact = await this.appointments.findContact(input.context.organizationId, input.contactId);
+      const contact = await this.appointments.findContact(
+        input.context.organizationId,
+        input.contactId,
+      );
       if (!contact) throw new NotFoundException("Contact not found.");
     }
 
@@ -80,7 +89,9 @@ export class BookingValidator {
         excludeAppointmentId: input.excludeAppointmentId,
       });
       if (conflict) {
-        throw new BadRequestException("Requested appointment time conflicts with an existing booking.");
+        throw new BadRequestException(
+          "Requested appointment time conflicts with an existing booking.",
+        );
       }
     }
   }
@@ -102,14 +113,16 @@ export class BookingValidator {
     const endMinute = minutesSinceMidnight(input.endTime, input.timezone);
     const match = rules.find((rule) => {
       if (rule.dayOfWeek !== weekday) return false;
-      if (rule.timezone !== input.timezone) return false;
+      if (canonicalTimezone(rule.timezone) !== canonicalTimezone(input.timezone)) return false;
       const open = timeToMinutes(rule.startTime) + rule.bufferBeforeMinutes;
       const close = timeToMinutes(rule.endTime) - rule.bufferAfterMinutes;
       return startMinute >= open && endMinute <= close;
     });
 
     if (!match) {
-      throw new BadRequestException("Requested appointment time is outside configured availability.");
+      throw new BadRequestException(
+        "Requested appointment time is outside configured availability.",
+      );
     }
 
     return match;

@@ -8,6 +8,11 @@ export function assertValidTimezone(timezone: string): void {
   }
 }
 
+export function canonicalTimezone(timezone: string): string {
+  assertValidTimezone(timezone);
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone }).resolvedOptions().timeZone;
+}
+
 export function localDateTimeToUtc(date: string, time: string, timezone: string): Date {
   assertValidTimezone(timezone);
 
@@ -71,9 +76,7 @@ function getTimezoneOffsetMs(date: Date, timezone: string): number {
   }).formatToParts(date);
 
   const values = Object.fromEntries(
-    parts
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, Number(part.value)]),
+    parts.filter((part) => part.type !== "literal").map((part) => [part.type, Number(part.value)]),
   );
   const asUtc = Date.UTC(
     values.year,

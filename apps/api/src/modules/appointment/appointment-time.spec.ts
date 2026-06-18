@@ -1,4 +1,5 @@
 import {
+  canonicalTimezone,
   addMinutes,
   getWeekday,
   localDateTimeToUtc,
@@ -7,6 +8,9 @@ import {
 } from "./appointment-time";
 
 describe("appointment time helpers", () => {
+  it("treats IANA timezone aliases as the same scheduling timezone", () => {
+    expect(canonicalTimezone("Asia/Kolkata")).toBe(canonicalTimezone("Asia/Calcutta"));
+  });
   it("converts customer local appointment time to UTC", () => {
     const utc = localDateTimeToUtc("2026-07-01", "14:00", "America/Toronto");
 

@@ -142,7 +142,9 @@ export class RealtimeSessionService {
 export function voiceTenant(organizationId: string): TenantContext {
   return {
     organizationId,
-    userId: "voice-call",
+    // Voice calls are unauthenticated system actors, not rows in the users table.
+    // The public prefix keeps audit writers from creating an invalid user relation.
+    userId: "public-voice-call",
     email: "voice-call@system.local",
     role: "MEMBER",
   };

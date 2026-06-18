@@ -48,6 +48,16 @@ export class BuiltInToolsFactory {
             timezone: input.timezone,
             notes: input.notes,
           });
+          const { lead } = await this.leads.capture(context.tenant, {
+            conversationId: context.conversationId,
+            callId: context.callId,
+            agentId: context.agentId,
+            name: input.customerName,
+            phone: input.phone,
+            email: input.email,
+            notes: input.notes,
+            source: context.source,
+          });
           return {
             success: true,
             message: result.message,
@@ -58,6 +68,7 @@ export class BuiltInToolsFactory {
               endTime: result.appointment.endTime.toISOString(),
               timezone: result.appointment.timezone,
               status: result.appointment.status,
+              leadId: lead.id,
             },
           };
         },

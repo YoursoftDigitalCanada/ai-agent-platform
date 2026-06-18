@@ -160,6 +160,35 @@ describe("RealtimeEventProcessor", () => {
     expect(knowledge.search).toHaveBeenCalledTimes(1);
   });
 
+  it("executes voice tools with a system actor that cannot violate the user audit relation", async () => {
+    toolExecutor.execute.mockResolvedValue({
+      execution: { id: "execution-1" },
+      result: { success: true, message: "Appointment booked." },
+    });
+
+    await processor.process(connection, {
+      type: "response.function_call_arguments.done",
+      call_id: "booking-call",
+      name: "book_appointment",
+      arguments: JSON.stringify({
+        customerName: "Customer",
+        phone: "+14155550100",
+        email: "customer@example.com",
+        preferredDate: "2026-07-01",
+        preferredTime: "14:00",
+        timezone: "America/Toronto",
+      }),
+    });
+
+    expect(toolExecutor.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          tenant: expect.objectContaining({ userId: "public-voice-call" }),
+        }),
+      }),
+    );
+  });
+
   it("answers immediately even when no knowledge base exists", async () => {
     const noKnowledgeConnection = {
       ...connection,

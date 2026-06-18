@@ -79,7 +79,7 @@ describe("RealtimeSessionService", () => {
       "realtime-1",
       {
         organizationId: "org-1",
-        userId: "voice-call",
+        userId: "public-voice-call",
         email: "voice-call@system.local",
         role: "MEMBER",
       },

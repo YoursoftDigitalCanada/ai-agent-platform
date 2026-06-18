@@ -44,6 +44,24 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     }),
     LoggerModule.forRoot({
       pinoHttp: {
+        redact: {
+          paths: [
+            "req.headers.authorization",
+            "req.headers.cookie",
+            "req.headers['x-twilio-signature']",
+            "req.headers['x-api-key']",
+            "req.body",
+            "req.query",
+          ],
+          censor: "[REDACTED]",
+        },
+        serializers: {
+          req: (request) => ({
+            id: request.id,
+            method: request.method,
+            url: request.url?.split("?")[0],
+          }),
+        },
         autoLogging:
           process.env.HTTP_AUTO_LOGGING === "false"
             ? false

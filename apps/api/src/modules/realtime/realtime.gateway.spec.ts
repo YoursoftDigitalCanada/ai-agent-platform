@@ -189,6 +189,51 @@ describe("RealtimeGateway reliability", () => {
       }),
     );
   });
+
+  it("supports a bounded server VAD production override", async () => {
+    config.get.mockImplementation((key: string) => {
+      if (key === "openai.realtimeVadMode") return "server_vad";
+      if (key === "openai.realtimeVadThreshold") return 0.5;
+      if (key === "openai.realtimeVadSilenceDurationMs") return 400;
+      if (key === "openai.realtimeVadPrefixPaddingMs") return 300;
+      if (key === "openai.realtimeTranscriptionModel") return "gpt-4o-mini-transcribe";
+      return undefined;
+    });
+    agentContext.load.mockResolvedValue(contextFor("MZSERVER"));
+    sessions.create.mockResolvedValue({
+      session: { id: "realtime-server-vad" },
+      conversationId: "conversation-server-vad",
+      tenant: { organizationId: "org-MZSERVER" },
+    });
+
+    await gateway.start({
+      streamSid: "MZSERVER",
+      callSid: "CASERVER",
+      sendToTwilio: jest.fn().mockReturnValue(true),
+      closeTwilio: jest.fn(),
+    });
+
+    expect(connections.send).toHaveBeenCalledWith(
+      "MZSERVER",
+      expect.objectContaining({
+        type: "session.update",
+        session: expect.objectContaining({
+          audio: expect.objectContaining({
+            input: expect.objectContaining({
+              turn_detection: {
+                type: "server_vad",
+                threshold: 0.5,
+                prefix_padding_ms: 300,
+                silence_duration_ms: 400,
+                create_response: true,
+                interrupt_response: true,
+              },
+            }),
+          }),
+        }),
+      }),
+    );
+  });
 });
 
 function contextFor(streamSid: string) {

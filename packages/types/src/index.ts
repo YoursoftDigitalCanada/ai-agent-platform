@@ -1,4 +1,12 @@
-export type OrganizationPlan = "FREE" | "STARTER" | "GROWTH" | "ENTERPRISE";
+export type OrganizationPlan = "FREE" | "STARTER" | "PRO" | "AGENCY";
+export type PlanType = OrganizationPlan;
+export type SubscriptionStatus =
+  | "TRIALING"
+  | "ACTIVE"
+  | "PAST_DUE"
+  | "CANCELED"
+  | "UNPAID"
+  | "INCOMPLETE";
 export type OrganizationStatus = "ACTIVE" | "SUSPENDED" | "ARCHIVED";
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberRole = "OWNER" | "ADMIN" | "MEMBER";
@@ -61,6 +69,27 @@ export interface CurrentOrganization extends OrganizationSummary {
   memberCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export type BillableFeature = "agents" | "voiceMinutes" | "sms" | "knowledgeBases";
+export interface BillingUsageItem {
+  used: number;
+  limit: number | null;
+}
+export interface BillingSubscriptionSummary {
+  provider: "STRIPE";
+  plan: PlanType;
+  status: SubscriptionStatus | null;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  trialEndsAt: string | null;
+  usage: Record<BillableFeature, BillingUsageItem>;
+}
+export interface BillingPlanSummary {
+  plan: PlanType;
+  limits: Record<BillableFeature, number | null>;
+  checkoutAvailable: boolean;
 }
 
 export interface OrganizationMemberSummary {

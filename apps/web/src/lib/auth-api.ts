@@ -9,6 +9,8 @@ import type {
   AvailabilityRule,
   AvailabilitySlot,
   AvailabilitySlotsQuery,
+  BillingPlanSummary,
+  BillingSubscriptionSummary,
   CallDetails,
   CallRecordingDetails,
   CallRecordingDownloadAccess,
@@ -281,6 +283,33 @@ export const authApi = {
   communicationQueue() {
     return apiRequest<{ waiting: number; delayed: number; failed: number; available: boolean }>(
       "/communications/queue",
+    );
+  },
+  billingSubscription() {
+    return apiRequest<BillingSubscriptionSummary>("/billing/subscription");
+  },
+  billingPlans() {
+    return apiRequest<BillingPlanSummary[]>("/billing/plans");
+  },
+  createBillingCheckout(plan: "STARTER" | "PRO" | "AGENCY") {
+    return apiRequest<{ checkoutUrl: string }>("/billing/checkout", {
+      method: "POST",
+      body: JSON.stringify({ plan }),
+    });
+  },
+  createBillingPortal() {
+    return apiRequest<{ portalUrl: string }>("/billing/portal", { method: "POST" });
+  },
+  cancelBillingSubscription() {
+    return apiRequest<{ accepted: boolean; pendingWebhook: boolean }>(
+      "/billing/subscription/cancel",
+      { method: "POST" },
+    );
+  },
+  resumeBillingSubscription() {
+    return apiRequest<{ accepted: boolean; pendingWebhook: boolean }>(
+      "/billing/subscription/resume",
+      { method: "POST" },
     );
   },
   appointment(appointmentId: string) {

@@ -61,6 +61,10 @@ const envSchema = z.object({
   RAG_MAX_CONTEXT_LENGTH: z.coerce.number().int().positive().default(6000),
   STRIPE_SECRET_KEY: z.string().optional().default(""),
   STRIPE_WEBHOOK_SECRET: z.string().optional().default(""),
+  STRIPE_PRICE_STARTER: z.string().optional().default(""),
+  STRIPE_PRICE_PRO: z.string().optional().default(""),
+  STRIPE_PRICE_AGENCY: z.string().optional().default(""),
+  STRIPE_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().max(900).default(300),
   S3_ENDPOINT: z.string().optional().default(""),
   S3_REGION: z.string().default("us-east-1"),
   S3_BUCKET: z.string().optional().default(""),
@@ -154,6 +158,12 @@ export const envConfig = () => {
     stripe: {
       secretKey: env.STRIPE_SECRET_KEY,
       webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+      webhookToleranceSeconds: env.STRIPE_WEBHOOK_TOLERANCE_SECONDS,
+      prices: {
+        STARTER: env.STRIPE_PRICE_STARTER,
+        PRO: env.STRIPE_PRICE_PRO,
+        AGENCY: env.STRIPE_PRICE_AGENCY,
+      },
     },
     storage: {
       endpoint: env.S3_ENDPOINT,

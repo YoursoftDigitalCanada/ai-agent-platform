@@ -76,7 +76,7 @@ function buildOrganizations() {
     id: betaId("org", index),
     name: `Beta Organization ${index + 1}`,
     slug: `${BETA_PREFIX}-org-${index + 1}`,
-    plan: index % 3 === 0 ? ("ENTERPRISE" as const) : ("GROWTH" as const),
+    plan: index % 3 === 0 ? ("AGENCY" as const) : ("PRO" as const),
     status: "ACTIVE" as const,
   }));
 }

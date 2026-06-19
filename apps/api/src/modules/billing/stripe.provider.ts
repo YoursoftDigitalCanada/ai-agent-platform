@@ -1,0 +1,92 @@
+import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import Stripe from "stripe";
+import type { BillingProvider } from "./billing.provider";
+
+@Injectable()
+export class StripeProvider implements BillingProvider {
+  readonly providerName = "STRIPE" as const;
+  private readonly stripe?: Stripe;
+
+  constructor(private readonly config: ConfigService) {
+    const secretKey = this.config.get<string>("stripe.secretKey");
+    if (secretKey) this.stripe = new Stripe(secretKey, { maxNetworkRetries: 2, timeout: 10_000 });
+  }
+
+  isConfigured() {
+    return Boolean(this.stripe && this.config.get<string>("stripe.webhookSecret"));
+  }
+
+  async createCustomer(input: { organizationId: string; email: string; name?: string }) {
+    const customer = await this.client.customers.create(
+      {
+        email: input.email,
+        name: input.name,
+        metadata: { organizationId: input.organizationId },
+      },
+      { idempotencyKey: `billing-customer-${input.organizationId}` },
+    );
+    return { id: customer.id, email: customer.email ?? input.email };
+  }
+
+  async createCheckoutSession(input: {
+    organizationId: string;
+    customerId: string;
+    priceId: string;
+    plan: "STARTER" | "PRO" | "AGENCY";
+    successUrl: string;
+    cancelUrl: string;
+  }) {
+    const session = await this.client.checkout.sessions.create({
+      mode: "subscription",
+      customer: input.customerId,
+      client_reference_id: input.organizationId,
+      line_items: [{ price: input.priceId, quantity: 1 }],
+      success_url: input.successUrl,
+      cancel_url: input.cancelUrl,
+      allow_promotion_codes: true,
+      metadata: { organizationId: input.organizationId, plan: input.plan },
+      subscription_data: {
+        metadata: { organizationId: input.organizationId, plan: input.plan },
+      },
+    });
+    if (!session.url) throw new ServiceUnavailableException("Stripe did not return a checkout URL.");
+    return { id: session.id, url: session.url };
+  }
+
+  async createPortalSession(input: { customerId: string; returnUrl: string }) {
+    const session = await this.client.billingPortal.sessions.create({
+      customer: input.customerId,
+      return_url: input.returnUrl,
+    });
+    return { id: session.id, url: session.url };
+  }
+
+  cancelSubscription(providerSubscriptionId: string) {
+    return this.client.subscriptions.update(providerSubscriptionId, {
+      cancel_at_period_end: true,
+    });
+  }
+
+  resumeSubscription(providerSubscriptionId: string) {
+    return this.client.subscriptions.update(providerSubscriptionId, {
+      cancel_at_period_end: false,
+    });
+  }
+
+  retrieveSubscription(providerSubscriptionId: string) {
+    return this.client.subscriptions.retrieve(providerSubscriptionId);
+  }
+
+  constructWebhookEvent(payload: Buffer, signature: string) {
+    const secret = this.config.get<string>("stripe.webhookSecret");
+    if (!secret) throw new ServiceUnavailableException("Stripe webhooks are not configured.");
+    const tolerance = this.config.get<number>("stripe.webhookToleranceSeconds") ?? 300;
+    return this.client.webhooks.constructEvent(payload, signature, secret, tolerance);
+  }
+
+  private get client() {
+    if (!this.stripe) throw new ServiceUnavailableException("Stripe billing is not configured.");
+    return this.stripe;
+  }
+}

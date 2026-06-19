@@ -10,8 +10,28 @@ datasource db {
 enum OrganizationPlan {
   FREE
   STARTER
-  GROWTH
-  ENTERPRISE
+  PRO
+  AGENCY
+}
+
+enum BillingProvider {
+  STRIPE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+  INCOMPLETE
+}
+
+enum PlanType {
+  FREE
+  STARTER
+  PRO
+  AGENCY
 }
 
 enum OrganizationStatus {
@@ -332,6 +352,9 @@ model Organization {
   invitations          OrganizationInvitation[]
   auditEvents          AuditEvent[]
   leadTimelineEvents   LeadTimelineEvent[]
+  billingCustomers     BillingCustomer[]
+  subscriptions        Subscription[]
+  billingEvents        BillingEvent[]
 
   @@index([slug])
   @@index([status])
@@ -448,6 +471,78 @@ model AuditEvent {
   @@index([actorUserId])
   @@index([action])
   @@index([createdAt])
+}
+
+model BillingCustomer {
+  id                 String          @id @default(uuid())
+  organizationId     String
+  provider           BillingProvider @default(STRIPE)
+  providerCustomerId String
+  email              String
+  status             String          @default("ACTIVE")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscriptions Subscription[]
+
+  @@unique([organizationId, provider])
+  @@unique([provider, providerCustomerId])
+  @@index([organizationId])
+  @@index([providerCustomerId])
+  @@index([status])
+  @@map("billing_customers")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid())
+  organizationId         String
+  billingCustomerId      String
+  provider               BillingProvider    @default(STRIPE)
+  providerSubscriptionId String
+  providerPriceId        String
+  plan                   PlanType
+  status                 SubscriptionStatus
+  currentPeriodStart     DateTime
+  currentPeriodEnd       DateTime
+  cancelAtPeriodEnd      Boolean            @default(false)
+  trialEndsAt            DateTime?
+  metadata               Json               @default("{}")
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  billingCustomer BillingCustomer @relation(fields: [billingCustomerId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubscriptionId])
+  @@index([organizationId])
+  @@index([billingCustomerId])
+  @@index([providerSubscriptionId])
+  @@index([status])
+  @@index([organizationId, status])
+  @@map("subscriptions")
+}
+
+model BillingEvent {
+  id             String          @id @default(uuid())
+  organizationId String
+  provider       BillingProvider @default(STRIPE)
+  eventId        String
+  eventType      String
+  processed      Boolean         @default(false)
+  payload        Json
+  processedAt    DateTime?
+  createdAt      DateTime        @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, eventId])
+  @@index([organizationId])
+  @@index([eventId])
+  @@index([processed])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("billing_events")
 }
 
 model Agent {

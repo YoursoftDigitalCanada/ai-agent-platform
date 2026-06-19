@@ -25,6 +25,7 @@ import {
   Phone,
   PhoneCall,
   MessageCircle,
+  MessageSquareText,
   Search,
   Settings,
   Shield,
@@ -110,6 +111,12 @@ const navigation: NavSection[] = [
         children: [{ href: "/conversations", label: "Chat History", icon: Activity }],
       },
       {
+        href: "/communications",
+        label: "Communications",
+        icon: MessageSquareText,
+        children: [{ href: "/communications", label: "SMS", icon: MessageSquareText }],
+      },
+      {
         href: "/voice/calls",
         label: "Voice",
         icon: PhoneCall,
@@ -186,6 +193,7 @@ const pageTitles = new Map<string, string>([
   ["/widgets", "Widgets"],
   ["/conversations", "Conversations"],
   ["/conversations/history", "Chat history"],
+  ["/communications", "Communications"],
   ["/voice", "Voice"],
   ["/voice/calls", "Calls"],
   ["/voice/recordings", "Recordings"],

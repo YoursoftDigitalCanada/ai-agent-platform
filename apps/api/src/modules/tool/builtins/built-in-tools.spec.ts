@@ -25,6 +25,7 @@ describe("BuiltInToolsFactory", () => {
       {} as never,
       appointments as never,
       leads as never,
+      { send: jest.fn() } as never,
     );
     const booking = factory.tools().find((tool) => tool.name === "book_appointment");
 

@@ -10,7 +10,7 @@ export class VoiceWebhookUrlService {
   }
 
   smsUrl(): string {
-    return `${this.baseUrl}/api/v1/webhooks/twilio/sms`;
+    return `${this.baseUrl}/api/v1/webhooks/twilio/sms/inbound`;
   }
 
   mediaStreamUrl(): string {

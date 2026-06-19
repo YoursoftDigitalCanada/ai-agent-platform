@@ -24,6 +24,7 @@ describe("AppointmentService", () => {
           create: jest.fn(),
         },
       } as never,
+      { scheduleAppointmentMessages: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     const result = await service.bookFromTool(context, {

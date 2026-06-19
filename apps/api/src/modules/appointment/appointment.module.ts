@@ -11,9 +11,10 @@ import { BookingValidator } from "./booking-validator";
 import { ConfirmationService } from "./confirmation.service";
 import { LocalAppointmentProvider } from "./local-appointment.provider";
 import { AppointmentRepository } from "./repositories/appointment.repository";
+import { CommunicationModule } from "../communication/communication.module";
 
 @Module({
-  imports: [AuthModule, TenantModule],
+  imports: [AuthModule, TenantModule, CommunicationModule],
   controllers: [AppointmentController, AvailabilityController],
   providers: [
     AppointmentRepository,

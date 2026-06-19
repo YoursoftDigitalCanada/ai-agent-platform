@@ -17,6 +17,7 @@ import type {
   UpdateAppointmentDto,
 } from "./dto/appointment.dto";
 import { AppointmentRepository } from "./repositories/appointment.repository";
+import { CommunicationService } from "../communication/communication.service";
 
 @Injectable()
 export class AppointmentService {
@@ -26,6 +27,7 @@ export class AppointmentService {
     @Inject(APPOINTMENT_PROVIDER)
     private readonly appointmentProvider: AppointmentProvider,
     private readonly prisma: PrismaService,
+    private readonly communications: CommunicationService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -77,6 +79,7 @@ export class AppointmentService {
       confirmationNumber: appointment.confirmationNumber,
       source: appointment.source,
     });
+    await this.communications.scheduleAppointmentMessages(context, appointment);
     return toAppointmentResponse(appointment);
   }
 
@@ -191,13 +194,18 @@ export class AppointmentService {
       source: input.source,
       notes: input.notes,
       idempotencyKey,
-      metadata: { customerName: input.customerName, phone: input.phone, email: input.email ?? null },
+      metadata: {
+        customerName: input.customerName,
+        phone: input.phone,
+        email: input.email ?? null,
+      },
     } satisfies BookAppointmentInput);
     await this.audit(context, "appointment.confirmed", appointment.id, {
       confirmationNumber: appointment.confirmationNumber,
       source: appointment.source,
       tool: "book_appointment",
     });
+    await this.communications.scheduleAppointmentMessages(context, appointment);
     return {
       appointment,
       message: appointmentSuccessMessage(appointment),

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { AppointmentService, mapToolSource } from "../../appointment/appointment.service";
 import { LeadService } from "../../lead/lead.service";
+import { CommunicationService } from "../../communication/communication.service";
 import type { ToolDefinition } from "../tool.types";
 import { ToolExecutionRepository } from "../repositories/tool-execution.repository";
 import {
@@ -23,6 +24,7 @@ export class BuiltInToolsFactory {
     private readonly repository: ToolExecutionRepository,
     private readonly appointments: AppointmentService,
     private readonly leads: LeadService,
+    private readonly communications: CommunicationService,
   ) {}
 
   tools(): ToolDefinition[] {
@@ -114,6 +116,15 @@ export class BuiltInToolsFactory {
             notes: input.notes,
             source: input.source,
           });
+          let communicationMessageId: string | null = null;
+          if (input.phone) {
+            const acknowledgement = await this.communications.send(context.tenant, {
+              phone: input.phone,
+              message: `Thanks${input.name ? `, ${input.name}` : ""}. We received your request and will follow up shortly.`,
+              metadata: { source: "LEAD_ACKNOWLEDGEMENT", leadId: lead.id },
+            });
+            communicationMessageId = acknowledgement.messageId;
+          }
           return {
             success: true,
             message: "Lead created.",
@@ -122,6 +133,7 @@ export class BuiltInToolsFactory {
               leadId: lead.id,
               status: lead.status,
               score: lead.score,
+              communicationMessageId,
             },
           };
         },
@@ -129,21 +141,24 @@ export class BuiltInToolsFactory {
       {
         name: "send_sms",
         displayName: "Queue SMS",
-        description:
-          "Queue an SMS message for future Twilio delivery. This does not send SMS yet.",
+        description: "Queue an SMS follow-up for background provider delivery.",
         schema: sendSmsSchema,
         jsonSchema: builtInJsonSchemas.sendSms,
         execute: async (input, context) => {
-          const queued = await this.repository.createSmsQueue({
-            organizationId: context.organizationId,
-            conversationId: context.conversationId,
+          const queued = await this.communications.send(context.tenant, {
             phone: input.phone,
             message: input.message,
+            threadId: input.threadId,
+            metadata: {
+              source: "AI_TOOL",
+              conversationId: context.conversationId ?? null,
+              callId: context.callId ?? null,
+            },
           });
           return {
             success: true,
             message: "SMS queued.",
-            data: { smsQueueId: queued.id, status: queued.status },
+            data: queued,
           };
         },
       } satisfies ToolDefinition<SendSmsInput>,

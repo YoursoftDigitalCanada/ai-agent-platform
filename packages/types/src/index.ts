@@ -782,6 +782,53 @@ export interface LeadListQuery {
   search?: string;
 }
 
+export type CommunicationProvider = "TWILIO";
+export type CommunicationStatus = "QUEUED" | "SENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
+
+export interface CommunicationMessageSummary {
+  id: string;
+  organizationId: string;
+  threadId: string;
+  provider: CommunicationProvider;
+  providerMessageId: string | null;
+  direction: "INBOUND" | "OUTBOUND";
+  status: CommunicationStatus;
+  body: string;
+  phone: string;
+  queuedAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  failedAt: string | null;
+  readAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommunicationThreadSummary {
+  id: string;
+  organizationId: string;
+  contactId: string;
+  channel: string;
+  lastMessageAt: string | null;
+  lastDirection: "INBOUND" | "OUTBOUND" | null;
+  unreadCount: number;
+  contact: { id: string; name: string; phone: string | null; email: string | null };
+  messages: CommunicationMessageSummary[];
+}
+
+export interface CommunicationListResponse<T> {
+  total: number;
+  page: number;
+  limit: number;
+  data: T[];
+}
+
+export interface SendCommunicationInput {
+  phone: string;
+  message: string;
+  threadId?: string;
+}
+
 export interface KnowledgeBaseSummary {
   id: string;
   organizationId: string;

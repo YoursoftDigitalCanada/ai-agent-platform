@@ -1,9 +1,33 @@
 import { Module } from "@nestjs/common";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { CommunicationThreadRepository } from "./repositories/communication-thread.repository";
+import { TwilioModule } from "../twilio/twilio.module";
+import { CommunicationController } from "./communication.controller";
+import { CommunicationWebhookController } from "./communication-webhook.controller";
+import { CommunicationService } from "./communication.service";
+import { DeliveryWebhookService } from "./delivery-webhook.service";
+import { MessageDeliveryService } from "./message-delivery.service";
+import { MessageRepository } from "./repositories/message.repository";
+import { RetryService } from "./retry.service";
+import { SMS_PROVIDER } from "./sms-provider";
+import { SmsQueueService } from "./sms-queue.service";
+import { TwilioSMSProvider } from "./twilio-sms.provider";
 
 @Module({
-  providers: [CommunicationThreadRepository, CommunicationThreadService],
-  exports: [CommunicationThreadService],
+  imports: [TwilioModule],
+  controllers: [CommunicationController, CommunicationWebhookController],
+  providers: [
+    CommunicationThreadRepository,
+    CommunicationThreadService,
+    MessageRepository,
+    TwilioSMSProvider,
+    { provide: SMS_PROVIDER, useExisting: TwilioSMSProvider },
+    MessageDeliveryService,
+    SmsQueueService,
+    RetryService,
+    DeliveryWebhookService,
+    CommunicationService,
+  ],
+  exports: [CommunicationThreadService, CommunicationService, SmsQueueService],
 })
 export class CommunicationModule {}

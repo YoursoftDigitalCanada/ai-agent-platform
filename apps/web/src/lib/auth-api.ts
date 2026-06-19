@@ -40,6 +40,9 @@ import type {
   ConversationListQuery,
   ConversationListResponse,
   ConversationMemoryResponse,
+  CommunicationListResponse,
+  CommunicationMessageSummary,
+  CommunicationThreadSummary,
   CreateConversationResponse,
   DocumentDetails,
   DocumentDownloadAccess,
@@ -76,6 +79,7 @@ import type {
   RagSearchResponse,
   ResetPasswordInput,
   SendMessageInput,
+  SendCommunicationInput,
   SendChatMessageInput,
   SendChatMessageResponse,
   UpdateAgentInput,
@@ -246,6 +250,38 @@ export const authApi = {
   },
   leads(query: LeadListQuery = {}) {
     return apiRequest<LeadListResponse>(`/leads${toQuerySuffix(query)}`);
+  },
+  communicationThreads(query: { page?: number; limit?: number } = {}) {
+    return apiRequest<CommunicationListResponse<CommunicationThreadSummary>>(
+      `/communications/threads${toQuerySuffix(query)}`,
+    );
+  },
+  communicationThread(threadId: string) {
+    return apiRequest<CommunicationThreadSummary>(`/communications/threads/${threadId}`);
+  },
+  communicationMessages(
+    query: { page?: number; limit?: number; threadId?: string; status?: string } = {},
+  ) {
+    return apiRequest<CommunicationListResponse<CommunicationMessageSummary>>(
+      `/communications/messages${toQuerySuffix(query)}`,
+    );
+  },
+  sendCommunication(input: SendCommunicationInput) {
+    return apiRequest<{ messageId: string; threadId: string; status: string; provider: string }>(
+      "/communications/send",
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  },
+  retryCommunication(messageId: string) {
+    return apiRequest<{ messageId: string; status: string }>(
+      `/communications/messages/${messageId}/retry`,
+      { method: "POST" },
+    );
+  },
+  communicationQueue() {
+    return apiRequest<{ waiting: number; delayed: number; failed: number; available: boolean }>(
+      "/communications/queue",
+    );
   },
   appointment(appointmentId: string) {
     return apiRequest<AppointmentDetails>(`/appointments/${appointmentId}`);

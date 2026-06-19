@@ -2,9 +2,10 @@
 
 import type { LeadSource, LeadStatus } from "@ai-agent-platform/types";
 import { useQuery } from "@tanstack/react-query";
-import { Search, UsersRound } from "lucide-react";
+import { MessageSquareText, Search, UsersRound } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { cn } from "@ai-agent-platform/ui";
+import { Button, cn } from "@ai-agent-platform/ui";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
@@ -101,12 +102,13 @@ export default function LeadsPage() {
                 <th className="px-6 py-3">Agent</th>
                 <th className="px-6 py-3">Score</th>
                 <th className="px-6 py-3">Last interaction</th>
+                <th className="px-6 py-3">SMS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
               {leads.isLoading ? (
                 <tr>
-                  <td className="p-6" colSpan={7}>
+                  <td className="p-6" colSpan={8}>
                     <SkeletonBlock className="h-24" />
                   </td>
                 </tr>
@@ -134,6 +136,14 @@ export default function LeadsPage() {
                   <td className="px-6 py-4">{lead.score}</td>
                   <td className="px-6 py-4 text-zinc-500">
                     {new Date(lead.lastInteractionAt ?? lead.createdAt).toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href="/communications">
+                        <MessageSquareText className="h-4 w-4" />
+                        Conversation
+                      </Link>
+                    </Button>
                   </td>
                 </tr>
               ))}

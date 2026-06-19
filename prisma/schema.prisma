@@ -150,6 +150,19 @@ enum CommunicationDirection {
   OUTBOUND
 }
 
+enum CommunicationProvider {
+  TWILIO
+}
+
+enum CommunicationStatus {
+  QUEUED
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
 enum QueueStatus {
   PENDING
   PROCESSING
@@ -313,6 +326,7 @@ model Organization {
   contacts             Contact[]
   leads                Lead[]
   communicationThreads CommunicationThread[]
+  communicationMessages CommunicationMessage[]
   emailQueue           EmailQueue[]
   smsQueue             SmsQueue[]
   invitations          OrganizationInvitation[]
@@ -1232,6 +1246,7 @@ model CommunicationThread {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  messages     CommunicationMessage[]
 
   @@unique([organizationId, contactId, channel])
   @@index([organizationId])
@@ -1239,6 +1254,37 @@ model CommunicationThread {
   @@index([organizationId, channel, lastMessageAt])
   @@index([organizationId, unreadCount])
   @@map("communication_threads")
+}
+
+model CommunicationMessage {
+  id                String                 @id @default(uuid())
+  organizationId    String
+  threadId          String
+  provider          CommunicationProvider
+  providerMessageId String?
+  direction         CommunicationDirection
+  status            CommunicationStatus   @default(QUEUED)
+  body              String                 @db.Text
+  phone             String
+  metadata          Json                   @default("{}")
+  queuedAt          DateTime               @default(now())
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  failedAt          DateTime?
+  readAt            DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  thread       CommunicationThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([threadId])
+  @@index([providerMessageId])
+  @@index([status])
+  @@index([queuedAt])
+  @@index([organizationId, status, queuedAt])
+  @@map("communication_messages")
 }
 
 model Lead {

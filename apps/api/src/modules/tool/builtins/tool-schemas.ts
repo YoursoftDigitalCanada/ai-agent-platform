@@ -34,6 +34,7 @@ export const createLeadSchema = z
 export const sendSmsSchema = z.object({
   phone: z.string().min(7).max(32),
   message: z.string().min(1).max(1000),
+  threadId: z.string().uuid().optional(),
 });
 
 export function objectSchema(
@@ -93,6 +94,7 @@ export const builtInJsonSchemas = {
     {
       phone: { type: "string" },
       message: { type: "string" },
+      threadId: { type: "string", description: "Optional existing communication thread ID." },
     },
     ["phone", "message"],
   ),

@@ -7,7 +7,7 @@ describe("VoiceWebhookUrlService", () => {
     } as never);
 
     expect(service.voiceUrl()).toBe("https://api.example.com/api/v1/webhooks/twilio/voice");
-    expect(service.smsUrl()).toBe("https://api.example.com/api/v1/webhooks/twilio/sms");
+    expect(service.smsUrl()).toBe("https://api.example.com/api/v1/webhooks/twilio/sms/inbound");
     expect(service.mediaStreamUrl()).toBe("wss://api.example.com/ws/twilio-media");
   });
 

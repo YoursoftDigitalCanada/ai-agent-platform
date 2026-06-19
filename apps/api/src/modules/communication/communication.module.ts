@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
+import { TenantModule } from "../tenant/tenant.module";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { CommunicationThreadRepository } from "./repositories/communication-thread.repository";
 import { TwilioModule } from "../twilio/twilio.module";
@@ -14,7 +16,7 @@ import { SmsQueueService } from "./sms-queue.service";
 import { TwilioSMSProvider } from "./twilio-sms.provider";
 
 @Module({
-  imports: [TwilioModule],
+  imports: [AuthModule, TenantModule, TwilioModule],
   controllers: [CommunicationController, CommunicationWebhookController],
   providers: [
     CommunicationThreadRepository,

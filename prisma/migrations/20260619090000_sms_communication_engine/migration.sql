@@ -29,5 +29,5 @@ CREATE INDEX "communication_messages_status_idx" ON "communication_messages"("st
 CREATE INDEX "communication_messages_queuedAt_idx" ON "communication_messages"("queuedAt");
 CREATE INDEX "communication_messages_organizationId_status_queuedAt_idx" ON "communication_messages"("organizationId", "status", "queuedAt");
 
-ALTER TABLE "communication_messages" ADD CONSTRAINT "communication_messages_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "communication_messages" ADD CONSTRAINT "communication_messages_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "communication_messages" ADD CONSTRAINT "communication_messages_threadId_fkey" FOREIGN KEY ("threadId") REFERENCES "communication_threads"("id") ON DELETE CASCADE ON UPDATE CASCADE;

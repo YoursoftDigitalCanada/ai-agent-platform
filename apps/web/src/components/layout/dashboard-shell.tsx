@@ -13,6 +13,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CircleUserRound,
+  CreditCard,
   FileText,
   FileAudio,
   Globe2,
@@ -177,6 +178,16 @@ const navigation: NavSection[] = [
           { href: "/settings/security", label: "Security", icon: LockKeyhole },
         ],
       },
+      {
+        href: "/billing",
+        label: "Billing",
+        icon: CreditCard,
+        roles: ["OWNER", "ADMIN"],
+        children: [
+          { href: "/billing", label: "Subscription", icon: CreditCard },
+          { href: "/plans", label: "Plans", icon: CreditCard },
+        ],
+      },
     ],
   },
 ];
@@ -206,6 +217,7 @@ const pageTitles = new Map<string, string>([
   ["/appointments/bookings", "Bookings"],
   ["/analytics", "Analytics"],
   ["/billing", "Billing"],
+  ["/plans", "Plans"],
   ["/settings", "Settings"],
   ["/settings/organization", "Organization settings"],
   ["/settings/profile", "Profile"],

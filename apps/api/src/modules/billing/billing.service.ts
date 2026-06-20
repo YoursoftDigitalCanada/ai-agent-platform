@@ -11,7 +11,7 @@ import type { TenantContext } from "../tenant/tenant.service";
 import { BILLING_PROVIDER, type BillingProvider } from "./billing.provider";
 import { BillingQueueService } from "./billing-queue.service";
 import { BillingRepository } from "./billing.repository";
-import { FeatureGateService, PLAN_LIMITS } from "./feature-gate.service";
+import { FeatureGateService, PLAN_CAPABILITIES, PLAN_LIMITS } from "./feature-gate.service";
 
 @Injectable()
 export class BillingService {
@@ -33,6 +33,10 @@ export class BillingService {
       configured: this.isConfigured(),
       checkout: true,
       portal: true,
+      changePlan: true,
+      immediateCancellation: true,
+      periodEndCancellation: true,
+      pause: true,
       webhookAuthoritative: true,
     };
   }
@@ -40,6 +44,10 @@ export class BillingService {
   async checkout(context: TenantContext, plan: Exclude<PlanType, "FREE">) {
     this.assertCanManage(context);
     if (!this.isConfigured()) throw new BadRequestException("Stripe billing is not configured.");
+    const existing = await this.billing.currentSubscription(context.organizationId);
+    if (existing && !["CANCELED", "EXPIRED"].includes(existing.status)) {
+      throw new BadRequestException("Use change plan for an existing subscription.");
+    }
     const priceId = this.priceForPlan(plan);
     let customer = await this.billing.findCustomer(context.organizationId);
     if (!customer) {
@@ -87,42 +95,111 @@ export class BillingService {
 
   async subscription(context: TenantContext) {
     const subscription = await this.billing.currentSubscription(context.organizationId);
-    const active = subscription && ["ACTIVE", "TRIALING"].includes(subscription.status);
-    const plan: PlanType = active ? subscription.plan : "FREE";
-    const periodStart = active ? subscription.currentPeriodStart : startOfMonth();
+    const entitlements = await this.gates.resolve(context.organizationId);
+    const periodStart = new Date(entitlements.periodStart);
     return {
       provider: "STRIPE" as const,
-      plan,
-      status: subscription?.status ?? null,
+      plan: entitlements.plan,
+      status: publicState(entitlements.state),
+      source: entitlements.source,
+      allowed: entitlements.allowed,
+      reason: entitlements.reason,
       currentPeriodStart: periodStart,
-      currentPeriodEnd: active ? subscription.currentPeriodEnd : endOfMonth(),
+      currentPeriodEnd: new Date(entitlements.periodEnd),
       cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd ?? false,
-      trialEndsAt: subscription?.trialEndsAt ?? null,
-      usage: await this.gates.usage(context.organizationId, plan, periodStart),
+      cancelledAt: subscription?.cancelledAt ?? null,
+      pausedAt: subscription?.pausedAt ?? null,
+      pauseResumesAt: subscription?.pauseResumesAt ?? null,
+      pendingPlan: subscription?.pendingPlan ?? null,
+      trialEndsAt: entitlements.trialEndsAt,
+      usage: await this.gates.usage(context.organizationId),
+      capabilities: entitlements.capabilities,
     };
   }
 
-  plans() {
+  async plans() {
     const prices = this.config.get<Record<string, string>>("stripe.prices") ?? {};
-    return (["FREE", "STARTER", "PRO", "AGENCY"] as PlanType[]).map((plan) => ({
-      plan,
-      limits: PLAN_LIMITS[plan],
-      checkoutAvailable: plan !== "FREE" && Boolean(prices[plan]),
-    }));
+    const stored = await this.billing.billingPlans();
+    const byPlan = new Map(stored.map((record) => [record.plan, record]));
+    return (["STARTER", "PRO", "AGENCY"] as PlanType[]).map((plan) => {
+      const record = byPlan.get(plan);
+      return {
+        plan,
+        displayName: record?.displayName ?? title(plan),
+        monthlyPriceCents: record?.monthlyPriceCents ?? priceCents(plan),
+        currency: record?.currency ?? "CAD",
+        limits: PLAN_LIMITS[plan],
+        capabilities: PLAN_CAPABILITIES[plan],
+        checkoutAvailable: Boolean(prices[plan]),
+      };
+    });
   }
 
-  async cancel(context: TenantContext) {
+  async changePlan(context: TenantContext, plan: Exclude<PlanType, "FREE">) {
     this.assertCanManage(context);
     const subscription = await this.requireSubscription(context.organizationId);
-    await this.provider.cancelSubscription(subscription.providerSubscriptionId);
+    if (!["ACTIVE", "TRIALING"].includes(subscription.status)) {
+      throw new BadRequestException("Only an active subscription can change plans.");
+    }
+    if (subscription.plan === plan) throw new BadRequestException("This plan is already active.");
+    const priceId = this.priceForPlan(plan);
+    await this.billing.updatePendingPlan(subscription.id, plan);
+    try {
+      await this.provider.changeSubscriptionPlan({
+        providerSubscriptionId: subscription.providerSubscriptionId,
+        priceId,
+        plan,
+      });
+    } catch (error) {
+      await this.billing.updatePendingPlan(subscription.id, null);
+      throw error;
+    }
     await this.billing.createAudit({
       organizationId: context.organizationId,
       actorUserId: context.userId,
-      action: "billing.cancellation_requested",
+      action: "billing.plan_change_requested",
       entityType: "Subscription",
       entityId: subscription.id,
+      metadata: { from: subscription.plan, to: plan, proration: "ALWAYS_INVOICE" },
     });
-    return { accepted: true, pendingWebhook: true };
+    return { accepted: true, pendingWebhook: true, plan };
+  }
+
+  async cancel(context: TenantContext, mode: "IMMEDIATE" | "PERIOD_END" = "PERIOD_END") {
+    this.assertCanManage(context);
+    const subscription = await this.requireSubscription(context.organizationId);
+    await this.provider.cancelSubscription(subscription.providerSubscriptionId, mode);
+    await this.billing.createAudit({
+      organizationId: context.organizationId,
+      actorUserId: context.userId,
+      action:
+        mode === "IMMEDIATE"
+          ? "billing.immediate_cancellation_requested"
+          : "billing.cancellation_requested",
+      entityType: "Subscription",
+      entityId: subscription.id,
+      metadata: { mode },
+    });
+    return { accepted: true, pendingWebhook: true, mode };
+  }
+
+  async pause(context: TenantContext, days: number) {
+    this.assertCanManage(context);
+    const subscription = await this.requireSubscription(context.organizationId);
+    if (!["ACTIVE", "TRIALING"].includes(subscription.status) || subscription.pausedAt) {
+      throw new BadRequestException("Only an active, unpaused subscription can be paused.");
+    }
+    const resumesAt = new Date(Date.now() + days * 24 * 60 * 60 * 1_000);
+    await this.provider.pauseSubscription(subscription.providerSubscriptionId, resumesAt);
+    await this.billing.createAudit({
+      organizationId: context.organizationId,
+      actorUserId: context.userId,
+      action: "billing.pause_requested",
+      entityType: "Subscription",
+      entityId: subscription.id,
+      metadata: { days, resumesAt },
+    });
+    return { accepted: true, pendingWebhook: true, resumesAt };
   }
 
   async resume(context: TenantContext) {
@@ -137,6 +214,10 @@ export class BillingService {
       entityId: subscription.id,
     });
     return { accepted: true, pendingWebhook: true };
+  }
+
+  entitlements(context: TenantContext) {
+    return this.gates.resolve(context.organizationId);
   }
 
   monitoring() {
@@ -162,12 +243,16 @@ export class BillingService {
   }
 }
 
-function startOfMonth() {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+function publicState(state: string) {
+  if (state === "TRIALING") return "TRIAL";
+  if (state === "CANCELED") return "CANCELLED";
+  return state;
 }
 
-function endOfMonth() {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+function priceCents(plan: PlanType) {
+  return { FREE: 0, STARTER: 9_900, PRO: 19_900, AGENCY: 39_900 }[plan];
+}
+
+function title(value: string) {
+  return value.charAt(0) + value.slice(1).toLowerCase();
 }

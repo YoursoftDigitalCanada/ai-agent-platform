@@ -4,12 +4,14 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
 } from "@nestjs/common";
 import type Stripe from "stripe";
 import { BILLING_PROVIDER, type BillingProvider } from "./billing.provider";
 import { BillingQueueService } from "./billing-queue.service";
 import { BillingRepository } from "./billing.repository";
 import { SubscriptionService } from "./subscription.service";
+import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
 
 @Injectable()
 export class StripeWebhookService {
@@ -21,10 +23,12 @@ export class StripeWebhookService {
     private readonly billing: BillingRepository,
     private readonly subscriptions: SubscriptionService,
     private readonly queue: BillingQueueService,
+    @Optional() private readonly metricsService?: RealtimeMetricsService,
   ) {}
 
   async handle(payload: Buffer, signature?: string) {
     this.counters.received += 1;
+    this.metricsService?.increment("billing_webhooks_received");
     if (!signature) throw new ForbiddenException("Stripe signature is required.");
     let event: Stripe.Event;
     try {
@@ -41,9 +45,13 @@ export class StripeWebhookService {
       const result = await this.subscriptions.processVerifiedEvent(event, organizationId);
       if (result.duplicate) this.counters.duplicate += 1;
       else this.counters.processed += 1;
+      this.metricsService?.increment(
+        result.duplicate ? "billing_webhooks_duplicate" : "billing_webhooks_processed",
+      );
       return { received: true, duplicate: result.duplicate };
     } catch (error) {
       this.counters.failed += 1;
+      this.metricsService?.increment("billing_webhooks_failed");
       await this.queue.enqueue("RetryFailedWebhooks", event.id, 5_000).catch(() => undefined);
       this.logger.warn(`Verified Stripe ${event.type} event could not be processed.`);
       throw error;

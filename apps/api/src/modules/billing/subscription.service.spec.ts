@@ -6,6 +6,7 @@ describe("SubscriptionService", () => {
   const billing = {
     reserveEvent: jest.fn(),
     findCustomerByProviderId: jest.fn(),
+    findSubscriptionByProviderId: jest.fn(),
     processReservedEvent: jest.fn(),
     upsertSubscription: jest.fn(),
     updateOrganizationPlan: jest.fn(),
@@ -22,6 +23,7 @@ describe("SubscriptionService", () => {
     jest.clearAllMocks();
     billing.reserveEvent.mockResolvedValue({ processed: false });
     billing.findCustomerByProviderId.mockResolvedValue({ id: "bc-1", organizationId: "org-1" });
+    billing.findSubscriptionByProviderId.mockResolvedValue(null);
     billing.upsertSubscription.mockResolvedValue({ id: "local-sub" });
     billing.processReservedEvent.mockImplementation(async (_id, handler) => {
       await handler({}, { id: "local-event", organizationId: "org-1", processed: false });
@@ -39,14 +41,20 @@ describe("SubscriptionService", () => {
   });
 
   it("downgrades to FREE only when the verified subscription is no longer active", async () => {
-    await service.processVerifiedEvent(subscriptionEvent("evt_cancel", "canceled", "price_pro"), "org-1");
+    await service.processVerifiedEvent(
+      subscriptionEvent("evt_cancel", "canceled", "price_pro"),
+      "org-1",
+    );
     expect(billing.updateOrganizationPlan).toHaveBeenCalledWith({}, "org-1", "FREE");
   });
 
   it("does not process the state mutation when the event is already complete", async () => {
     billing.processReservedEvent.mockResolvedValue({ duplicate: true });
     await expect(
-      service.processVerifiedEvent(subscriptionEvent("evt_duplicate", "active", "price_pro"), "org-1"),
+      service.processVerifiedEvent(
+        subscriptionEvent("evt_duplicate", "active", "price_pro"),
+        "org-1",
+      ),
     ).resolves.toEqual({ duplicate: true });
     expect(billing.upsertSubscription).not.toHaveBeenCalled();
   });
@@ -54,7 +62,10 @@ describe("SubscriptionService", () => {
   it("rejects a Stripe customer mapped to a different tenant", async () => {
     billing.findCustomerByProviderId.mockResolvedValue({ id: "bc-2", organizationId: "org-2" });
     await expect(
-      service.processVerifiedEvent(subscriptionEvent("evt_cross_tenant", "active", "price_pro"), "org-1"),
+      service.processVerifiedEvent(
+        subscriptionEvent("evt_cross_tenant", "active", "price_pro"),
+        "org-1",
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(billing.upsertSubscription).not.toHaveBeenCalled();
   });

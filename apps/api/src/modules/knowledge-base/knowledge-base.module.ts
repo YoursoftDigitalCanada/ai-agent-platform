@@ -10,9 +10,10 @@ import { KnowledgeBaseService } from "./knowledge-base.service";
 import { PdfUploadController } from "./pdf-upload.controller";
 import { DocumentRepository } from "./repositories/document.repository";
 import { KnowledgeBaseRepository } from "./repositories/knowledge-base.repository";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, StorageModule],
+  imports: [AuthModule, TenantModule, StorageModule, BillingModule],
   controllers: [KnowledgeBaseController, DocumentController, PdfUploadController],
   providers: [
     KnowledgeBaseService,

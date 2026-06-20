@@ -14,9 +14,10 @@ import { RetryService } from "./retry.service";
 import { SMS_PROVIDER } from "./sms-provider";
 import { SmsQueueService } from "./sms-queue.service";
 import { TwilioSMSProvider } from "./twilio-sms.provider";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, TwilioModule],
+  imports: [AuthModule, TenantModule, TwilioModule, BillingModule],
   controllers: [CommunicationController, CommunicationWebhookController],
   providers: [
     CommunicationThreadRepository,

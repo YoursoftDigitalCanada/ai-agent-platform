@@ -24,6 +24,7 @@ import { TwilioWebhookGuard } from "./twilio-webhook.guard";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { VoiceController } from "./voice.controller";
 import { VoiceService } from "./voice.service";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { VoiceService } from "./voice.service";
     RealtimeModule,
     RecordingModule,
     TranscriptionModule,
+    BillingModule,
   ],
   controllers: [VoiceController, PhoneNumberController, CallController, IncomingCallController],
   providers: [

@@ -19,6 +19,7 @@ import { RealtimeGateway } from "./realtime.gateway";
 import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService } from "./realtime-session.service";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { RealtimeSessionRepository } from "./repositories/realtime-session.repos
     TwilioModule,
     RecordingModule,
     ToolModule,
+    BillingModule,
   ],
   controllers: [RealtimeController],
   providers: [

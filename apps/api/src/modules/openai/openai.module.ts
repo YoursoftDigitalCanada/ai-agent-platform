@@ -12,9 +12,10 @@ import { OpenAiConfigService } from "./openai-config.service";
 import { OpenAiProvider } from "./openai.provider";
 import { PromptAssemblyService } from "./prompt-assembly.service";
 import { ResponseGenerationService } from "./response-generation.service";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, RagModule, MemoryModule, ToolModule],
+  imports: [AuthModule, TenantModule, RagModule, MemoryModule, ToolModule, BillingModule],
   controllers: [ChatController],
   providers: [
     OpenAiConfigService,

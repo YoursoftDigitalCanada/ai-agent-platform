@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
 import { CallRoutingService } from "./call-routing.service";
@@ -6,6 +6,7 @@ import { normalizeE164 } from "./e164";
 import { CallRepository } from "./repositories/call.repository";
 import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { TwiMLResponseService } from "./twiml-response.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -15,6 +16,7 @@ export class IncomingCallService {
     private readonly calls: CallRepository,
     private readonly twiml: TwiMLResponseService,
     private readonly metrics: RealtimeMetricsService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -26,6 +28,14 @@ export class IncomingCallService {
     this.metrics.observe("db_lookup_ms", lookupStartedAt, Boolean(route));
     if (!route || !route.agentId || !route.agent) {
       this.defer(() => this.auditRoutingFailure(calledNumber, input.CallSid));
+      this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
+      return this.twiml.unavailable();
+    }
+    if (
+      this.gates &&
+      (!(await this.gates.canReceiveCalls(route.organizationId)) ||
+        !(await this.gates.canUseRealtimeVoice(route.organizationId)))
+    ) {
       this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
       return this.twiml.unavailable();
     }

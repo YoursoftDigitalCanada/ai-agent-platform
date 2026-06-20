@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, NotFoundException } from "@nestjs/common";
+import { HttpException, HttpStatus, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { CommunicationStatus, Prisma } from "../../../generated/prisma";
 import { RedisService } from "../../redis/redis.service";
 import type { TenantContext } from "../tenant/tenant.service";
@@ -6,6 +6,7 @@ import { normalizeE164 } from "../voice/e164";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { MessageRepository } from "./repositories/message.repository";
 import { SmsQueueService } from "./sms-queue.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class CommunicationService {
@@ -14,6 +15,7 @@ export class CommunicationService {
     private readonly threads: CommunicationThreadService,
     private readonly queue: SmsQueueService,
     private readonly redis: RedisService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async send(
@@ -27,6 +29,7 @@ export class CommunicationService {
       jobName?: "SendSMS" | "ReminderSMS";
     },
   ) {
+    await this.gates?.assertAvailable(context.organizationId, "sms");
     await this.enforceRateLimit(context.organizationId);
     const phone = normalizeE164(input.phone);
     const existingThread = input.threadId

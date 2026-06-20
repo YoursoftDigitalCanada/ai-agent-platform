@@ -1,13 +1,17 @@
 export type OrganizationPlan = "FREE" | "STARTER" | "PRO" | "AGENCY";
 export type PlanType = OrganizationPlan;
 export type SubscriptionStatus =
+  | "TRIAL"
   | "TRIALING"
   | "ACTIVE"
+  | "PAUSED"
   | "PAST_DUE"
   | "CANCELED"
+  | "CANCELLED"
+  | "EXPIRED"
   | "UNPAID"
   | "INCOMPLETE";
-export type OrganizationStatus = "ACTIVE" | "SUSPENDED" | "ARCHIVED";
+export type OrganizationStatus = "ACTIVE" | "TRIAL_EXPIRED" | "SUSPENDED" | "ARCHIVED";
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberRole = "OWNER" | "ADMIN" | "MEMBER";
 export type AgentStatus = "ACTIVE" | "INACTIVE" | "DRAFT";
@@ -71,7 +75,23 @@ export interface CurrentOrganization extends OrganizationSummary {
   updatedAt: string;
 }
 
-export type BillableFeature = "agents" | "voiceMinutes" | "sms" | "knowledgeBases";
+export type BillableFeature =
+  | "agents"
+  | "voiceMinutes"
+  | "sms"
+  | "chatMessages"
+  | "knowledgeBases"
+  | "phoneNumbers"
+  | "widgets";
+export type BillingCapability =
+  | "googleCalendar"
+  | "appointments"
+  | "crm"
+  | "websiteWidget"
+  | "apiAccess"
+  | "prioritySupport"
+  | "advancedAnalytics"
+  | "realtimeVoice";
 export interface BillingUsageItem {
   used: number;
   limit: number | null;
@@ -80,15 +100,27 @@ export interface BillingSubscriptionSummary {
   provider: "STRIPE";
   plan: PlanType;
   status: SubscriptionStatus | null;
+  source: "SUBSCRIPTION" | "TRIAL" | "LEGACY_FREE" | "BLOCKED";
+  allowed: boolean;
+  reason: string | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
+  cancelledAt: string | null;
+  pausedAt: string | null;
+  pauseResumesAt: string | null;
+  pendingPlan: Exclude<PlanType, "FREE"> | null;
   trialEndsAt: string | null;
   usage: Record<BillableFeature, BillingUsageItem>;
+  capabilities: Record<BillingCapability, boolean>;
 }
 export interface BillingPlanSummary {
   plan: PlanType;
+  displayName: string;
+  monthlyPriceCents: number;
+  currency: string;
   limits: Record<BillableFeature, number | null>;
+  capabilities: Record<BillingCapability, boolean>;
   checkoutAvailable: boolean;
 }
 

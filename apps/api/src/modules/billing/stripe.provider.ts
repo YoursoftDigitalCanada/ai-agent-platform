@@ -50,7 +50,8 @@ export class StripeProvider implements BillingProvider {
         metadata: { organizationId: input.organizationId, plan: input.plan },
       },
     });
-    if (!session.url) throw new ServiceUnavailableException("Stripe did not return a checkout URL.");
+    if (!session.url)
+      throw new ServiceUnavailableException("Stripe did not return a checkout URL.");
     return { id: session.id, url: session.url };
   }
 
@@ -62,15 +63,42 @@ export class StripeProvider implements BillingProvider {
     return { id: session.id, url: session.url };
   }
 
-  cancelSubscription(providerSubscriptionId: string) {
+  async changeSubscriptionPlan(input: {
+    providerSubscriptionId: string;
+    priceId: string;
+    plan: "STARTER" | "PRO" | "AGENCY";
+  }) {
+    const current = await this.client.subscriptions.retrieve(input.providerSubscriptionId);
+    const item = current.items.data[0];
+    if (!item) throw new ServiceUnavailableException("Stripe subscription has no billable item.");
+    return this.client.subscriptions.update(input.providerSubscriptionId, {
+      items: [{ id: item.id, price: input.priceId }],
+      proration_behavior: "always_invoice",
+      metadata: { ...current.metadata, plan: input.plan },
+    });
+  }
+
+  cancelSubscription(
+    providerSubscriptionId: string,
+    mode: "IMMEDIATE" | "PERIOD_END" = "PERIOD_END",
+  ) {
+    if (mode === "IMMEDIATE") return this.client.subscriptions.cancel(providerSubscriptionId);
+    return this.client.subscriptions.update(providerSubscriptionId, { cancel_at_period_end: true });
+  }
+
+  pauseSubscription(providerSubscriptionId: string, resumesAt: Date) {
     return this.client.subscriptions.update(providerSubscriptionId, {
-      cancel_at_period_end: true,
+      pause_collection: {
+        behavior: "void",
+        resumes_at: Math.floor(resumesAt.getTime() / 1_000),
+      },
     });
   }
 
   resumeSubscription(providerSubscriptionId: string) {
     return this.client.subscriptions.update(providerSubscriptionId, {
       cancel_at_period_end: false,
+      pause_collection: "",
     });
   }
 

@@ -15,11 +15,13 @@ describe("CommunicationService", () => {
   const threads = { recordMessage: jest.fn() };
   const queue = { enqueue: jest.fn() };
   const redis = { isAvailable: false };
+  const gates = { assertAvailable: jest.fn().mockResolvedValue(undefined) };
   const service = new CommunicationService(
     messages as never,
     threads as never,
     queue as never,
     redis as never,
+    gates as never,
   );
   const context = {
     organizationId: "org-1",
@@ -40,6 +42,7 @@ describe("CommunicationService", () => {
     expect(messages.create).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: "org-1", threadId: "thread-1" }),
     );
+    expect(gates.assertAvailable).toHaveBeenCalledWith("org-1", "sms");
     expect(queue.enqueue).toHaveBeenCalledWith(
       "SendSMS",
       { organizationId: "org-1", messageId: "message-1" },

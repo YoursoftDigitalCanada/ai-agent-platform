@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { PhoneNumberStatus, Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { TwilioService } from "../twilio/twilio.service";
@@ -7,6 +7,7 @@ import { normalizeE164 } from "./e164";
 import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { CallRoutingService } from "./call-routing.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class PhoneNumberService {
@@ -15,17 +16,28 @@ export class PhoneNumberService {
     private readonly twilio: TwilioService,
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly routing: CallRoutingService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async sync(context: TenantContext) {
     const numbers = await this.twilio.listPhoneNumbers();
+    const existingNumbers = await Promise.all(
+      numbers.map((number) =>
+        this.phoneNumbers.findByPhoneNumber(normalizeE164(number.phoneNumber)),
+      ),
+    );
+    for (const existing of existingNumbers) {
+      if (existing && existing.organizationId !== context.organizationId) {
+        throw new ConflictException("Phone number already belongs to another organization.");
+      }
+    }
+    const newNumberCount = existingNumbers.filter((number) => !number).length;
+    if (newNumberCount) {
+      await this.gates?.assertAvailable(context.organizationId, "phoneNumbers", newNumberCount);
+    }
     const synced = await Promise.all(
       numbers.map(async (number) => {
         const phoneNumber = normalizeE164(number.phoneNumber);
-        const existing = await this.phoneNumbers.findByPhoneNumber(phoneNumber);
-        if (existing && existing.organizationId !== context.organizationId) {
-          throw new ConflictException("Phone number already belongs to another organization.");
-        }
         return this.phoneNumbers.upsertFromProvider({
           organizationId: context.organizationId,
           phoneNumber,

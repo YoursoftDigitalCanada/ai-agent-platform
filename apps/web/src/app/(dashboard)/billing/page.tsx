@@ -3,17 +3,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BillableFeature, BillingPlanSummary } from "@ai-agent-platform/types";
 import { Button, cn } from "@ai-agent-platform/ui";
-import { ArrowUpRight, Check, CreditCard, Gauge, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  CreditCard,
+  Gauge,
+  Pause,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
 import { authApi } from "@/lib/auth-api";
 
 const FEATURE_LABELS: Record<BillableFeature, string> = {
-  agents: "Agents",
+  agents: "AI agents",
   voiceMinutes: "Voice minutes",
   sms: "SMS messages",
+  chatMessages: "Chat messages",
   knowledgeBases: "Knowledge bases",
+  phoneNumbers: "Phone numbers",
+  widgets: "Website widgets",
 };
+
+type PaidPlan = "STARTER" | "PRO" | "AGENCY";
 
 export default function BillingPage() {
   const queryClient = useQueryClient();
@@ -31,63 +47,103 @@ export default function BillingPage() {
     mutationFn: authApi.createBillingPortal,
     onSuccess: ({ portalUrl }) => window.location.assign(portalUrl),
   });
-  const changeCancellation = useMutation({
-    mutationFn: (resume: boolean) =>
-      resume ? authApi.resumeBillingSubscription() : authApi.cancelBillingSubscription(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["billing"] }),
+  const planChange = useMutation({
+    mutationFn: authApi.changeBillingPlan,
+    onSuccess: refresh,
   });
+  const cancel = useMutation({
+    mutationFn: authApi.cancelBillingSubscription,
+    onSuccess: refresh,
+  });
+  const pause = useMutation({
+    mutationFn: () => authApi.pauseBillingSubscription(30),
+    onSuccess: refresh,
+  });
+  const resume = useMutation({ mutationFn: authApi.resumeBillingSubscription, onSuccess: refresh });
 
-  if (subscription.isLoading || plans.isLoading) {
-    return <SkeletonBlock className="h-[680px]" />;
+  function refresh() {
+    void queryClient.invalidateQueries({ queryKey: ["billing"] });
   }
 
+  if (subscription.isLoading || plans.isLoading) return <SkeletonBlock className="h-[760px]" />;
+
   const current = subscription.data;
-  const actionError = checkout.error || portal.error || changeCancellation.error;
+  const isPaid = current?.source === "SUBSCRIPTION";
+  const isPaused = current?.status === "PAUSED";
+  const pending = checkout.isPending || planChange.isPending;
+  const actionError =
+    checkout.error ||
+    portal.error ||
+    planChange.error ||
+    cancel.error ||
+    pause.error ||
+    resume.error;
+
+  const selectPlan = (plan: PaidPlan) => {
+    if (isPaid) planChange.mutate(plan);
+    else checkout.mutate(plan);
+  };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-9">
       <PageHeader
         title="Billing"
-        description="Plan status, current-period usage, and Stripe account controls."
+        description="Subscription status, included usage, and account controls."
         action={
-          current?.status ? (
-            <Button variant="outline" onClick={() => portal.mutate()} disabled={portal.isPending}>
-              <CreditCard className="h-4 w-4" />
-              Manage in Stripe
+          <div className="flex gap-2">
+            <Button asChild variant="outline">
+              <Link href="/plans">Compare plans</Link>
             </Button>
-          ) : undefined
+            {isPaid ? (
+              <Button variant="outline" onClick={() => portal.mutate()} disabled={portal.isPending}>
+                <CreditCard className="h-4 w-4" />
+                Billing portal
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
-      <section className="overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 text-white shadow-sm dark:border-zinc-800">
+      <section className="overflow-hidden rounded-xl bg-zinc-950 text-white ring-1 ring-zinc-900 dark:ring-zinc-800">
         <div className="grid gap-8 p-7 md:grid-cols-[1fr_auto] md:items-end">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-teal-300">
-              Current plan
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal-300">
+              Plan status
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <h2 className="text-4xl font-semibold tracking-tight">{current?.plan ?? "FREE"}</h2>
               <Status status={current?.status} cancelAtPeriodEnd={current?.cancelAtPeriodEnd} />
             </div>
-            <p className="mt-3 max-w-xl text-sm text-zinc-400">
-              {current?.status
-                ? `Current billing period ends ${formatDate(current.currentPeriodEnd)}.`
-                : "Free usage renews monthly. Upgrade when you need more voice, SMS, or agents."}
+            <p className="mt-3 max-w-2xl text-sm text-zinc-400">
+              {current?.source === "TRIAL"
+                ? `${daysRemaining(current.trialEndsAt)} days remain in your Starter trial. No card is required.`
+                : (current?.reason ??
+                  `Current period ends ${current ? formatDate(current.currentPeriodEnd) : "—"}.`)}
+            </p>
+            {current?.pendingPlan ? (
+              <p className="mt-3 text-sm text-amber-300">
+                Waiting for Stripe confirmation to activate {current.pendingPlan}.
+              </p>
+            ) : null}
+          </div>
+          <div className="text-left md:text-right">
+            <p className="text-xs uppercase tracking-wide text-zinc-500">Period end</p>
+            <p className="mt-1 font-medium tabular-nums">
+              {current ? formatDate(current.currentPeriodEnd) : "—"}
             </p>
           </div>
-          {current?.status ? (
-            <Button
-              variant="outline"
-              className="border-zinc-700 bg-transparent text-white hover:bg-zinc-900"
-              disabled={changeCancellation.isPending}
-              onClick={() => changeCancellation.mutate(Boolean(current.cancelAtPeriodEnd))}
-            >
-              {changeCancellation.isPending ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
-              {current.cancelAtPeriodEnd ? "Resume subscription" : "Cancel at period end"}
-            </Button>
-          ) : null}
         </div>
       </section>
+
+      {!current?.allowed && current?.reason ? (
+        <section className="flex gap-3 border-y border-amber-300 bg-amber-50 px-1 py-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-medium">Action required</p>
+            <p className="mt-0.5 text-sm opacity-80">{current.reason}</p>
+          </div>
+        </section>
+      ) : null}
 
       <section>
         <div className="mb-4 flex items-center gap-2">
@@ -109,26 +165,86 @@ export default function BillingPage() {
       </section>
 
       <section>
-        <div className="mb-5">
-          <h2 className="text-base font-semibold">Available plans</h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            Checkout opens on Stripe. This page changes only after a verified Stripe webhook.
-          </p>
+        <div className="mb-5 flex items-end justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold">Change plan</h2>
+            <p className="mt-1 text-sm text-zinc-500">
+              Changes are prorated immediately and activate after Stripe confirms them.
+            </p>
+          </div>
+          <Link href="/plans" className="text-sm font-medium text-teal-700 hover:text-teal-600">
+            Full comparison →
+          </Link>
         </div>
-        <div className="grid gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 dark:border-zinc-800 dark:bg-zinc-800 lg:grid-cols-4">
+        <div className="grid gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 dark:border-zinc-800 dark:bg-zinc-800 lg:grid-cols-3">
           {plans.data?.map((plan) => (
             <PlanOption
               key={plan.plan}
               plan={plan}
-              current={plan.plan === current?.plan}
-              pending={checkout.isPending && checkout.variables === plan.plan}
-              onSelect={() =>
-                plan.plan !== "FREE" && checkout.mutate(plan.plan as "STARTER" | "PRO" | "AGENCY")
+              current={isPaid && plan.plan === current?.plan}
+              pending={
+                pending && (checkout.variables === plan.plan || planChange.variables === plan.plan)
               }
+              overLimit={Boolean(
+                isPaid &&
+                current &&
+                (Object.keys(plan.limits) as BillableFeature[]).some(
+                  (feature) =>
+                    plan.limits[feature] !== null &&
+                    current.usage[feature].used > (plan.limits[feature] ?? 0),
+                ),
+              )}
+              onSelect={() => selectPlan(plan.plan as PaidPlan)}
             />
           ))}
         </div>
       </section>
+
+      {isPaid ? (
+        <section className="border-t border-zinc-200 pt-7 dark:border-zinc-800">
+          <h2 className="text-base font-semibold">Manage plan</h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Keep your data while changing billing status.
+          </p>
+          <div className="mt-5 grid gap-5 md:grid-cols-3">
+            <ManageAction
+              icon={isPaused ? Play : Pause}
+              title={isPaused ? "Resume service" : "Pause for 30 days"}
+              description={
+                isPaused
+                  ? "Restore collection and execution features."
+                  : "Pause collection and execution features; resume automatically."
+              }
+              action={isPaused ? "Resume" : "Pause"}
+              pending={isPaused ? resume.isPending : pause.isPending}
+              onClick={() => (isPaused ? resume.mutate() : pause.mutate())}
+            />
+            <ManageAction
+              icon={current?.cancelAtPeriodEnd ? Play : CalendarClock}
+              title={current?.cancelAtPeriodEnd ? "Keep subscription" : "Cancel at period end"}
+              description="Service remains active through the paid period and no data is deleted."
+              action={current?.cancelAtPeriodEnd ? "Resume renewal" : "Schedule cancellation"}
+              pending={cancel.isPending || resume.isPending}
+              onClick={() =>
+                current?.cancelAtPeriodEnd ? resume.mutate() : cancel.mutate("PERIOD_END")
+              }
+            />
+            <ManageAction
+              icon={ShieldAlert}
+              title="Cancel immediately"
+              description="Stops paid access now. This action cannot be resumed."
+              action="Cancel now"
+              destructive
+              pending={cancel.isPending}
+              onClick={() => {
+                if (window.confirm("Cancel immediately? Paid access will stop now.")) {
+                  cancel.mutate("IMMEDIATE");
+                }
+              }}
+            />
+          </div>
+        </section>
+      ) : null}
 
       {actionError ? (
         <p className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
@@ -142,7 +258,7 @@ export default function BillingPage() {
 function UsageRow({ label, used, limit }: { label: string; used: number; limit: number | null }) {
   const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   return (
-    <div className="grid gap-3 py-4 sm:grid-cols-[180px_1fr_110px] sm:items-center">
+    <div className="grid gap-3 py-4 sm:grid-cols-[180px_1fr_130px] sm:items-center">
       <span className="text-sm font-medium">{label}</span>
       <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-900">
         <div
@@ -164,54 +280,104 @@ function PlanOption({
   plan,
   current,
   pending,
+  overLimit,
   onSelect,
 }: {
   plan: BillingPlanSummary;
   current: boolean;
   pending: boolean;
+  overLimit: boolean;
   onSelect: () => void;
 }) {
+  const highlights = ["agents", "voiceMinutes", "sms", "knowledgeBases"] as BillableFeature[];
   return (
     <div
       className={cn(
-        "flex min-h-80 flex-col bg-white p-6 transition-colors dark:bg-zinc-950",
+        "flex min-h-96 flex-col bg-white p-6 dark:bg-zinc-950",
         plan.plan === "PRO" && "bg-teal-50/60 dark:bg-teal-950/20",
       )}
     >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-lg font-semibold">{plan.plan}</h3>
+        <h3 className="text-lg font-semibold">{plan.displayName}</h3>
         {current ? (
           <span className="rounded-full bg-teal-100 px-2.5 py-1 text-xs font-medium text-teal-700 dark:bg-teal-950 dark:text-teal-300">
             Current
           </span>
         ) : null}
       </div>
-      <div className="mt-6 flex-1 space-y-3">
-        {(Object.keys(FEATURE_LABELS) as BillableFeature[]).map((feature) => (
+      <p className="mt-4 text-3xl font-semibold tracking-tight">
+        {formatMoney(plan.monthlyPriceCents, plan.currency)}
+        <span className="ml-1 text-sm font-normal text-zinc-500">/ month</span>
+      </p>
+      <div className="mt-7 flex-1 space-y-3">
+        {highlights.map((feature) => (
           <div key={feature} className="flex gap-2 text-sm text-zinc-600 dark:text-zinc-400">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
-            <span>
-              {plan.limits[feature] === null
-                ? `Unlimited ${FEATURE_LABELS[feature].toLowerCase()}`
-                : `${plan.limits[feature].toLocaleString()} ${FEATURE_LABELS[feature].toLowerCase()}`}
-            </span>
+            <span>{limitLabel(plan.limits[feature], FEATURE_LABELS[feature])}</span>
           </div>
         ))}
       </div>
+      {overLimit ? (
+        <p className="mt-4 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+          Existing data stays intact, but new activity over this plan&apos;s limits will be blocked.
+        </p>
+      ) : null}
       <Button
         className="mt-7 w-full"
         variant={plan.plan === "PRO" ? "default" : "outline"}
-        disabled={current || plan.plan === "FREE" || !plan.checkoutAvailable || pending}
+        disabled={current || !plan.checkoutAvailable || pending}
         onClick={onSelect}
       >
-        {pending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <ArrowUpRight className="h-4 w-4" />}
+        {pending ? (
+          <RefreshCw className="h-4 w-4 animate-spin" />
+        ) : (
+          <ArrowRight className="h-4 w-4" />
+        )}
         {current
           ? "Current plan"
-          : plan.plan === "FREE"
-            ? "Included"
-            : plan.checkoutAvailable
-              ? `Choose ${title(plan.plan)}`
-              : "Coming soon"}
+          : plan.checkoutAvailable
+            ? `Choose ${plan.displayName}`
+            : "Coming soon"}
+      </Button>
+    </div>
+  );
+}
+
+function ManageAction({
+  icon: Icon,
+  title,
+  description,
+  action,
+  pending,
+  onClick,
+  destructive = false,
+}: {
+  icon: typeof Pause;
+  title: string;
+  description: string;
+  action: string;
+  pending: boolean;
+  onClick: () => void;
+  destructive?: boolean;
+}) {
+  return (
+    <div className="border-l border-zinc-200 pl-4 dark:border-zinc-800">
+      <Icon className={cn("h-5 w-5 text-zinc-500", destructive && "text-red-600")} />
+      <h3 className="mt-3 text-sm font-semibold">{title}</h3>
+      <p className="mt-1 min-h-10 text-sm text-zinc-500">{description}</p>
+      <Button
+        className={cn(
+          "mt-4",
+          destructive &&
+            "border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40",
+        )}
+        size="sm"
+        variant="outline"
+        disabled={pending}
+        onClick={onClick}
+      >
+        {pending ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
+        {action}
       </Button>
     </div>
   );
@@ -233,9 +399,27 @@ function Status({
 }
 
 function title(value: string) {
-  return value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return value
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
-
 function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value));
+}
+function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-CA", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+  }).format(cents / 100);
+}
+function limitLabel(limit: number | null, label: string) {
+  return limit === null
+    ? `Unlimited ${label.toLowerCase()}`
+    : `${limit.toLocaleString()} ${label.toLowerCase()}`;
+}
+function daysRemaining(value: string | null) {
+  if (!value) return 0;
+  return Math.max(0, Math.ceil((new Date(value).getTime() - Date.now()) / 86_400_000));
 }

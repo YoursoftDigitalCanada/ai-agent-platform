@@ -25,6 +25,13 @@ enum SubscriptionStatus {
   CANCELED
   UNPAID
   INCOMPLETE
+  EXPIRED
+}
+
+enum TrialStatus {
+  ACTIVE
+  CONVERTED
+  EXPIRED
 }
 
 enum PlanType {
@@ -36,6 +43,7 @@ enum PlanType {
 
 enum OrganizationStatus {
   ACTIVE
+  TRIAL_EXPIRED
   SUSPENDED
   ARCHIVED
 }
@@ -311,6 +319,9 @@ model Organization {
   slug      String             @unique
   plan      OrganizationPlan   @default(FREE)
   status    OrganizationStatus @default(ACTIVE)
+  trialStartsAt DateTime?
+  trialEndsAt   DateTime?
+  trialStatus   TrialStatus?
   createdAt DateTime           @default(now())
   updatedAt DateTime           @updatedAt
   deletedAt DateTime?
@@ -355,9 +366,11 @@ model Organization {
   billingCustomers     BillingCustomer[]
   subscriptions        Subscription[]
   billingEvents        BillingEvent[]
+  featureOverrides     OrganizationFeatureOverride[]
 
   @@index([slug])
   @@index([status])
+  @@index([trialStatus, trialEndsAt])
   @@index([deletedAt])
 }
 
@@ -506,6 +519,10 @@ model Subscription {
   currentPeriodStart     DateTime
   currentPeriodEnd       DateTime
   cancelAtPeriodEnd      Boolean            @default(false)
+  cancelledAt            DateTime?
+  pausedAt               DateTime?
+  pauseResumesAt         DateTime?
+  pendingPlan            PlanType?
   trialEndsAt            DateTime?
   metadata               Json               @default("{}")
   createdAt              DateTime           @default(now())
@@ -520,7 +537,46 @@ model Subscription {
   @@index([providerSubscriptionId])
   @@index([status])
   @@index([organizationId, status])
+  @@index([pauseResumesAt])
   @@map("subscriptions")
+}
+
+model BillingPlan {
+  id                String   @id @default(uuid())
+  plan              PlanType
+  version           Int      @default(1)
+  displayName       String
+  monthlyPriceCents Int
+  currency          String   @default("CAD")
+  providerPriceId   String?
+  limits            Json
+  features          Json
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([plan, version])
+  @@index([plan, active])
+  @@map("billing_plans")
+}
+
+model OrganizationFeatureOverride {
+  id             String   @id @default(uuid())
+  organizationId String
+  feature        String
+  enabled        Boolean?
+  limit          Int?
+  expiresAt      DateTime?
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, feature])
+  @@index([organizationId])
+  @@index([expiresAt])
+  @@map("organization_feature_overrides")
 }
 
 model BillingEvent {

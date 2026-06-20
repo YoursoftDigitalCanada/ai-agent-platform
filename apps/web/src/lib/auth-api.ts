@@ -300,10 +300,22 @@ export const authApi = {
   createBillingPortal() {
     return apiRequest<{ portalUrl: string }>("/billing/portal", { method: "POST" });
   },
-  cancelBillingSubscription() {
+  changeBillingPlan(plan: "STARTER" | "PRO" | "AGENCY") {
+    return apiRequest<{ accepted: boolean; pendingWebhook: boolean; plan: string }>(
+      "/billing/subscription/change-plan",
+      { method: "POST", body: JSON.stringify({ plan }) },
+    );
+  },
+  cancelBillingSubscription(mode: "IMMEDIATE" | "PERIOD_END" = "PERIOD_END") {
     return apiRequest<{ accepted: boolean; pendingWebhook: boolean }>(
       "/billing/subscription/cancel",
-      { method: "POST" },
+      { method: "POST", body: JSON.stringify({ mode }) },
+    );
+  },
+  pauseBillingSubscription(days: number) {
+    return apiRequest<{ accepted: boolean; pendingWebhook: boolean; resumesAt: string }>(
+      "/billing/subscription/pause",
+      { method: "POST", body: JSON.stringify({ days }) },
     );
   },
   resumeBillingSubscription() {

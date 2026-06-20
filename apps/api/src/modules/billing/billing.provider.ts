@@ -23,7 +23,16 @@ export interface BillingProvider {
     customerId: string;
     returnUrl: string;
   }): Promise<{ id: string; url: string }>;
-  cancelSubscription(providerSubscriptionId: string): Promise<Stripe.Subscription>;
+  changeSubscriptionPlan(input: {
+    providerSubscriptionId: string;
+    priceId: string;
+    plan: Exclude<PlanType, "FREE">;
+  }): Promise<Stripe.Subscription>;
+  cancelSubscription(
+    providerSubscriptionId: string,
+    mode?: "IMMEDIATE" | "PERIOD_END",
+  ): Promise<Stripe.Subscription>;
+  pauseSubscription(providerSubscriptionId: string, resumesAt: Date): Promise<Stripe.Subscription>;
   resumeSubscription(providerSubscriptionId: string): Promise<Stripe.Subscription>;
   retrieveSubscription(providerSubscriptionId: string): Promise<Stripe.Subscription>;
   constructWebhookEvent(payload: Buffer, signature: string): Stripe.Event;

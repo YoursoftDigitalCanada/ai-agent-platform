@@ -40,10 +40,16 @@ export class UserRepository {
   }) {
     return this.prisma.$transaction(async (tx) => {
       const organizationName = `${input.firstName}'s Workspace`;
+      const trialStartsAt = new Date();
+      const trialEndsAt = new Date(trialStartsAt.getTime() + 14 * 24 * 60 * 60 * 1_000);
       const organization = await tx.organization.create({
         data: {
           name: organizationName,
           slug: `${slugify(organizationName)}-${cryptoRandomSuffix()}`,
+          plan: "STARTER",
+          trialStartsAt,
+          trialEndsAt,
+          trialStatus: "ACTIVE",
         },
       });
 
@@ -62,6 +68,17 @@ export class UserRepository {
           organizationId: organization.id,
           userId: user.id,
           role: "OWNER",
+        },
+      });
+
+      await tx.auditEvent.create({
+        data: {
+          organizationId: organization.id,
+          actorUserId: user.id,
+          action: "billing.trial_started",
+          entityType: "Organization",
+          entityId: organization.id,
+          metadata: { plan: "STARTER", trialStartsAt, trialEndsAt },
         },
       });
 

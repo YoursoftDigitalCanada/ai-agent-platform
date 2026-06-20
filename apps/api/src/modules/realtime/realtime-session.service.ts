@@ -1,24 +1,25 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { RealtimeConversationService } from "./realtime-conversation.service";
 import type { RealtimeAgentContext } from "./realtime.types";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class RealtimeSessionService {
-  private readonly audioCounters = new Map<
-    string,
-    { sent: number; received: number }
-  >();
+  private readonly audioCounters = new Map<string, { sent: number; received: number }>();
   constructor(
     private readonly sessions: RealtimeSessionRepository,
     private readonly conversations: RealtimeConversationService,
     private readonly persistence: DeferredPersistenceService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async create(context: RealtimeAgentContext, streamSid: string) {
+    await this.gates?.assertCapability(context.organizationId, "realtimeVoice");
+    await this.gates?.assertAvailable(context.organizationId, "voiceMinutes");
     const tenant = voiceTenant(context.organizationId);
     const existing = await this.sessions.findByCallSessionId(context.callSessionId);
     if (existing?.conversationId) {

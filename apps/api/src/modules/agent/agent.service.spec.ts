@@ -43,7 +43,8 @@ describe("AgentService", () => {
     const repository = createRepositoryMock();
     repository.create.mockResolvedValue(agent);
     repository.createAuditEvent.mockResolvedValue({} as never);
-    const service = new AgentService(repository);
+    const gates = { assertAvailable: jest.fn().mockResolvedValue(undefined) };
+    const service = new AgentService(repository, gates as never);
 
     const result = await service.create(context, {
       name: " Reception Agent ",
@@ -63,6 +64,7 @@ describe("AgentService", () => {
       systemPrompt: "You are a professional receptionist for our company.",
       status: "DRAFT",
     });
+    expect(gates.assertAvailable).toHaveBeenCalledWith("org-1", "agents");
     expect(repository.createAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: "org-1",

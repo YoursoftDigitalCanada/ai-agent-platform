@@ -59,6 +59,18 @@ describe("IncomingCallService", () => {
     );
     expect(result).toBe("<unavailable/>");
   });
+
+  it("rejects a routed call before persistence when billing denies voice access", async () => {
+    const deps = createDependencies();
+    deps.routing.resolve.mockResolvedValue(routeFixture());
+    deps.gates.canReceiveCalls.mockResolvedValue(false);
+    const service = createService(deps);
+
+    await expect(
+      service.handle({ CallSid: "CA_DENIED", From: "+14155551234", To: "+15551234567" }),
+    ).resolves.toBe("<unavailable/>");
+    expect(deps.calls.createInbound).not.toHaveBeenCalled();
+  });
 });
 
 function createService(deps: ReturnType<typeof createDependencies>) {
@@ -72,6 +84,7 @@ function createService(deps: ReturnType<typeof createDependencies>) {
       observe: jest.fn(),
       increment: jest.fn(),
     } as never,
+    deps.gates as never,
   );
 }
 
@@ -87,6 +100,10 @@ function createDependencies() {
     twiml: {
       routing: jest.fn().mockReturnValue("<routing/>"),
       unavailable: jest.fn().mockReturnValue("<unavailable/>"),
+    },
+    gates: {
+      canReceiveCalls: jest.fn().mockResolvedValue(true),
+      canUseRealtimeVoice: jest.fn().mockResolvedValue(true),
     },
   };
 }

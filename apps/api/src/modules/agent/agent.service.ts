@@ -1,18 +1,23 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { AgentStatus, Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import type { CreateAgentDto, ListAgentsQueryDto, UpdateAgentDto } from "./dto/agent.dto";
 import { AgentRepository } from "./repositories/agent.repository";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class AgentService {
-  constructor(private readonly agents: AgentRepository) {}
+  constructor(
+    private readonly agents: AgentRepository,
+    @Optional() private readonly gates?: FeatureGateService,
+  ) {}
 
   capabilities() {
     return { resource: "agents", mode: "tenant-crud-ready" };
   }
 
   async create(context: TenantContext, input: CreateAgentDto) {
+    await this.gates?.assertAvailable(context.organizationId, "agents");
     const agent = await this.agents.create({
       organizationId: context.organizationId,
       name: input.name.trim(),
@@ -87,6 +92,7 @@ export class AgentService {
   }
 
   async duplicate(context: TenantContext, agentId: string) {
+    await this.gates?.assertAvailable(context.organizationId, "agents");
     const source = await this.getScopedAgent(context.organizationId, agentId);
     const agent = await this.agents.create({
       organizationId: context.organizationId,

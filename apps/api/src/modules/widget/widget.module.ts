@@ -6,14 +6,11 @@ import { WidgetRepository } from "./repositories/widget.repository";
 import { WidgetRateLimitService } from "./widget-rate-limit.service";
 import { PublicWidgetController, WidgetController } from "./widget.controller";
 import { WidgetService } from "./widget.service";
+import { BillingModule } from "../billing/billing.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, OpenAiModule],
+  imports: [AuthModule, TenantModule, OpenAiModule, BillingModule],
   controllers: [WidgetController, PublicWidgetController],
-  providers: [
-    WidgetRepository,
-    WidgetRateLimitService,
-    WidgetService,
-  ],
+  providers: [WidgetRepository, WidgetRateLimitService, WidgetService],
 })
 export class WidgetModule {}

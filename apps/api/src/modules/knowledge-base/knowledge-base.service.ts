@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { KnowledgeBaseStatus, Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import type {
@@ -8,12 +8,17 @@ import type {
   UpdateKnowledgeBaseDto,
 } from "./dto/knowledge-base.dto";
 import { KnowledgeBaseRepository } from "./repositories/knowledge-base.repository";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class KnowledgeBaseService {
-  constructor(private readonly knowledgeBases: KnowledgeBaseRepository) {}
+  constructor(
+    private readonly knowledgeBases: KnowledgeBaseRepository,
+    @Optional() private readonly gates?: FeatureGateService,
+  ) {}
 
   async create(context: TenantContext, input: CreateKnowledgeBaseDto) {
+    await this.gates?.assertAvailable(context.organizationId, "knowledgeBases");
     if (input.agentId) {
       await this.assertAgentBelongsToTenant(context.organizationId, input.agentId);
     }

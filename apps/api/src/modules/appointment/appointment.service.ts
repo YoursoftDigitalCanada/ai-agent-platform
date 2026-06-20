@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import type { AppointmentStatus, Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
@@ -18,6 +18,7 @@ import type {
 } from "./dto/appointment.dto";
 import { AppointmentRepository } from "./repositories/appointment.repository";
 import { CommunicationService } from "../communication/communication.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class AppointmentService {
@@ -28,6 +29,7 @@ export class AppointmentService {
     private readonly appointmentProvider: AppointmentProvider,
     private readonly prisma: PrismaService,
     private readonly communications: CommunicationService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -60,6 +62,7 @@ export class AppointmentService {
   }
 
   async create(context: TenantContext, input: CreateAppointmentDto) {
+    await this.gates?.assertCapability(context.organizationId, "appointments");
     const appointment = await this.appointmentProvider.book(context, {
       agentId: input.agentId,
       contactId: input.contactId,
@@ -79,7 +82,7 @@ export class AppointmentService {
       confirmationNumber: appointment.confirmationNumber,
       source: appointment.source,
     });
-    await this.communications.scheduleAppointmentMessages(context, appointment);
+    await this.scheduleNotifications(context, appointment);
     return toAppointmentResponse(appointment);
   }
 
@@ -162,6 +165,7 @@ export class AppointmentService {
       notes?: string;
     },
   ) {
+    await this.gates?.assertCapability(context.organizationId, "appointments");
     const contact = await this.upsertContact(context.organizationId, {
       name: input.customerName,
       phone: input.phone,
@@ -205,7 +209,7 @@ export class AppointmentService {
       source: appointment.source,
       tool: "book_appointment",
     });
-    await this.communications.scheduleAppointmentMessages(context, appointment);
+    await this.scheduleNotifications(context, appointment);
     return {
       appointment,
       message: appointmentSuccessMessage(appointment),
@@ -242,6 +246,19 @@ export class AppointmentService {
         notes: input.notes,
       },
     });
+  }
+
+  private async scheduleNotifications(
+    context: TenantContext,
+    appointment: Parameters<CommunicationService["scheduleAppointmentMessages"]>[1],
+  ) {
+    try {
+      await this.communications.scheduleAppointmentMessages(context, appointment);
+    } catch (error) {
+      await this.audit(context, "appointment.notification_failed", appointment.id, {
+        reason: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
   }
 
   private audit(

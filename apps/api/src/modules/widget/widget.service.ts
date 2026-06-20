@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { Prisma, WidgetPosition, WidgetStatus } from "../../../generated/prisma";
@@ -18,6 +19,7 @@ import type {
 } from "./dto/widget.dto";
 import { WidgetRepository } from "./repositories/widget.repository";
 import { WidgetRateLimitService } from "./widget-rate-limit.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class WidgetService {
@@ -25,6 +27,7 @@ export class WidgetService {
     private readonly widgets: WidgetRepository,
     private readonly responses: ResponseGenerationService,
     private readonly rateLimits: WidgetRateLimitService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async list(context: TenantContext, query: ListWidgetsQueryDto) {
@@ -44,6 +47,8 @@ export class WidgetService {
   }
 
   async create(context: TenantContext, input: CreateWidgetDto) {
+    await this.gates?.assertCapability(context.organizationId, "websiteWidget");
+    await this.gates?.assertAvailable(context.organizationId, "widgets");
     await this.assertAgent(context.organizationId, input.agentId);
     const widget = await this.widgets.create({
       organizationId: context.organizationId,
@@ -245,6 +250,7 @@ export class WidgetService {
     if (widget.agent.deletedAt || widget.agent.status === "INACTIVE") {
       throw new ForbiddenException("Widget Agent Unavailable");
     }
+    await this.gates?.assertChatCapacity(widget.organizationId, 0);
     return widget;
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import { estimateTokenCount } from "../embedding/chunking.service";
 import { ContextBuilderService } from "../rag/context-builder.service";
@@ -14,6 +14,7 @@ import { MessageRepository } from "../conversation/repositories/message.reposito
 import { MemoryService } from "../memory/memory.service";
 import { ToolExecutorService } from "../tool/tool-executor.service";
 import { ToolRegistryService } from "../tool/tool-registry.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -29,9 +30,11 @@ export class ResponseGenerationService {
     private readonly memory: MemoryService,
     private readonly toolRegistry: ToolRegistryService,
     private readonly toolExecutor: ToolExecutorService,
+    @Optional() private readonly gates?: FeatureGateService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
+    await this.gates?.assertChatCapacity(context.organizationId, 2);
     const startedAt = Date.now();
     const messageSource = input.source ?? "CHAT_TEST";
     const conversation = await this.contextService.load({

@@ -9,12 +9,14 @@ import type {
 } from "./dto/knowledge-base.dto";
 import { KnowledgeBaseRepository } from "./repositories/knowledge-base.repository";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class KnowledgeBaseService {
   constructor(
     private readonly knowledgeBases: KnowledgeBaseRepository,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async create(context: TenantContext, input: CreateKnowledgeBaseDto) {
@@ -35,6 +37,11 @@ export class KnowledgeBaseService {
       name: knowledgeBase.name,
       status: knowledgeBase.status,
       agentId: knowledgeBase.agentId,
+    });
+    await this.usage?.increment({
+      organizationId: context.organizationId,
+      resourceType: "KNOWLEDGE_BASES",
+      idempotencyKey: `knowledge-base:create:${knowledgeBase.id}`,
     });
 
     return this.toResponse(knowledgeBase);
@@ -124,6 +131,11 @@ export class KnowledgeBaseService {
     await this.knowledgeBases.softDelete(context.organizationId, knowledgeBaseId);
     await this.audit(context, "knowledge_base.deleted", knowledgeBase.id, {
       name: knowledgeBase.name,
+    });
+    await this.usage?.decrement({
+      organizationId: context.organizationId,
+      resourceType: "KNOWLEDGE_BASES",
+      idempotencyKey: `knowledge-base:delete:${knowledgeBase.id}`,
     });
 
     return { success: true };

@@ -11,10 +11,12 @@ import { StripeProvider } from "./stripe.provider";
 import { StripeWebhookController } from "./stripe-webhook.controller";
 import { StripeWebhookService } from "./stripe-webhook.service";
 import { SubscriptionService } from "./subscription.service";
+import { UsageModule } from "../usage/usage.module";
+import { UsageController } from "../usage/usage.controller";
 
 @Module({
-  imports: [AuthModule, TenantModule],
-  controllers: [BillingController, StripeWebhookController],
+  imports: [AuthModule, TenantModule, UsageModule],
+  controllers: [BillingController, StripeWebhookController, UsageController],
   providers: [
     BillingRepository,
     StripeProvider,

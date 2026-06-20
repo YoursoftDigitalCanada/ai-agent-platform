@@ -20,6 +20,7 @@ import type {
 import { WidgetRepository } from "./repositories/widget.repository";
 import { WidgetRateLimitService } from "./widget-rate-limit.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class WidgetService {
@@ -28,6 +29,7 @@ export class WidgetService {
     private readonly responses: ResponseGenerationService,
     private readonly rateLimits: WidgetRateLimitService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async list(context: TenantContext, query: ListWidgetsQueryDto) {
@@ -63,6 +65,11 @@ export class WidgetService {
     await this.audit(context, "widget.created", widget.id, {
       agentId: widget.agentId,
       status: widget.status,
+    });
+    await this.usage?.increment({
+      organizationId: context.organizationId,
+      resourceType: "WIDGETS",
+      idempotencyKey: `widget:create:${widget.id}`,
     });
     return toWidgetResponse(widget);
   }
@@ -100,6 +107,11 @@ export class WidgetService {
     const widget = await this.getScopedWidget(context.organizationId, widgetId);
     await this.widgets.softDelete(context.organizationId, widgetId);
     await this.audit(context, "widget.deleted", widget.id);
+    await this.usage?.decrement({
+      organizationId: context.organizationId,
+      resourceType: "WIDGETS",
+      idempotencyKey: `widget:delete:${widget.id}`,
+    });
     return { success: true };
   }
 

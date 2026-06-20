@@ -19,6 +19,7 @@ import type {
 import { AppointmentRepository } from "./repositories/appointment.repository";
 import { CommunicationService } from "../communication/communication.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class AppointmentService {
@@ -30,6 +31,7 @@ export class AppointmentService {
     private readonly prisma: PrismaService,
     private readonly communications: CommunicationService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -62,7 +64,7 @@ export class AppointmentService {
   }
 
   async create(context: TenantContext, input: CreateAppointmentDto) {
-    await this.gates?.assertCapability(context.organizationId, "appointments");
+    await this.gates?.assertAppointmentCapacity(context.organizationId);
     const appointment = await this.appointmentProvider.book(context, {
       agentId: input.agentId,
       contactId: input.contactId,
@@ -82,6 +84,7 @@ export class AppointmentService {
       confirmationNumber: appointment.confirmationNumber,
       source: appointment.source,
     });
+    await this.trackAppointment(context.organizationId, appointment.id);
     await this.scheduleNotifications(context, appointment);
     return toAppointmentResponse(appointment);
   }
@@ -165,7 +168,7 @@ export class AppointmentService {
       notes?: string;
     },
   ) {
-    await this.gates?.assertCapability(context.organizationId, "appointments");
+    await this.gates?.assertAppointmentCapacity(context.organizationId);
     const contact = await this.upsertContact(context.organizationId, {
       name: input.customerName,
       phone: input.phone,
@@ -209,6 +212,7 @@ export class AppointmentService {
       source: appointment.source,
       tool: "book_appointment",
     });
+    await this.trackAppointment(context.organizationId, appointment.id);
     await this.scheduleNotifications(context, appointment);
     return {
       appointment,
@@ -246,6 +250,16 @@ export class AppointmentService {
         notes: input.notes,
       },
     });
+  }
+
+  private trackAppointment(organizationId: string, appointmentId: string) {
+    return (
+      this.usage?.increment({
+        organizationId,
+        resourceType: "APPOINTMENTS",
+        idempotencyKey: `appointment:created:${appointmentId}`,
+      }) ?? Promise.resolve()
+    );
   }
 
   private async scheduleNotifications(

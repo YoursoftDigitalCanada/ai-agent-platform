@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import { ConversationRepository } from "../conversation/repositories/conversation.repository";
 import { MessageRepository } from "../conversation/repositories/message.repository";
@@ -6,6 +6,7 @@ import { estimateTokenCount } from "../embedding/chunking.service";
 import { MemoryService } from "../memory/memory.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class RealtimeConversationService {
@@ -14,6 +15,7 @@ export class RealtimeConversationService {
     private readonly messages: MessageRepository,
     private readonly memory: MemoryService,
     private readonly persistence: DeferredPersistenceService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async create(context: TenantContext, agentId: string, streamSid: string) {
@@ -55,6 +57,37 @@ export class RealtimeConversationService {
       metadata,
     );
     await this.memory.maybeEnqueueRefresh(context, conversationId);
+    if (message) {
+      const usage = readTokenUsage(metadata);
+      const writes: Promise<unknown>[] = [];
+      if (this.usage)
+        writes.push(
+          this.usage.increment({
+            organizationId: context.organizationId,
+            resourceType: "MESSAGES",
+            idempotencyKey: `ai:message:${message.id}`,
+          }),
+        );
+      if (this.usage && usage.promptTokens > 0)
+        writes.push(
+          this.usage.increment({
+            organizationId: context.organizationId,
+            resourceType: "AI_INPUT_TOKENS",
+            quantity: usage.promptTokens,
+            idempotencyKey: `ai:input-tokens:${message.id}`,
+          }),
+        );
+      if (this.usage && usage.completionTokens > 0)
+        writes.push(
+          this.usage.increment({
+            organizationId: context.organizationId,
+            resourceType: "AI_OUTPUT_TOKENS",
+            quantity: usage.completionTokens,
+            idempotencyKey: `ai:output-tokens:${message.id}`,
+          }),
+        );
+      await Promise.all(writes);
+    }
     return message;
   }
 
@@ -107,4 +140,15 @@ export class RealtimeConversationService {
       metadata,
     });
   }
+}
+
+function readTokenUsage(metadata?: Prisma.InputJsonValue) {
+  const value =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Prisma.JsonObject)
+      : {};
+  return {
+    promptTokens: typeof value.promptTokens === "number" ? value.promptTokens : 0,
+    completionTokens: typeof value.completionTokens === "number" ? value.completionTokens : 0,
+  };
 }

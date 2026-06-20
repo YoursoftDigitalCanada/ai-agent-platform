@@ -39,6 +39,10 @@ export default function BillingPage() {
     refetchInterval: 15_000,
   });
   const plans = useQuery({ queryKey: ["billing", "plans"], queryFn: authApi.billingPlans });
+  const centralizedUsage = useQuery({
+    queryKey: ["usage", "summary"],
+    queryFn: authApi.usageSummary,
+  });
   const checkout = useMutation({
     mutationFn: authApi.createBillingCheckout,
     onSuccess: ({ checkoutUrl }) => window.location.assign(checkoutUrl),
@@ -161,7 +165,27 @@ export default function BillingPage() {
                 />
               ))
             : null}
+          {centralizedUsage.data ? (
+            <>
+              <UsageRow
+                label="Knowledge storage"
+                used={centralizedUsage.data.resources.KNOWLEDGE_STORAGE_MB.used}
+                limit={centralizedUsage.data.resources.KNOWLEDGE_STORAGE_MB.limit}
+              />
+              <UsageRow
+                label="Appointments"
+                used={centralizedUsage.data.resources.APPOINTMENTS.used}
+                limit={centralizedUsage.data.resources.APPOINTMENTS.limit}
+              />
+            </>
+          ) : null}
         </div>
+        <Link
+          href="/usage"
+          className="mt-4 inline-flex text-sm font-medium text-teal-700 hover:text-teal-600"
+        >
+          View detailed usage and cost signals →
+        </Link>
       </section>
 
       <section>

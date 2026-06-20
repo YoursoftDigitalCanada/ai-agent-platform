@@ -12,6 +12,8 @@
     "test": "jest --passWithNoTests",
     "benchmark:latency": "node scripts/benchmark-latency.mjs",
     "benchmark:recording": "node --expose-gc scripts/benchmark-recording-hot-path.cjs",
+    "benchmark:usage": "ts-node scripts/benchmark-usage.ts",
+    "usage:reconcile": "ts-node scripts/reconcile-usage.ts",
     "seed:beta": "ts-node scripts/beta-seed.ts",
     "db:generate": "prisma generate --config ../../prisma.config.ts",
     "db:migrate": "prisma migrate dev --config ../../prisma.config.ts",

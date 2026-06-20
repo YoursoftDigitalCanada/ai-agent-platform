@@ -8,6 +8,7 @@ import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { CallRoutingService } from "./call-routing.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class PhoneNumberService {
@@ -17,6 +18,7 @@ export class PhoneNumberService {
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly routing: CallRoutingService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async sync(context: TenantContext) {
@@ -51,6 +53,20 @@ export class PhoneNumberService {
       }),
     );
     numbers.forEach((number) => this.routing.invalidate(number.phoneNumber));
+    if (this.usage)
+      await Promise.all(
+        synced.flatMap((phoneNumber, index) =>
+          existingNumbers[index] || !this.usage
+            ? []
+            : [
+                this.usage.increment({
+                  organizationId: context.organizationId,
+                  resourceType: "PHONE_NUMBERS",
+                  idempotencyKey: `phone-number:create:${phoneNumber.id}`,
+                }),
+              ],
+        ),
+      );
 
     await this.audit(context, "phone_number.synced", undefined, {
       provider: "TWILIO",

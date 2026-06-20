@@ -28,6 +28,7 @@ import { UserModule } from "./modules/user/user.module";
 import { VoiceModule } from "./modules/voice/voice.module";
 import { WebsiteScraperModule } from "./modules/website-scraper/website-scraper.module";
 import { WidgetModule } from "./modules/widget/widget.module";
+import { UsageModule } from "./modules/usage/usage.module";
 import { envConfig, validateEnv } from "./config/env.schema";
 import { DatabaseModule } from "./database/database.module";
 import { RedisModule } from "./redis/redis.module";
@@ -66,8 +67,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
           process.env.HTTP_AUTO_LOGGING === "false"
             ? false
             : {
-                ignore: (request) =>
-                  request.url?.startsWith("/api/v1/health") ?? false,
+                ignore: (request) => request.url?.startsWith("/api/v1/health") ?? false,
               },
         transport:
           process.env.NODE_ENV === "production"
@@ -103,6 +103,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     VoiceModule,
     TwilioModule,
     MailModule,
+    UsageModule,
     BillingModule,
     StorageModule,
     AnalyticsModule,

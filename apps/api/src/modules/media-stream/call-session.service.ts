@@ -1,14 +1,18 @@
-import { Injectable, Logger, NotFoundException, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException, OnModuleDestroy, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { CallSessionRepository } from "./repositories/call-session.repository";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class CallSessionService implements OnModuleDestroy {
   private readonly logger = new Logger(CallSessionService.name);
   private readonly packetCounts = new Map<string, number>();
 
-  constructor(private readonly sessions: CallSessionRepository) {}
+  constructor(
+    private readonly sessions: CallSessionRepository,
+    @Optional() private readonly usage?: UsageService,
+  ) {}
 
   async listForCall(context: TenantContext, callId: string) {
     const sessions = await this.sessions.findByCallId(context.organizationId, callId);
@@ -62,6 +66,32 @@ export class CallSessionService implements OnModuleDestroy {
       streamSid,
       status: "DISCONNECTED",
     });
+    const durationSeconds =
+      session.connectedAt && session.disconnectedAt
+        ? Math.max(
+            0,
+            Math.ceil((session.disconnectedAt.getTime() - session.connectedAt.getTime()) / 1_000),
+          )
+        : 0;
+    if (durationSeconds > 0 && this.usage) {
+      const billableMinutes = Math.ceil(durationSeconds / 60);
+      await Promise.all([
+        this.usage.increment({
+          organizationId: session.organizationId,
+          resourceType: "AI_MINUTES",
+          quantity: billableMinutes,
+          idempotencyKey: `call:minutes:${session.id}`,
+          metadata: { durationSeconds },
+        }),
+        this.usage.increment({
+          organizationId: session.organizationId,
+          resourceType: "REALTIME_VOICE_MINUTES",
+          quantity: billableMinutes,
+          idempotencyKey: `call:realtime-minutes:${session.id}`,
+          metadata: { durationSeconds },
+        }),
+      ]);
+    }
     return session;
   }
 

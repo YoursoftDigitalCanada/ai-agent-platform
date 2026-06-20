@@ -1,8 +1,9 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "../../../generated/prisma";
 import { MessageRepository } from "./repositories/message.repository";
 import { SMS_PROVIDER, type SMSProvider } from "./sms-provider";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class MessageDeliveryService {
@@ -10,12 +11,16 @@ export class MessageDeliveryService {
     private readonly messages: MessageRepository,
     private readonly config: ConfigService,
     @Inject(SMS_PROVIDER) private readonly provider: SMSProvider,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async deliver(organizationId: string, messageId: string, retryAttempt = 0) {
     const message = await this.messages.findScoped(organizationId, messageId);
     if (!message) throw new Error("SMS message was not found for this tenant.");
-    if (["SENT", "DELIVERED", "READ"].includes(message.status)) return message;
+    if (["SENT", "DELIVERED", "READ"].includes(message.status)) {
+      await this.trackSent(organizationId, messageId, message.provider);
+      return message;
+    }
     const configuredNumber = await this.messages.sendingNumber(organizationId);
     const from = configuredNumber?.phoneNumber || this.config.get<string>("twilio.phoneNumber");
     if (!from) throw new Error("No active SMS-capable sender is configured.");
@@ -40,6 +45,7 @@ export class MessageDeliveryService {
         provider: result.provider,
         providerMessageId: result.providerMessageId,
       });
+      await this.trackSent(organizationId, messageId, result.provider);
       return sent;
     } catch (error) {
       const reason = error instanceof Error ? error.message : "SMS provider failed.";
@@ -56,6 +62,17 @@ export class MessageDeliveryService {
     metadata?: Prisma.InputJsonValue,
   ) {
     return this.messages.audit({ organizationId, action, entityId, metadata });
+  }
+
+  private trackSent(organizationId: string, messageId: string, provider: string) {
+    return (
+      this.usage?.increment({
+        organizationId,
+        resourceType: "SMS_MESSAGES",
+        idempotencyKey: `sms:sent:${messageId}`,
+        metadata: { provider },
+      }) ?? Promise.resolve()
+    );
   }
 
   private get webhookBaseUrl() {

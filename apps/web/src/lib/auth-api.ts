@@ -11,6 +11,8 @@ import type {
   AvailabilitySlotsQuery,
   BillingPlanSummary,
   BillingSubscriptionSummary,
+  UsageSummary,
+  UsageEventSummary,
   CallDetails,
   CallRecordingDetails,
   CallRecordingDownloadAccess,
@@ -287,6 +289,14 @@ export const authApi = {
   },
   billingSubscription() {
     return apiRequest<BillingSubscriptionSummary>("/billing/subscription");
+  },
+  usageSummary() {
+    return apiRequest<UsageSummary>("/usage");
+  },
+  usageHistory(page = 1, limit = 50) {
+    return apiRequest<{ total: number; page: number; limit: number; data: UsageEventSummary[] }>(
+      `/usage/history?page=${page}&limit=${limit}`,
+    );
   },
   billingPlans() {
     return apiRequest<BillingPlanSummary[]>("/billing/plans");

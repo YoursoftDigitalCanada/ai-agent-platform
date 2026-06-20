@@ -4,12 +4,14 @@ import type { TenantContext } from "../tenant/tenant.service";
 import type { CreateAgentDto, ListAgentsQueryDto, UpdateAgentDto } from "./dto/agent.dto";
 import { AgentRepository } from "./repositories/agent.repository";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class AgentService {
   constructor(
     private readonly agents: AgentRepository,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   capabilities() {
@@ -31,6 +33,11 @@ export class AgentService {
     await this.audit(context, "agent.created", agent.id, {
       name: agent.name,
       status: agent.status,
+    });
+    await this.usage?.increment({
+      organizationId: context.organizationId,
+      resourceType: "AGENTS",
+      idempotencyKey: `agent:create:${agent.id}`,
     });
 
     return this.toResponse(agent);
@@ -87,6 +94,11 @@ export class AgentService {
     await this.audit(context, "agent.deleted", agent.id, {
       name: agent.name,
     });
+    await this.usage?.decrement({
+      organizationId: context.organizationId,
+      resourceType: "AGENTS",
+      idempotencyKey: `agent:delete:${agent.id}`,
+    });
 
     return { success: true };
   }
@@ -107,6 +119,12 @@ export class AgentService {
     await this.audit(context, "agent.duplicated", agent.id, {
       sourceAgentId: source.id,
       name: agent.name,
+    });
+    await this.usage?.increment({
+      organizationId: context.organizationId,
+      resourceType: "AGENTS",
+      idempotencyKey: `agent:create:${agent.id}`,
+      metadata: { sourceAgentId: source.id },
     });
 
     return this.toResponse(agent);

@@ -41,6 +41,25 @@ enum PlanType {
   AGENCY
 }
 
+enum UsageResource {
+  AI_MINUTES
+  REALTIME_VOICE_MINUTES
+  INCOMING_CALLS
+  OUTGOING_CALLS
+  MESSAGES
+  SMS_MESSAGES
+  AI_INPUT_TOKENS
+  AI_OUTPUT_TOKENS
+  KNOWLEDGE_STORAGE_MB
+  KNOWLEDGE_BASES
+  AGENTS
+  APPOINTMENTS
+  PHONE_NUMBERS
+  WIDGETS
+  CALENDAR_CONNECTIONS
+  TOOL_EXECUTIONS
+}
+
 enum OrganizationStatus {
   ACTIVE
   TRIAL_EXPIRED
@@ -314,64 +333,104 @@ enum AppointmentSource {
 }
 
 model Organization {
-  id        String             @id @default(uuid())
-  name      String
-  slug      String             @unique
-  plan      OrganizationPlan   @default(FREE)
-  status    OrganizationStatus @default(ACTIVE)
+  id            String             @id @default(uuid())
+  name          String
+  slug          String             @unique
+  plan          OrganizationPlan   @default(FREE)
+  status        OrganizationStatus @default(ACTIVE)
   trialStartsAt DateTime?
   trialEndsAt   DateTime?
   trialStatus   TrialStatus?
-  createdAt DateTime           @default(now())
-  updatedAt DateTime           @updatedAt
-  deletedAt DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  deletedAt     DateTime?
 
-  members              OrganizationMember[]
-  agents               Agent[]
-  knowledgeBases       KnowledgeBase[]
-  documents            Document[]
-  websiteSources       WebsiteSource[]
-  websiteContents      WebsiteContent[]
-  knowledgeChunks      KnowledgeChunk[]
-  knowledgeEmbeddings  KnowledgeEmbedding[]
-  faqEntries           FaqEntry[]
-  ragSearchEvents      RagSearchEvent[]
-  conversations        Conversation[]
-  messages             Message[]
-  conversationMemories ConversationMemory[]
-  memoryFacts          MemoryFact[]
-  widgets              Widget[]
-  widgetVisitors       WidgetVisitor[]
-  phoneNumbers         PhoneNumber[]
-  twilioConnections    TwilioConnection[]
-  calls                Call[]
-  callSessions         CallSession[]
-  realtimeSessions     RealtimeSession[]
-  callRecordings       CallRecording[]
-  callTranscripts      CallTranscript[]
-  tools                Tool[]
-  toolExecutions       ToolExecution[]
-  appointmentRequests  AppointmentRequest[]
-  appointments         Appointment[]
-  availabilityRules    Availability[]
-  contacts             Contact[]
-  leads                Lead[]
-  communicationThreads CommunicationThread[]
+  members               OrganizationMember[]
+  agents                Agent[]
+  knowledgeBases        KnowledgeBase[]
+  documents             Document[]
+  websiteSources        WebsiteSource[]
+  websiteContents       WebsiteContent[]
+  knowledgeChunks       KnowledgeChunk[]
+  knowledgeEmbeddings   KnowledgeEmbedding[]
+  faqEntries            FaqEntry[]
+  ragSearchEvents       RagSearchEvent[]
+  conversations         Conversation[]
+  messages              Message[]
+  conversationMemories  ConversationMemory[]
+  memoryFacts           MemoryFact[]
+  widgets               Widget[]
+  widgetVisitors        WidgetVisitor[]
+  phoneNumbers          PhoneNumber[]
+  twilioConnections     TwilioConnection[]
+  calls                 Call[]
+  callSessions          CallSession[]
+  realtimeSessions      RealtimeSession[]
+  callRecordings        CallRecording[]
+  callTranscripts       CallTranscript[]
+  tools                 Tool[]
+  toolExecutions        ToolExecution[]
+  appointmentRequests   AppointmentRequest[]
+  appointments          Appointment[]
+  availabilityRules     Availability[]
+  contacts              Contact[]
+  leads                 Lead[]
+  communicationThreads  CommunicationThread[]
   communicationMessages CommunicationMessage[]
-  emailQueue           EmailQueue[]
-  smsQueue             SmsQueue[]
-  invitations          OrganizationInvitation[]
-  auditEvents          AuditEvent[]
-  leadTimelineEvents   LeadTimelineEvent[]
-  billingCustomers     BillingCustomer[]
-  subscriptions        Subscription[]
-  billingEvents        BillingEvent[]
-  featureOverrides     OrganizationFeatureOverride[]
+  emailQueue            EmailQueue[]
+  smsQueue              SmsQueue[]
+  invitations           OrganizationInvitation[]
+  auditEvents           AuditEvent[]
+  leadTimelineEvents    LeadTimelineEvent[]
+  billingCustomers      BillingCustomer[]
+  subscriptions         Subscription[]
+  billingEvents         BillingEvent[]
+  featureOverrides      OrganizationFeatureOverride[]
+  usageEvents           UsageEvent[]
+  usageCounters         UsageCounter[]
 
   @@index([slug])
   @@index([status])
   @@index([trialStatus, trialEndsAt])
   @@index([deletedAt])
+}
+
+model UsageEvent {
+  id             String        @id @default(uuid())
+  organizationId String
+  resourceType   UsageResource
+  quantity       Decimal       @db.Decimal(20, 6)
+  idempotencyKey String?
+  metadata       Json          @default("{}")
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId])
+  @@index([resourceType])
+  @@index([organizationId, resourceType, createdAt])
+  @@map("usage_events")
+}
+
+model UsageCounter {
+  id                 String        @id @default(uuid())
+  organizationId     String
+  resourceType       UsageResource
+  currentValue       Decimal       @default(0) @db.Decimal(20, 6)
+  billingPeriodStart DateTime
+  billingPeriodEnd   DateTime
+  version            Int           @default(1)
+  updatedAt          DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, resourceType, billingPeriodStart])
+  @@index([organizationId])
+  @@index([resourceType])
+  @@index([billingPeriodStart])
+  @@index([organizationId, billingPeriodStart, billingPeriodEnd])
+  @@map("usage_counters")
 }
 
 model User {
@@ -561,15 +620,15 @@ model BillingPlan {
 }
 
 model OrganizationFeatureOverride {
-  id             String   @id @default(uuid())
+  id             String    @id @default(uuid())
   organizationId String
   feature        String
   enabled        Boolean?
   limit          Int?
   expiresAt      DateTime?
-  metadata       Json     @default("{}")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  metadata       Json      @default("{}")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -1395,8 +1454,8 @@ model CommunicationThread {
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact                @relation(fields: [contactId], references: [id], onDelete: Cascade)
   messages     CommunicationMessage[]
 
   @@unique([organizationId, contactId, channel])
@@ -1414,7 +1473,7 @@ model CommunicationMessage {
   provider          CommunicationProvider
   providerMessageId String?
   direction         CommunicationDirection
-  status            CommunicationStatus   @default(QUEUED)
+  status            CommunicationStatus    @default(QUEUED)
   body              String                 @db.Text
   phone             String
   metadata          Json                   @default("{}")

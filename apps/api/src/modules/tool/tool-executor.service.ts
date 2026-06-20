@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "../../../generated/prisma";
 import { estimateTokenCount } from "../embedding/chunking.service";
@@ -9,6 +9,7 @@ import { ToolRegistryService } from "./tool-registry.service";
 import { ToolValidationService } from "./tool-validation.service";
 import { ToolExecutionRepository } from "./repositories/tool-execution.repository";
 import type { ExecuteToolInput, ToolResult } from "./tool.types";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class ToolExecutorService {
@@ -20,6 +21,7 @@ export class ToolExecutorService {
     private readonly messages: MessageRepository,
     private readonly conversations: ConversationRepository,
     private readonly config: ConfigService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async execute(input: ExecuteToolInput) {
@@ -78,6 +80,12 @@ export class ToolExecutorService {
       await this.audit.event(input.context, "tool.executed", execution.id, {
         toolName: input.toolName,
       });
+      await this.usage?.increment({
+        organizationId: input.context.organizationId,
+        resourceType: "TOOL_EXECUTIONS",
+        idempotencyKey: `tool:success:${execution.id}`,
+        metadata: { toolName: input.toolName },
+      });
       return { execution: completed, result };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Tool execution failed.";
@@ -93,10 +101,15 @@ export class ToolExecutorService {
         toolName: input.toolName,
         error: message,
       });
-      await this.audit.event(input.context, rejected ? "tool.rejected" : "tool.failed", execution.id, {
-        toolName: input.toolName,
-        message,
-      });
+      await this.audit.event(
+        input.context,
+        rejected ? "tool.rejected" : "tool.failed",
+        execution.id,
+        {
+          toolName: input.toolName,
+          message,
+        },
+      );
       return {
         execution: failed,
         result: { success: false, message },

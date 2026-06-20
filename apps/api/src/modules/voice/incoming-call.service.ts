@@ -7,6 +7,7 @@ import { CallRepository } from "./repositories/call.repository";
 import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { TwiMLResponseService } from "./twiml-response.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -17,6 +18,7 @@ export class IncomingCallService {
     private readonly twiml: TwiMLResponseService,
     private readonly metrics: RealtimeMetricsService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -53,8 +55,8 @@ export class IncomingCallService {
       } satisfies Prisma.InputJsonObject,
     });
 
-    this.defer(() =>
-      Promise.all([
+    this.defer(() => {
+      const tasks: Promise<unknown>[] = [
         this.audit(route.organizationId, "call.incoming_received", call.id, {
           twilioCallSid: input.CallSid,
           callerNumber: input.From,
@@ -68,8 +70,17 @@ export class IncomingCallService {
           phoneNumberId: route.id,
         }),
         this.calls.updateStatus(route.organizationId, call.id, "ROUTING"),
-      ]),
-    );
+      ];
+      if (this.usage)
+        tasks.push(
+          this.usage.increment({
+            organizationId: route.organizationId,
+            resourceType: "INCOMING_CALLS",
+            idempotencyKey: `call:incoming:${call.id}`,
+          }),
+        );
+      return Promise.all(tasks);
+    });
 
     this.metrics.observe("webhook_processing_ms", webhookStartedAt);
     return this.twiml.routing();

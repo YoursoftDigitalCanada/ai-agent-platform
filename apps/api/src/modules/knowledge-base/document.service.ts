@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { Prisma, ProcessingStatus, UploadStatus } from "../../../generated/prisma";
 import { StorageService } from "../storage/storage.service";
 import type { TenantContext } from "../tenant/tenant.service";
@@ -8,12 +8,14 @@ import type {
   UpdateDocumentDto,
 } from "./dto/document.dto";
 import { DocumentRepository } from "./repositories/document.repository";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class DocumentService {
   constructor(
     private readonly documents: DocumentRepository,
     private readonly storage: StorageService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async create(context: TenantContext, input: CreateDocumentDto) {
@@ -117,6 +119,14 @@ export class DocumentService {
         fileName: document.originalFileName,
       },
     );
+    if (document.uploadStatus === "UPLOADED" && document.fileSize) {
+      await this.usage?.decrement({
+        organizationId: context.organizationId,
+        resourceType: "KNOWLEDGE_STORAGE_MB",
+        quantity: document.fileSize / 1_048_576,
+        idempotencyKey: `document:deleted:${document.id}`,
+      });
+    }
 
     return { success: true };
   }

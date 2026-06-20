@@ -9,6 +9,8 @@ import type { PlanType } from "../../../generated/prisma";
 import { RedisService } from "../../redis/redis.service";
 import { BillingRepository } from "./billing.repository";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
+import { UsageService } from "../usage/usage.service";
+import type { UsageResource } from "../../../generated/prisma";
 
 export type BillableFeature =
   | "agents"
@@ -136,6 +138,7 @@ export class FeatureGateService {
 
   constructor(
     private readonly billing: BillingRepository,
+    @Optional() private readonly usageService?: UsageService,
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly metrics?: RealtimeMetricsService,
   ) {}
@@ -249,7 +252,29 @@ export class FeatureGateService {
     const resolved = plan && periodStart ? null : await this.resolve(organizationId);
     const effectivePlan = plan ?? resolved!.plan;
     const start = periodStart ?? new Date(resolved!.periodStart);
-    const used = await this.billing.usage(organizationId, start);
+    const counters = this.usageService
+      ? await this.usageService.getUsage(organizationId, {
+          start,
+          end: new Date(resolved?.periodEnd ?? endOfMonth(start)),
+          source:
+            resolved?.source === "SUBSCRIPTION"
+              ? "SUBSCRIPTION"
+              : resolved?.source === "TRIAL"
+                ? "TRIAL"
+                : "CALENDAR",
+        })
+      : null;
+    const used = counters
+      ? {
+          agents: counters.values.AGENTS,
+          voiceMinutes: counters.values.AI_MINUTES,
+          sms: counters.values.SMS_MESSAGES,
+          chatMessages: counters.values.MESSAGES,
+          knowledgeBases: counters.values.KNOWLEDGE_BASES,
+          phoneNumbers: counters.values.PHONE_NUMBERS,
+          widgets: counters.values.WIDGETS,
+        }
+      : await this.billing.usage(organizationId, start);
     const limits = resolved?.limits ?? PLAN_LIMITS[effectivePlan];
     return Object.fromEntries(
       Object.entries(used).map(([feature, value]) => [
@@ -293,11 +318,21 @@ export class FeatureGateService {
     this.assertExecutionAllowed(resolved);
     const limit = resolved.limits[feature];
     if (limit === null) return;
-    const usage = await this.billing.usageForFeature(
-      organizationId,
-      new Date(resolved.periodStart),
-      feature,
-    );
+    const counters = this.usageService
+      ? await this.usageService.getUsage(organizationId, {
+          start: new Date(resolved.periodStart),
+          end: new Date(resolved.periodEnd),
+          source:
+            resolved.source === "SUBSCRIPTION"
+              ? "SUBSCRIPTION"
+              : resolved.source === "TRIAL"
+                ? "TRIAL"
+                : "CALENDAR",
+        })
+      : null;
+    const usage = counters
+      ? counters.values[usageResource(feature)]
+      : await this.billing.usageForFeature(organizationId, new Date(resolved.periodStart), feature);
     if (usage + amount > limit) {
       throw new ForbiddenException(`${feature} usage limit reached for the ${resolved.plan} plan.`);
     }
@@ -337,6 +372,25 @@ export class FeatureGateService {
   async assertChatCapacity(organizationId: string, amount = 1) {
     await this.assertCapability(organizationId, "websiteWidget");
     await this.assertAvailable(organizationId, "chatMessages", amount);
+  }
+
+  async assertAppointmentCapacity(organizationId: string) {
+    await this.assertCapability(organizationId, "appointments");
+  }
+
+  async assertKnowledgeStorageCapacity(organizationId: string, amountMb: number) {
+    const resolved = await this.resolve(organizationId);
+    this.assertExecutionAllowed(resolved);
+    const context = await this.billing.entitlementContext(organizationId);
+    const storageOverride = context?.featureOverrides.find(
+      (override) => override.feature === "knowledgeStorageMb",
+    );
+    if (storageOverride?.limit == null) return;
+    if (!this.usageService) return;
+    const usage = await this.usageService.getUsage(organizationId);
+    if (usage.values.KNOWLEDGE_STORAGE_MB + amountMb > storageOverride.limit) {
+      throw new ForbiddenException("Knowledge storage limit reached for this organization.");
+    }
   }
 
   async assertCapability(organizationId: string, capability: Capability) {
@@ -401,6 +455,18 @@ export class FeatureGateService {
       this.logger.warn(`Billing cache write failed: ${safeError(error)}`);
     }
   }
+}
+
+function usageResource(feature: BillableFeature): UsageResource {
+  return {
+    agents: "AGENTS",
+    voiceMinutes: "AI_MINUTES",
+    sms: "SMS_MESSAGES",
+    chatMessages: "MESSAGES",
+    knowledgeBases: "KNOWLEDGE_BASES",
+    phoneNumbers: "PHONE_NUMBERS",
+    widgets: "WIDGETS",
+  }[feature] as UsageResource;
 }
 
 function startOfMonth(now: Date) {

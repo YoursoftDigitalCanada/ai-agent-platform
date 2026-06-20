@@ -17,6 +17,7 @@ import {
   FileText,
   FileAudio,
   Globe2,
+  Gauge,
   HelpCircle,
   LayoutDashboard,
   LockKeyhole,
@@ -186,6 +187,7 @@ const navigation: NavSection[] = [
         children: [
           { href: "/billing", label: "Subscription", icon: CreditCard },
           { href: "/plans", label: "Plans", icon: CreditCard },
+          { href: "/usage", label: "Usage", icon: Gauge },
         ],
       },
     ],
@@ -218,6 +220,7 @@ const pageTitles = new Map<string, string>([
   ["/analytics", "Analytics"],
   ["/billing", "Billing"],
   ["/plans", "Plans"],
+  ["/usage", "Usage"],
   ["/settings", "Settings"],
   ["/settings/organization", "Organization settings"],
   ["/settings/profile", "Profile"],

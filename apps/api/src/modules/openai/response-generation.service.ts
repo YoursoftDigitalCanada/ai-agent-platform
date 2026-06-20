@@ -15,6 +15,7 @@ import { MemoryService } from "../memory/memory.service";
 import { ToolExecutorService } from "../tool/tool-executor.service";
 import { ToolRegistryService } from "../tool/tool-registry.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -31,10 +32,11 @@ export class ResponseGenerationService {
     private readonly toolRegistry: ToolRegistryService,
     private readonly toolExecutor: ToolExecutorService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
-    await this.gates?.assertChatCapacity(context.organizationId, 2);
+    await this.gates?.assertChatCapacity(context.organizationId, 1);
     const startedAt = Date.now();
     const messageSource = input.source ?? "CHAT_TEST";
     const conversation = await this.contextService.load({
@@ -141,6 +143,36 @@ export class ResponseGenerationService {
       retrievalCount: retrievedChunks.length,
       responseTime,
     });
+    const usageWrites: Promise<unknown>[] = [];
+    if (this.usage)
+      usageWrites.push(
+        this.usage.increment({
+          organizationId: context.organizationId,
+          resourceType: "MESSAGES",
+          idempotencyKey: `ai:message:${assistantMessage.id}`,
+        }),
+      );
+    if (this.usage && response.tokenUsage.promptTokens > 0) {
+      usageWrites.push(
+        this.usage.increment({
+          organizationId: context.organizationId,
+          resourceType: "AI_INPUT_TOKENS",
+          quantity: response.tokenUsage.promptTokens,
+          idempotencyKey: `ai:input-tokens:${assistantMessage.id}`,
+        }),
+      );
+    }
+    if (this.usage && response.tokenUsage.completionTokens > 0) {
+      usageWrites.push(
+        this.usage.increment({
+          organizationId: context.organizationId,
+          resourceType: "AI_OUTPUT_TOKENS",
+          quantity: response.tokenUsage.completionTokens,
+          idempotencyKey: `ai:output-tokens:${assistantMessage.id}`,
+        }),
+      );
+    }
+    await Promise.all(usageWrites);
     await this.memory.maybeEnqueueRefresh(context, input.conversationId);
 
     return {

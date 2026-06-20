@@ -1,10 +1,17 @@
-import { BadRequestException, Injectable, InternalServerErrorException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Optional,
+} from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "../../../generated/prisma";
 import { StorageService } from "../storage/storage.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UploadPdfDto } from "./dto/document.dto";
 import { DocumentRepository } from "./repositories/document.repository";
+import { FeatureGateService } from "../billing/feature-gate.service";
+import { UsageService } from "../usage/usage.service";
 
 const PDF_MIME_TYPE = "application/pdf";
 const MAX_PDF_SIZE_BYTES = 25 * 1024 * 1024;
@@ -21,11 +28,15 @@ export class FileUploadService {
   constructor(
     private readonly documents: DocumentRepository,
     private readonly storage: StorageService,
+    @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly usage?: UsageService,
   ) {}
 
   async uploadPdf(context: TenantContext, input: UploadPdfDto, file?: UploadedPdf) {
     await this.assertKnowledgeBaseBelongsToTenant(context.organizationId, input.knowledgeBaseId);
     this.validatePdf(file);
+    const sizeMb = file.size / 1_048_576;
+    await this.gates?.assertKnowledgeStorageCapacity(context.organizationId, sizeMb);
 
     const originalFileName = sanitizeOriginalFileName(file.originalname);
     const document = await this.documents.create({
@@ -83,6 +94,13 @@ export class FileUploadService {
         knowledgeBaseId: input.knowledgeBaseId,
         fileSize: file.size,
         fileType: PDF_MIME_TYPE,
+      });
+      await this.usage?.increment({
+        organizationId: context.organizationId,
+        resourceType: "KNOWLEDGE_STORAGE_MB",
+        quantity: sizeMb,
+        idempotencyKey: `document:uploaded:${document.id}`,
+        metadata: { knowledgeBaseId: input.knowledgeBaseId },
       });
 
       return this.toResponse(uploadedDocument);

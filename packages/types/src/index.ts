@@ -124,6 +124,61 @@ export interface BillingPlanSummary {
   checkoutAvailable: boolean;
 }
 
+export type UsageResource =
+  | "AI_MINUTES"
+  | "REALTIME_VOICE_MINUTES"
+  | "INCOMING_CALLS"
+  | "OUTGOING_CALLS"
+  | "MESSAGES"
+  | "SMS_MESSAGES"
+  | "AI_INPUT_TOKENS"
+  | "AI_OUTPUT_TOKENS"
+  | "KNOWLEDGE_STORAGE_MB"
+  | "KNOWLEDGE_BASES"
+  | "AGENTS"
+  | "APPOINTMENTS"
+  | "PHONE_NUMBERS"
+  | "WIDGETS"
+  | "CALENDAR_CONNECTIONS"
+  | "TOOL_EXECUTIONS";
+
+export interface UsageResourceSummary {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  overage: number;
+}
+
+export interface UsageSummary {
+  plan: PlanType;
+  state: string;
+  allowed: boolean;
+  periodStart: string;
+  periodEnd: string;
+  periodSource: "SUBSCRIPTION" | "TRIAL" | "CALENDAR";
+  updatedAt: string | null;
+  values: Record<UsageResource, number>;
+  resources: Record<UsageResource, UsageResourceSummary>;
+  projection: Record<
+    UsageResource,
+    {
+      projected: number;
+      included: number | null;
+      overage: number;
+      estimatedNextInvoiceCents: number;
+    }
+  >;
+}
+
+export interface UsageEventSummary {
+  id: string;
+  organizationId: string;
+  resourceType: UsageResource;
+  quantity: number;
+  metadata: unknown;
+  createdAt: string;
+}
+
 export interface OrganizationMemberSummary {
   id: string;
   role: MemberRole;

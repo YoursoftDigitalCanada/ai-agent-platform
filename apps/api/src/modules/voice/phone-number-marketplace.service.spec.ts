@@ -76,7 +76,7 @@ describe("PhoneNumberMarketplaceService", () => {
 
     const result = await service.purchase(context, { phoneNumber: "+14165559876", country: "CA" });
 
-    expect(deps.gates.assertAvailable).toHaveBeenCalledWith("org-1", "phoneNumbers", 1);
+    expect(deps.billing.assertPhoneNumberPurchase).toHaveBeenCalledWith("org-1");
     expect(deps.twilio.purchasePhoneNumber).toHaveBeenCalledWith("+14165559876", {
       friendlyName: "Zodo +14165559876",
       voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
@@ -107,6 +107,7 @@ describe("PhoneNumberMarketplaceService", () => {
       }),
     );
     expect(result.id).toBe("phone-1");
+    expect(deps.billing.schedulePhoneNumberAddonSync).toHaveBeenCalledWith("org-1");
   });
 
   it("reassigns an active number and invalidates cached routing for the next call", async () => {
@@ -147,6 +148,7 @@ describe("PhoneNumberMarketplaceService", () => {
       expect.objectContaining({ organizationId: "org-1", resourceType: "PHONE_NUMBERS" }),
     );
     expect(result.status).toBe("INACTIVE");
+    expect(deps.billing.schedulePhoneNumberAddonSync).toHaveBeenCalledWith("org-1");
   });
 });
 
@@ -159,6 +161,7 @@ function createService(deps: ReturnType<typeof createDependencies>) {
     deps.config as never,
     deps.gates as never,
     deps.usage as never,
+    deps.billing as never,
   );
 }
 
@@ -188,12 +191,14 @@ function createDependencies() {
     config: { get: jest.fn().mockReturnValue(undefined) },
     gates: { assertAvailable: jest.fn() },
     usage: { increment: jest.fn(), decrement: jest.fn() },
+    billing: {
+      assertPhoneNumberPurchase: jest.fn(),
+      schedulePhoneNumberAddonSync: jest.fn(),
+    },
   };
 }
 
-function phoneNumberFixture(
-  overrides: Partial<{ agentId: string | null; status: string }> = {},
-) {
+function phoneNumberFixture(overrides: Partial<{ agentId: string | null; status: string }> = {}) {
   const now = new Date("2026-06-22T12:00:00.000Z");
   return {
     id: "phone-1",

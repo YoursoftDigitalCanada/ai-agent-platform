@@ -66,6 +66,7 @@ const envSchema = z.object({
   STRIPE_PRICE_STARTER: z.string().optional().default(""),
   STRIPE_PRICE_PRO: z.string().optional().default(""),
   STRIPE_PRICE_AGENCY: z.string().optional().default(""),
+  STRIPE_PRICE_PHONE_NUMBER: z.string().optional().default(""),
   STRIPE_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().max(900).default(300),
   S3_ENDPOINT: z.string().optional().default(""),
   S3_REGION: z.string().default("us-east-1"),
@@ -169,6 +170,7 @@ export const envConfig = () => {
         STARTER: env.STRIPE_PRICE_STARTER,
         PRO: env.STRIPE_PRICE_PRO,
         AGENCY: env.STRIPE_PRICE_AGENCY,
+        PHONE_NUMBER: env.STRIPE_PRICE_PHONE_NUMBER,
       },
     },
     storage: {

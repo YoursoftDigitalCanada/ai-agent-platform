@@ -35,5 +35,14 @@ export interface BillingProvider {
   pauseSubscription(providerSubscriptionId: string, resumesAt: Date): Promise<Stripe.Subscription>;
   resumeSubscription(providerSubscriptionId: string): Promise<Stripe.Subscription>;
   retrieveSubscription(providerSubscriptionId: string): Promise<Stripe.Subscription>;
+  syncSubscriptionAddon(input: {
+    providerSubscriptionId: string;
+    priceId: string;
+    quantity: number;
+  }): Promise<{
+    subscriptionItemId: string | null;
+    unitAmountCents: number;
+    currency: string;
+  }>;
   constructWebhookEvent(payload: Buffer, signature: string): Stripe.Event;
 }

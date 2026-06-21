@@ -149,6 +149,27 @@ export default function BillingPage() {
         </section>
       ) : null}
 
+      {current?.addons.phoneNumbers ? (
+        <section className="flex flex-wrap items-center justify-between gap-4 border-y border-zinc-200 py-4 dark:border-zinc-800">
+          <div>
+            <p className="text-sm font-medium">Extra phone numbers</p>
+            <p className="mt-1 text-sm text-zinc-500">
+              {current.addons.phoneNumbers.quantity} billable at CA$
+              {(current.addons.phoneNumbers.unitAmountCents / 100).toFixed(2)} each per month,
+              prorated by Stripe.
+            </p>
+          </div>
+          <span className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+            CA$
+            {(
+              (current.addons.phoneNumbers.quantity * current.addons.phoneNumbers.unitAmountCents) /
+              100
+            ).toFixed(2)}
+            /mo
+          </span>
+        </section>
+      ) : null}
+
       <section>
         <div className="mb-4 flex items-center gap-2">
           <Gauge className="h-4 w-4 text-teal-600" />

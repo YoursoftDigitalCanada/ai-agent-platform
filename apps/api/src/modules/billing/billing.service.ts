@@ -94,7 +94,10 @@ export class BillingService {
   }
 
   async subscription(context: TenantContext) {
-    const subscription = await this.billing.currentSubscription(context.organizationId);
+    const [subscription, phoneNumberAddon] = await Promise.all([
+      this.billing.currentSubscription(context.organizationId),
+      this.billing.phoneNumberAddon(context.organizationId),
+    ]);
     const entitlements = await this.gates.resolve(context.organizationId);
     const periodStart = new Date(entitlements.periodStart);
     return {
@@ -114,7 +117,64 @@ export class BillingService {
       trialEndsAt: entitlements.trialEndsAt,
       usage: await this.gates.usage(context.organizationId),
       capabilities: entitlements.capabilities,
+      addons: {
+        phoneNumbers: phoneNumberAddon
+          ? {
+              status: phoneNumberAddon.status,
+              quantity: phoneNumberAddon.quantity,
+              unitAmountCents: phoneNumberAddon.unitAmountCents,
+              currency: phoneNumberAddon.currency,
+              lastSyncedAt: phoneNumberAddon.lastSyncedAt,
+            }
+          : null,
+      },
     };
+  }
+
+  async assertPhoneNumberPurchase(organizationId: string) {
+    const [entitlements, inventory, subscription] = await Promise.all([
+      this.gates.resolve(organizationId),
+      this.billing.activePhoneNumberInventory(organizationId),
+      this.billing.currentSubscription(organizationId),
+    ]);
+    if (!entitlements.allowed) {
+      throw new ForbiddenException(entitlements.reason ?? "Billing access is unavailable.");
+    }
+    const included = entitlements.limits.phoneNumbers;
+    if (included === null || inventory.total + 1 <= included) {
+      return { included: true, owned: inventory.total, includedQuantity: included };
+    }
+    if (
+      entitlements.source !== "SUBSCRIPTION" ||
+      !subscription ||
+      !["ACTIVE", "TRIALING"].includes(subscription.status)
+    ) {
+      throw new ForbiddenException(
+        "Upgrade to a paid plan before purchasing an additional phone number.",
+      );
+    }
+    if (!this.config.get<string>("stripe.prices.PHONE_NUMBER")?.trim()) {
+      throw new BadRequestException("Additional phone-number billing is not configured.");
+    }
+    return { included: false, owned: inventory.total, includedQuantity: included };
+  }
+
+  async schedulePhoneNumberAddonSync(organizationId: string) {
+    try {
+      await this.queue.enqueuePhoneNumberSync(organizationId);
+      return { queued: true };
+    } catch (error) {
+      await this.billing.createAudit({
+        organizationId,
+        action: "billing.phone_number_addon_sync_failed",
+        entityType: "BillingAddon",
+        metadata: {
+          retryScheduled: Boolean(this.config.get<string>("redis.url")),
+          error: error instanceof Error ? error.message.slice(0, 300) : "Unknown billing error",
+        },
+      });
+      return { queued: false };
+    }
   }
 
   async plans() {

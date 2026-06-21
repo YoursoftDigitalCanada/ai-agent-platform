@@ -8,6 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "../../../generated/prisma";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { BillingService } from "../billing/billing.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { TwilioService } from "../twilio/twilio.service";
 import { UsageService } from "../usage/usage.service";
@@ -34,6 +35,7 @@ export class PhoneNumberMarketplaceService {
     private readonly config: ConfigService,
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly billing?: BillingService,
   ) {}
 
   async search(context: TenantContext, query: SearchMarketplaceNumbersQueryDto) {
@@ -84,7 +86,11 @@ export class PhoneNumberMarketplaceService {
       throw new ConflictException("Phone number has already been purchased.");
     }
 
-    await this.gates?.assertAvailable(context.organizationId, "phoneNumbers", 1);
+    if (this.billing) {
+      await this.billing.assertPhoneNumberPurchase(context.organizationId);
+    } else {
+      await this.gates?.assertAvailable(context.organizationId, "phoneNumbers", 1);
+    }
     const agent = input.agentId
       ? await this.assertAgent(context.organizationId, input.agentId)
       : null;
@@ -140,8 +146,11 @@ export class PhoneNumberMarketplaceService {
       customerPrice: pricing.customerPrice,
       profitMargin: pricing.profitMargin,
     });
+    await this.billing?.schedulePhoneNumberAddonSync(context.organizationId);
 
-    return toPhoneNumberResponse((await this.phoneNumbers.findById(context.organizationId, record.id))!);
+    return toPhoneNumberResponse(
+      (await this.phoneNumbers.findById(context.organizationId, record.id))!,
+    );
   }
 
   async release(context: TenantContext, phoneNumberId: string) {
@@ -162,6 +171,7 @@ export class PhoneNumberMarketplaceService {
       phoneNumber: phoneNumber.phoneNumber,
       twilioSid: phoneNumber.twilioSid,
     });
+    await this.billing?.schedulePhoneNumberAddonSync(context.organizationId);
     return toPhoneNumberResponse(released);
   }
 

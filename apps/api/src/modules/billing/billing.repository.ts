@@ -42,6 +42,78 @@ export class BillingRepository {
     });
   }
 
+  async activePhoneNumberInventory(organizationId: string) {
+    const where = { organizationId, releasedAt: null, deletedAt: null };
+    const [total, purchased] = await this.prisma.$transaction([
+      this.prisma.phoneNumber.count({ where }),
+      this.prisma.phoneNumber.count({ where: { ...where, isPurchased: true } }),
+    ]);
+    return { total, purchased };
+  }
+
+  upsertPhoneNumberAddon(input: {
+    organizationId: string;
+    subscriptionId: string;
+    providerPriceId: string;
+    providerSubscriptionItemId: string | null;
+    quantity: number;
+    unitAmountCents: number;
+    currency: string;
+  }) {
+    return this.prisma.billingAddon.upsert({
+      where: {
+        organizationId_type: { organizationId: input.organizationId, type: "PHONE_NUMBER" },
+      },
+      create: {
+        ...input,
+        type: "PHONE_NUMBER",
+        status: input.quantity > 0 ? "ACTIVE" : "INACTIVE",
+        lastSyncedAt: new Date(),
+      },
+      update: {
+        subscriptionId: input.subscriptionId,
+        providerPriceId: input.providerPriceId,
+        providerSubscriptionItemId: input.providerSubscriptionItemId,
+        quantity: input.quantity,
+        unitAmountCents: input.unitAmountCents,
+        currency: input.currency,
+        status: input.quantity > 0 ? "ACTIVE" : "INACTIVE",
+        lastSyncedAt: new Date(),
+        lastError: null,
+      },
+    });
+  }
+
+  async markPhoneNumberAddonFailed(input: {
+    organizationId: string;
+    subscriptionId: string;
+    providerPriceId: string;
+    unitAmountCents: number;
+    error: string;
+  }) {
+    return this.prisma.billingAddon.upsert({
+      where: {
+        organizationId_type: { organizationId: input.organizationId, type: "PHONE_NUMBER" },
+      },
+      create: {
+        organizationId: input.organizationId,
+        subscriptionId: input.subscriptionId,
+        providerPriceId: input.providerPriceId,
+        unitAmountCents: input.unitAmountCents,
+        type: "PHONE_NUMBER",
+        status: "FAILED",
+        lastError: input.error.slice(0, 500),
+      },
+      update: { status: "FAILED", lastError: input.error.slice(0, 500) },
+    });
+  }
+
+  phoneNumberAddon(organizationId: string) {
+    return this.prisma.billingAddon.findUnique({
+      where: { organizationId_type: { organizationId, type: "PHONE_NUMBER" } },
+    });
+  }
+
   findSubscriptionByProviderId(providerSubscriptionId: string) {
     return this.prisma.subscription.findUnique({
       where: {

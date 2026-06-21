@@ -106,6 +106,55 @@ export class StripeProvider implements BillingProvider {
     return this.client.subscriptions.retrieve(providerSubscriptionId);
   }
 
+  async syncSubscriptionAddon(input: {
+    providerSubscriptionId: string;
+    priceId: string;
+    quantity: number;
+  }) {
+    const subscription = await this.client.subscriptions.retrieve(input.providerSubscriptionId, {
+      expand: ["items.data.price"],
+    });
+    const existing = subscription.items.data.find((item) => item.price.id === input.priceId);
+    const price = existing?.price ?? (await this.client.prices.retrieve(input.priceId));
+    if (price.unit_amount === null) {
+      throw new ServiceUnavailableException("Stripe phone-number price has no unit amount.");
+    }
+    if (input.quantity <= 0) {
+      if (existing) {
+        await this.client.subscriptionItems.del(existing.id, {
+          proration_behavior: "always_invoice",
+        });
+      }
+      return {
+        subscriptionItemId: null,
+        unitAmountCents: price.unit_amount,
+        currency: price.currency.toUpperCase(),
+      };
+    }
+    if (existing) {
+      const item = await this.client.subscriptionItems.update(existing.id, {
+        quantity: input.quantity,
+        proration_behavior: "always_invoice",
+      });
+      return {
+        subscriptionItemId: item.id,
+        unitAmountCents: price.unit_amount,
+        currency: price.currency.toUpperCase(),
+      };
+    }
+    const item = await this.client.subscriptionItems.create({
+      subscription: input.providerSubscriptionId,
+      price: input.priceId,
+      quantity: input.quantity,
+      proration_behavior: "always_invoice",
+    });
+    return {
+      subscriptionItemId: item.id,
+      unitAmountCents: price.unit_amount,
+      currency: price.currency.toUpperCase(),
+    };
+  }
+
   constructWebhookEvent(payload: Buffer, signature: string) {
     const secret = this.config.get<string>("stripe.webhookSecret");
     if (!secret) throw new ServiceUnavailableException("Stripe webhooks are not configured.");

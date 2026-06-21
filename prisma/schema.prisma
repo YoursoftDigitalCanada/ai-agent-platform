@@ -18,6 +18,17 @@ enum BillingProvider {
   STRIPE
 }
 
+enum BillingAddonType {
+  PHONE_NUMBER
+}
+
+enum BillingAddonStatus {
+  PENDING
+  ACTIVE
+  FAILED
+  INACTIVE
+}
+
 enum SubscriptionStatus {
   TRIALING
   ACTIVE
@@ -414,6 +425,7 @@ model Organization {
   billingCustomers           BillingCustomer[]
   subscriptions              Subscription[]
   billingEvents              BillingEvent[]
+  billingAddons              BillingAddon[]
   featureOverrides           OrganizationFeatureOverride[]
   usageEvents                UsageEvent[]
   usageCounters              UsageCounter[]
@@ -763,6 +775,7 @@ model Subscription {
 
   organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   billingCustomer BillingCustomer @relation(fields: [billingCustomerId], references: [id], onDelete: Cascade)
+  billingAddons   BillingAddon[]
 
   @@unique([provider, providerSubscriptionId])
   @@index([organizationId])
@@ -772,6 +785,32 @@ model Subscription {
   @@index([organizationId, status])
   @@index([pauseResumesAt])
   @@map("subscriptions")
+}
+
+model BillingAddon {
+  id                         String             @id @default(uuid())
+  organizationId             String
+  subscriptionId             String
+  type                       BillingAddonType
+  status                     BillingAddonStatus @default(PENDING)
+  providerPriceId            String
+  providerSubscriptionItemId String?
+  quantity                   Int                @default(0)
+  unitAmountCents            Int
+  currency                   String             @default("CAD")
+  lastSyncedAt               DateTime?
+  lastError                  String?
+  metadata                   Json               @default("{}")
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, type])
+  @@index([subscriptionId])
+  @@index([status])
+  @@map("billing_addons")
 }
 
 model BillingPlan {

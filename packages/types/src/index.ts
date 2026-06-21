@@ -114,6 +114,15 @@ export interface BillingSubscriptionSummary {
   trialEndsAt: string | null;
   usage: Record<BillableFeature, BillingUsageItem>;
   capabilities: Record<BillingCapability, boolean>;
+  addons: {
+    phoneNumbers: {
+      status: "PENDING" | "ACTIVE" | "FAILED" | "INACTIVE";
+      quantity: number;
+      unitAmountCents: number;
+      currency: string;
+      lastSyncedAt: string | null;
+    } | null;
+  };
 }
 export interface BillingPlanSummary {
   plan: PlanType;

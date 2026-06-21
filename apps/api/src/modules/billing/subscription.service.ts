@@ -206,9 +206,17 @@ export class SubscriptionService {
   }
 
   private normalizeSubscription(subscription: Stripe.Subscription, eventCreated?: number) {
-    const priceId = subscription.items.data[0]?.price.id;
+    const configuredPrices = Object.values(
+      this.config.get<Record<string, string>>("stripe.prices") ?? {},
+    ).filter(Boolean);
+    const baseItem = subscription.items.data.find((item) =>
+      configuredPrices
+        .filter((price) => price !== this.config.get<string>("stripe.prices.PHONE_NUMBER"))
+        .includes(item.price.id),
+    );
+    const priceId = baseItem?.price.id;
     if (!priceId) throw new BadRequestException("Stripe subscription has no price.");
-    const period = subscriptionPeriod(subscription);
+    const period = subscriptionPeriod(subscription, baseItem);
     return {
       providerSubscriptionId: subscription.id,
       providerPriceId: priceId,
@@ -274,12 +282,12 @@ function jsonNumber(value: Prisma.JsonValue | undefined, key: string) {
   return typeof candidate === "number" ? candidate : undefined;
 }
 
-function subscriptionPeriod(subscription: Stripe.Subscription) {
+function subscriptionPeriod(subscription: Stripe.Subscription, baseItem?: Stripe.SubscriptionItem) {
   const current = subscription as Stripe.Subscription & {
     current_period_start?: number;
     current_period_end?: number;
   };
-  const item = subscription.items.data[0] as Stripe.SubscriptionItem & {
+  const item = (baseItem ?? subscription.items.data[0]) as Stripe.SubscriptionItem & {
     current_period_start?: number;
     current_period_end?: number;
   };

@@ -16,9 +16,11 @@ describe("BillingService", () => {
     createAudit: jest.fn(),
     currentSubscription: jest.fn(),
     updatePendingPlan: jest.fn(),
+    activePhoneNumberInventory: jest.fn(),
+    phoneNumberAddon: jest.fn(),
   };
-  const gates = { usage: jest.fn() };
-  const queue = { depth: jest.fn() };
+  const gates = { usage: jest.fn(), resolve: jest.fn() };
+  const queue = { depth: jest.fn(), enqueuePhoneNumberSync: jest.fn() };
   const provider = {
     providerName: "STRIPE",
     isConfigured: jest.fn(() => true),
@@ -138,5 +140,37 @@ describe("BillingService", () => {
       pendingWebhook: true,
     });
     expect(provider.pauseSubscription).toHaveBeenCalledWith("sub_1", expect.any(Date));
+  });
+
+  it("permits a paid extra phone number when recurring add-on pricing is configured", async () => {
+    gates.resolve.mockResolvedValue({
+      allowed: true,
+      source: "SUBSCRIPTION",
+      limits: { phoneNumbers: 1 },
+    });
+    billing.activePhoneNumberInventory.mockResolvedValue({ total: 1, purchased: 1 });
+    billing.currentSubscription.mockResolvedValue({ id: "sub-local", status: "ACTIVE" });
+    config.get.mockImplementation((key: string) =>
+      key === "stripe.prices.PHONE_NUMBER" ? "price_phone" : undefined,
+    );
+
+    await expect(service.assertPhoneNumberPurchase("org-1")).resolves.toMatchObject({
+      included: false,
+      owned: 1,
+    });
+  });
+
+  it("does not allow an unbilled extra number during a no-card trial", async () => {
+    gates.resolve.mockResolvedValue({
+      allowed: true,
+      source: "TRIAL",
+      limits: { phoneNumbers: 1 },
+    });
+    billing.activePhoneNumberInventory.mockResolvedValue({ total: 1, purchased: 1 });
+    billing.currentSubscription.mockResolvedValue(null);
+
+    await expect(service.assertPhoneNumberPurchase("org-1")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

@@ -13,14 +13,24 @@ describe("SubscriptionService", () => {
     auditInTransaction: jest.fn(),
     findEvent: jest.fn(),
   };
-  const config = {
-    get: jest.fn(() => ({ STARTER: "price_starter", PRO: "price_pro", AGENCY: "price_agency" })),
-  };
+  const config = { get: jest.fn() };
   const provider = { retrieveSubscription: jest.fn() };
   const service = new SubscriptionService(billing as never, config as never, provider as never);
 
   beforeEach(() => {
     jest.clearAllMocks();
+    config.get.mockImplementation((key: string) => {
+      if (key === "stripe.prices.PHONE_NUMBER") return "price_phone";
+      if (key === "stripe.prices") {
+        return {
+          STARTER: "price_starter",
+          PRO: "price_pro",
+          AGENCY: "price_agency",
+          PHONE_NUMBER: "price_phone",
+        };
+      }
+      return undefined;
+    });
     billing.reserveEvent.mockResolvedValue({ processed: false });
     billing.findCustomerByProviderId.mockResolvedValue({ id: "bc-1", organizationId: "org-1" });
     billing.findSubscriptionByProviderId.mockResolvedValue(null);
@@ -68,6 +78,23 @@ describe("SubscriptionService", () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(billing.upsertSubscription).not.toHaveBeenCalled();
+  });
+
+  it("uses the base plan item when a phone-number add-on is first in the Stripe payload", async () => {
+    const event = subscriptionEvent("evt_addon", "active", "price_pro");
+    const subscription = event.data.object as Stripe.Subscription;
+    subscription.items.data.unshift({
+      price: { id: "price_phone" },
+      current_period_start: 1_781_000_000,
+      current_period_end: 1_783_592_000,
+    } as unknown as Stripe.SubscriptionItem);
+
+    await service.processVerifiedEvent(event, "org-1");
+
+    expect(billing.upsertSubscription).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ plan: "PRO", providerPriceId: "price_pro" }),
+    );
   });
 });
 

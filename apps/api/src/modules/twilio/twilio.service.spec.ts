@@ -42,4 +42,26 @@ describe("TwilioService call control", () => {
       "<Response><Say>We&apos;re experiencing technical difficulties. Please try again later.</Say><Hangup/></Response>",
     );
   });
+
+  it("surfaces Twilio country and regulatory purchase failures clearly", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        code: 21452,
+        message: "Phone number requires a valid address in this country.",
+      }),
+    } as Response);
+
+    await expect(
+      service.purchasePhoneNumber("+442071838750", {
+        voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        message:
+          "Twilio request failed (21452): Phone number requires a valid address in this country.",
+      },
+    });
+  });
 });

@@ -126,7 +126,11 @@ export class PhoneNumberMarketplaceService {
       metadata: {
         phoneNumberId: record.id,
         purchaseSource: "TWILIO",
+        monthlyCost: pricing.customerPrice,
+        providerCost: pricing.providerCost,
         customerPrice: pricing.customerPrice,
+        profitMargin: pricing.profitMargin,
+        billingReady: true,
       },
     });
     await this.audit(context, "phone_number.purchased", record.id, {

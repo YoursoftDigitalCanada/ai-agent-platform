@@ -222,9 +222,7 @@ export class TwilioService implements TelephonyProvider {
     });
 
     if (!response.ok) {
-      throw new ServiceUnavailableException(
-        "Twilio request failed. Check credentials and account access.",
-      );
+      throw new ServiceUnavailableException(await readTwilioError(response));
     }
 
     if (response.status === 204) {
@@ -248,6 +246,27 @@ export class TwilioService implements TelephonyProvider {
       this.config.get<string>("twilio.authToken") ||
       ""
     );
+  }
+}
+
+async function readTwilioError(response: Response): Promise<string> {
+  const fallback =
+    "Twilio request failed. The selected number or country may require additional Twilio verification, regulatory documents, or account permissions.";
+  try {
+    const payload = (await response.json()) as {
+      message?: unknown;
+      code?: unknown;
+      more_info?: unknown;
+    };
+    const message = typeof payload.message === "string" ? payload.message : null;
+    const code =
+      typeof payload.code === "string" || typeof payload.code === "number"
+        ? String(payload.code)
+        : null;
+    if (!message) return fallback;
+    return code ? `Twilio request failed (${code}): ${message}` : `Twilio request failed: ${message}`;
+  } catch {
+    return fallback;
   }
 }
 

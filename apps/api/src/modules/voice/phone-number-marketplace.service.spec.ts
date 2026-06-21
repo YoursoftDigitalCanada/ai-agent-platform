@@ -94,9 +94,43 @@ describe("PhoneNumberMarketplaceService", () => {
       }),
     );
     expect(deps.usage.increment).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: "org-1", resourceType: "PHONE_NUMBERS" }),
+      expect.objectContaining({
+        organizationId: "org-1",
+        resourceType: "PHONE_NUMBERS",
+        metadata: expect.objectContaining({
+          monthlyCost: 4.99,
+          providerCost: 1.15,
+          customerPrice: 4.99,
+          profitMargin: 3.84,
+          billingReady: true,
+        }),
+      }),
     );
     expect(result.id).toBe("phone-1");
+  });
+
+  it("reassigns an active number and invalidates cached routing for the next call", async () => {
+    const deps = createDependencies();
+    deps.phoneNumbers.findById
+      .mockResolvedValueOnce(phoneNumberFixture({ agentId: "agent-a" }))
+      .mockResolvedValueOnce(phoneNumberFixture({ agentId: "agent-b" }));
+    deps.phoneNumbers.agentExists.mockResolvedValue({
+      id: "agent-b",
+      name: "Sales",
+      status: "ACTIVE",
+      language: "English",
+    });
+    const service = createService(deps);
+
+    const result = await service.assignAgent(context, "phone-1", { agentId: "agent-b" });
+
+    expect(deps.twilio.assignNumber).toHaveBeenCalledWith("PN123", {
+      voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
+      smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
+    });
+    expect(deps.phoneNumbers.assignAgent).toHaveBeenCalledWith("org-1", "phone-1", "agent-b");
+    expect(deps.routing.invalidate).toHaveBeenCalledWith("+14165559876");
+    expect(result.agentId).toBe("agent-b");
   });
 
   it("releases tenant-owned Twilio numbers and removes them from routing", async () => {
@@ -157,12 +191,14 @@ function createDependencies() {
   };
 }
 
-function phoneNumberFixture(overrides: Partial<{ status: string }> = {}) {
+function phoneNumberFixture(
+  overrides: Partial<{ agentId: string | null; status: string }> = {},
+) {
   const now = new Date("2026-06-22T12:00:00.000Z");
   return {
     id: "phone-1",
     organizationId: "org-1",
-    agentId: null,
+    agentId: overrides.agentId ?? null,
     phoneNumber: "+14165559876",
     friendlyName: "Purchased",
     country: "CA",

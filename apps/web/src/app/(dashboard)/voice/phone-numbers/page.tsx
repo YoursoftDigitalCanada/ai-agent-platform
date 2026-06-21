@@ -1,8 +1,13 @@
 "use client";
 
-import type { PhoneNumberDetails, PhoneNumberStatus } from "@ai-agent-platform/types";
+import type {
+  MarketplacePhoneNumber,
+  MarketplaceSearchQuery,
+  PhoneNumberDetails,
+  PhoneNumberStatus,
+} from "@ai-agent-platform/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Phone, RefreshCcw, Search } from "lucide-react";
+import { Eye, Phone, Plus, RefreshCcw, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button, cn } from "@ai-agent-platform/ui";
@@ -13,12 +18,26 @@ import { formatAgentStatus } from "@/lib/agent-options";
 import { authApi } from "@/lib/auth-api";
 
 const statuses: Array<"ALL" | PhoneNumberStatus> = ["ALL", "ACTIVE", "UNASSIGNED", "INACTIVE"];
+const countries: Array<{ value: MarketplaceSearchQuery["country"]; label: string }> = [
+  { value: "CA", label: "Canada" },
+  { value: "US", label: "United States" },
+  { value: "GB", label: "United Kingdom" },
+  { value: "AU", label: "Australia" },
+];
 
 export default function PhoneNumbersPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"ALL" | PhoneNumberStatus>("ALL");
   const [assigning, setAssigning] = useState<PhoneNumberDetails | null>(null);
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [marketplaceQuery, setMarketplaceQuery] = useState<MarketplaceSearchQuery>({
+    country: "CA",
+    type: "local",
+    voice: true,
+    sms: true,
+    limit: 20,
+  });
 
   const phoneNumbers = useQuery({
     queryKey: ["phone-numbers", { search, status }],
@@ -76,17 +95,47 @@ export default function PhoneNumbersPage() {
       void queryClient.invalidateQueries({ queryKey: ["voice-dashboard"] });
     },
   });
+  const marketplace = useMutation({
+    mutationFn: () => authApi.searchMarketplaceNumbers(marketplaceQuery),
+  });
+  const purchase = useMutation({
+    mutationFn: (number: MarketplacePhoneNumber) =>
+      authApi.purchaseMarketplaceNumber({
+        phoneNumber: number.phoneNumber,
+        country: marketplaceQuery.country,
+        areaCode: marketplaceQuery.areaCode,
+        agentId: activeAgents[0]?.id,
+      }),
+    onSuccess: () => {
+      setBuyOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["phone-numbers"] });
+      void queryClient.invalidateQueries({ queryKey: ["voice-dashboard"] });
+    },
+  });
+  const release = useMutation({
+    mutationFn: authApi.releaseMarketplaceNumber,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["phone-numbers"] });
+      void queryClient.invalidateQueries({ queryKey: ["voice-dashboard"] });
+    },
+  });
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Phone Numbers"
-        description="Sync Twilio numbers, manage status, and assign numbers to AI agents."
+        description="Buy Twilio numbers, manage status, and assign numbers to AI agents."
         action={
-          <Button disabled={sync.isPending} onClick={() => sync.mutate()}>
-            <RefreshCcw className="h-4 w-4" aria-hidden="true" />
-            Sync Twilio Numbers
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
+              <RefreshCcw className="h-4 w-4" aria-hidden="true" />
+              Sync Twilio Numbers
+            </Button>
+            <Button onClick={() => setBuyOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Buy Number
+            </Button>
+          </div>
         }
       />
 
@@ -123,6 +172,7 @@ export default function PhoneNumbersPage() {
                 <th className="px-6 py-3 font-medium">Status</th>
                 <th className="px-6 py-3 font-medium">Country</th>
                 <th className="px-6 py-3 font-medium">Capabilities</th>
+                <th className="px-6 py-3 font-medium">Monthly</th>
                 <th className="px-6 py-3 font-medium">Created</th>
                 <th className="px-6 py-3 font-medium">Actions</th>
               </tr>
@@ -152,9 +202,18 @@ export default function PhoneNumbersPage() {
                   <td className="px-6 py-4">
                     <StatusBadge status={number.status} />
                   </td>
-                  <td className="px-6 py-4 text-zinc-500">{number.country ?? "Unknown"}</td>
+                  <td className="px-6 py-4 text-zinc-500">
+                    {number.countryCode ?? number.country ?? "Unknown"}
+                  </td>
                   <td className="px-6 py-4">
                     <Capabilities capabilities={number.capabilities} />
+                  </td>
+                  <td className="px-6 py-4 text-zinc-500">
+                    {number.customerPrice
+                      ? `CA$${number.customerPrice.toFixed(2)}`
+                      : number.monthlyCost
+                        ? `CA$${number.monthlyCost.toFixed(2)}`
+                        : "—"}
                   </td>
                   <td className="px-6 py-4 text-zinc-500">
                     {new Date(number.createdAt).toLocaleDateString()}
@@ -188,6 +247,20 @@ export default function PhoneNumbersPage() {
                           Disable
                         </Button>
                       )}
+                      {number.isPurchased && !number.releasedAt ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={release.isPending}
+                          onClick={() => {
+                            if (confirm(`Release ${number.phoneNumber} from Twilio?`)) {
+                              release.mutate(number.id);
+                            }
+                          }}
+                        >
+                          Release
+                        </Button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -246,6 +319,152 @@ export default function PhoneNumbersPage() {
           </div>
         </div>
       ) : null}
+
+      {buyOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-md border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold">Buy Number</h2>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Search Twilio inventory, purchase a number, and activate it for existing call
+                  routing.
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => setBuyOpen(false)}>
+                Close
+              </Button>
+            </div>
+            <div className="mt-6 grid gap-3 md:grid-cols-6">
+              <select
+                className={inputClassName}
+                value={marketplaceQuery.country}
+                onChange={(event) =>
+                  setMarketplaceQuery((current) => ({
+                    ...current,
+                    country: event.target.value as MarketplaceSearchQuery["country"],
+                  }))
+                }
+              >
+                {countries.map((country) => (
+                  <option key={country.value} value={country.value}>
+                    {country.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                className={inputClassName}
+                placeholder="Area code"
+                value={marketplaceQuery.areaCode ?? ""}
+                onChange={(event) =>
+                  setMarketplaceQuery((current) => ({
+                    ...current,
+                    areaCode: event.target.value || undefined,
+                  }))
+                }
+              />
+              <input
+                className={inputClassName}
+                placeholder="Contains"
+                value={marketplaceQuery.contains ?? ""}
+                onChange={(event) =>
+                  setMarketplaceQuery((current) => ({
+                    ...current,
+                    contains: event.target.value || undefined,
+                  }))
+                }
+              />
+              <select
+                className={inputClassName}
+                value={marketplaceQuery.type ?? "local"}
+                onChange={(event) =>
+                  setMarketplaceQuery((current) => ({
+                    ...current,
+                    type: event.target.value as MarketplaceSearchQuery["type"],
+                  }))
+                }
+              >
+                <option value="local">Local</option>
+                <option value="toll-free">Toll Free</option>
+                <option value="mobile">Mobile</option>
+              </select>
+              <label className="flex h-10 items-center gap-2 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(marketplaceQuery.sms)}
+                  onChange={(event) =>
+                    setMarketplaceQuery((current) => ({ ...current, sms: event.target.checked }))
+                  }
+                />
+                SMS
+              </label>
+              <Button disabled={marketplace.isPending} onClick={() => marketplace.mutate()}>
+                <Search className="h-4 w-4" aria-hidden="true" />
+                Search
+              </Button>
+            </div>
+
+            <div className="mt-6 overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-zinc-800">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Phone Number</th>
+                    <th className="px-4 py-3 font-medium">Region</th>
+                    <th className="px-4 py-3 font-medium">Capabilities</th>
+                    <th className="px-4 py-3 font-medium">Twilio Cost</th>
+                    <th className="px-4 py-3 font-medium">Customer Price</th>
+                    <th className="px-4 py-3 font-medium">Margin</th>
+                    <th className="px-4 py-3 font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  {marketplace.data?.data.map((number) => (
+                    <tr key={number.phoneNumber}>
+                      <td className="px-4 py-3 font-medium">{number.phoneNumber}</td>
+                      <td className="px-4 py-3 text-zinc-500">
+                        {[number.locality, number.region, number.country].filter(Boolean).join(", ")}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Capabilities capabilities={number.capabilities} />
+                      </td>
+                      <td className="px-4 py-3 text-zinc-500">
+                        CA${number.providerCost.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-500">
+                        CA${number.customerPrice.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-500">
+                        CA${number.profitMargin.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Button
+                          size="sm"
+                          disabled={purchase.isPending}
+                          onClick={() => purchase.mutate(number)}
+                        >
+                          Purchase
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  {!marketplace.isPending && marketplace.data?.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-zinc-500">
+                        No matching Twilio numbers found.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {marketplace.isPending ? <RowsSkeleton /> : null}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-4 text-xs text-zinc-500">
+              Purchased numbers are configured with voice and SMS webhooks automatically. Assign an
+              agent during or after purchase to activate AI call handling.
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -282,7 +501,7 @@ function Capabilities({ capabilities }: { capabilities: PhoneNumberDetails["capa
 function RowsSkeleton() {
   return Array.from({ length: 4 }).map((_, index) => (
     <tr key={index}>
-      {Array.from({ length: 7 }).map((__, cell) => (
+      {Array.from({ length: 8 }).map((__, cell) => (
         <td key={cell} className="px-6 py-4">
           <SkeletonBlock className="h-5" />
         </td>

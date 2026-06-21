@@ -269,6 +269,12 @@ enum PhoneNumberProvider {
   TWILIO
 }
 
+enum PurchaseSource {
+  TWILIO
+  PORTED
+  EXTERNAL
+}
+
 enum TwilioConnectionStatus {
   CONNECTED
   DISCONNECTED
@@ -867,12 +873,22 @@ model PhoneNumber {
   phoneNumber     String              @unique
   friendlyName    String?
   country         String?
+  countryCode     String?
+  areaCode        String?
   capabilities    Json                @default("{}")
   provider        PhoneNumberProvider @default(TWILIO)
+  purchaseSource  PurchaseSource?
   status          PhoneNumberStatus   @default(UNASSIGNED)
   twilioSid       String?
   voiceWebhookUrl String?
   smsWebhookUrl   String?
+  monthlyCost     Decimal?            @db.Decimal(20, 2)
+  providerCost    Decimal?            @db.Decimal(20, 2)
+  customerPrice   Decimal?            @db.Decimal(20, 2)
+  profitMargin    Decimal?            @db.Decimal(20, 2)
+  isPurchased     Boolean             @default(false)
+  purchasedAt     DateTime?
+  releasedAt      DateTime?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
   deletedAt       DateTime?
@@ -886,6 +902,9 @@ model PhoneNumber {
   @@index([phoneNumber])
   @@index([status])
   @@index([provider])
+  @@index([purchaseSource])
+  @@index([countryCode])
+  @@index([isPurchased])
   @@index([twilioSid])
   @@index([createdAt])
   @@index([deletedAt])

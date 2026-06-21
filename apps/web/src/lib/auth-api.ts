@@ -68,12 +68,15 @@ import type {
   LeadListQuery,
   LeadListResponse,
   LoginInput,
+  MarketplaceSearchQuery,
+  MarketplaceSearchResponse,
   MessageListQuery,
   MessageListResponse,
   PhoneNumberDetails,
   PhoneNumberListQuery,
   PhoneNumberListResponse,
   PhoneNumberSyncResponse,
+  PurchaseMarketplaceNumberInput,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -632,6 +635,35 @@ export const authApi = {
   disablePhoneNumber(phoneNumberId: string) {
     return apiRequest<PhoneNumberDetails>(`/voice/phone-numbers/${phoneNumberId}/disable`, {
       method: "POST",
+    });
+  },
+  searchMarketplaceNumbers(query: MarketplaceSearchQuery) {
+    return apiRequest<MarketplaceSearchResponse>(
+      `/voice/marketplace/search${toQuerySuffix(query)}`,
+    );
+  },
+  purchaseMarketplaceNumber(input: PurchaseMarketplaceNumberInput) {
+    return apiRequest<PhoneNumberDetails>("/voice/marketplace/purchase", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  releaseMarketplaceNumber(phoneNumberId: string) {
+    return apiRequest<PhoneNumberDetails>("/voice/marketplace/release", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId }),
+    });
+  },
+  assignMarketplaceNumberAgent(phoneNumberId: string, input: AssignPhoneNumberAgentInput) {
+    return apiRequest<PhoneNumberDetails>("/voice/marketplace/assign-agent", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId, ...input }),
+    });
+  },
+  activateMarketplaceNumber(phoneNumberId: string) {
+    return apiRequest<PhoneNumberDetails>("/voice/marketplace/activate", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId }),
     });
   },
   calls(query: CallListQuery = {}) {

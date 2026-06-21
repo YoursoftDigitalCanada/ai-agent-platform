@@ -1,0 +1,189 @@
+import { ConflictException } from "@nestjs/common";
+import { PhoneNumberMarketplaceService } from "./phone-number-marketplace.service";
+
+const context = {
+  userId: "user-1",
+  organizationId: "org-1",
+  email: "owner@example.com",
+  role: "OWNER" as const,
+};
+
+describe("PhoneNumberMarketplaceService", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("searches supported Twilio inventory and includes markup pricing", async () => {
+    const deps = createDependencies();
+    deps.twilio.searchAvailablePhoneNumbers.mockResolvedValue([
+      {
+        phoneNumber: "+14165551234",
+        friendlyName: null,
+        countryCode: "CA",
+        region: "ON",
+        locality: "Toronto",
+        postalCode: null,
+        capabilities: { voice: true, sms: true, mms: false },
+      },
+    ]);
+    const service = createService(deps);
+
+    const result = await service.search(context, { country: "CA", areaCode: "416" });
+
+    expect(deps.twilio.searchAvailablePhoneNumbers).toHaveBeenCalledWith(
+      expect.objectContaining({ countryCode: "CA", areaCode: "416", type: "local" }),
+    );
+    expect(result.data[0]).toEqual(
+      expect.objectContaining({
+        phoneNumber: "+14165551234",
+        providerCost: 1.15,
+        customerPrice: 4.99,
+        profitMargin: 3.84,
+      }),
+    );
+  });
+
+  it("prevents duplicate active purchases before charging Twilio", async () => {
+    const deps = createDependencies();
+    deps.phoneNumbers.findPurchasedByNumber.mockResolvedValue({
+      id: "phone-1",
+      organizationId: "org-1",
+      phoneNumber: "+14165551234",
+      twilioSid: "PN123",
+      deletedAt: null,
+      releasedAt: null,
+    });
+    const service = createService(deps);
+
+    await expect(
+      service.purchase(context, { phoneNumber: "+14165551234", country: "CA" }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(deps.twilio.purchasePhoneNumber).not.toHaveBeenCalled();
+  });
+
+  it("purchases, stores, assigns webhooks, counts usage, and audits", async () => {
+    const deps = createDependencies();
+    deps.twilio.purchasePhoneNumber.mockResolvedValue({
+      providerSid: "PN456",
+      phoneNumber: "+14165559876",
+      friendlyName: "Purchased",
+      country: "CA",
+      capabilities: { voice: true, sms: true, mms: false },
+      voiceWebhookUrl: null,
+      smsWebhookUrl: null,
+    });
+    deps.phoneNumbers.upsertFromProvider.mockResolvedValue(phoneNumberFixture());
+    deps.phoneNumbers.findById.mockResolvedValue(phoneNumberFixture());
+    const service = createService(deps);
+
+    const result = await service.purchase(context, { phoneNumber: "+14165559876", country: "CA" });
+
+    expect(deps.gates.assertAvailable).toHaveBeenCalledWith("org-1", "phoneNumbers", 1);
+    expect(deps.twilio.purchasePhoneNumber).toHaveBeenCalledWith("+14165559876", {
+      friendlyName: "Zodo +14165559876",
+      voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
+      smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
+    });
+    expect(deps.phoneNumbers.upsertFromProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: "org-1",
+        phoneNumber: "+14165559876",
+        purchaseSource: "TWILIO",
+        providerCost: 1.15,
+        customerPrice: 4.99,
+        profitMargin: 3.84,
+        isPurchased: true,
+      }),
+    );
+    expect(deps.usage.increment).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", resourceType: "PHONE_NUMBERS" }),
+    );
+    expect(result.id).toBe("phone-1");
+  });
+
+  it("releases tenant-owned Twilio numbers and removes them from routing", async () => {
+    const deps = createDependencies();
+    deps.phoneNumbers.findById.mockResolvedValue(phoneNumberFixture());
+    deps.phoneNumbers.markReleased.mockResolvedValue(phoneNumberFixture({ status: "INACTIVE" }));
+    const service = createService(deps);
+
+    const result = await service.release(context, "phone-1");
+
+    expect(deps.twilio.releaseNumber).toHaveBeenCalledWith("PN123");
+    expect(deps.phoneNumbers.markReleased).toHaveBeenCalledWith("org-1", "phone-1");
+    expect(deps.usage.decrement).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", resourceType: "PHONE_NUMBERS" }),
+    );
+    expect(result.status).toBe("INACTIVE");
+  });
+});
+
+function createService(deps: ReturnType<typeof createDependencies>) {
+  return new PhoneNumberMarketplaceService(
+    deps.phoneNumbers as never,
+    deps.twilio as never,
+    deps.webhookUrls as never,
+    deps.routing as never,
+    deps.config as never,
+    deps.gates as never,
+    deps.usage as never,
+  );
+}
+
+function createDependencies() {
+  return {
+    phoneNumbers: {
+      findPurchasedByNumber: jest.fn().mockResolvedValue(null),
+      upsertFromProvider: jest.fn(),
+      findById: jest.fn(),
+      agentExists: jest.fn(),
+      assignAgent: jest.fn(),
+      updateStatus: jest.fn(),
+      markReleased: jest.fn(),
+      createAuditEvent: jest.fn().mockResolvedValue({}),
+    },
+    twilio: {
+      searchAvailablePhoneNumbers: jest.fn(),
+      purchasePhoneNumber: jest.fn(),
+      assignNumber: jest.fn(),
+      releaseNumber: jest.fn(),
+    },
+    webhookUrls: {
+      voiceUrl: jest.fn().mockReturnValue("https://api.example.com/api/v1/webhooks/twilio/voice"),
+      smsUrl: jest.fn().mockReturnValue("https://api.example.com/api/v1/webhooks/twilio/sms"),
+    },
+    routing: { invalidate: jest.fn() },
+    config: { get: jest.fn().mockReturnValue(undefined) },
+    gates: { assertAvailable: jest.fn() },
+    usage: { increment: jest.fn(), decrement: jest.fn() },
+  };
+}
+
+function phoneNumberFixture(overrides: Partial<{ status: string }> = {}) {
+  const now = new Date("2026-06-22T12:00:00.000Z");
+  return {
+    id: "phone-1",
+    organizationId: "org-1",
+    agentId: null,
+    phoneNumber: "+14165559876",
+    friendlyName: "Purchased",
+    country: "CA",
+    countryCode: "CA",
+    areaCode: "416",
+    capabilities: { voice: true, sms: true, mms: false },
+    provider: "TWILIO",
+    purchaseSource: "TWILIO",
+    status: overrides.status ?? "ACTIVE",
+    twilioSid: "PN123",
+    voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
+    smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
+    monthlyCost: 4.99,
+    providerCost: 1.15,
+    customerPrice: 4.99,
+    profitMargin: 3.84,
+    isPurchased: true,
+    purchasedAt: now,
+    releasedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    agent: null,
+  };
+}

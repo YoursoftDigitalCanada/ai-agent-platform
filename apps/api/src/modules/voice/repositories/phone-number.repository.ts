@@ -20,6 +20,15 @@ export interface SyncedPhoneNumberInput {
   twilioSid?: string | null;
   voiceWebhookUrl?: string | null;
   smsWebhookUrl?: string | null;
+  countryCode?: string | null;
+  areaCode?: string | null;
+  purchaseSource?: "TWILIO" | "PORTED" | "EXTERNAL" | null;
+  monthlyCost?: Prisma.Decimal | number | string | null;
+  providerCost?: Prisma.Decimal | number | string | null;
+  customerPrice?: Prisma.Decimal | number | string | null;
+  profitMargin?: Prisma.Decimal | number | string | null;
+  isPurchased?: boolean;
+  purchasedAt?: Date | null;
 }
 
 @Injectable()
@@ -100,15 +109,55 @@ export class PhoneNumberRepository {
         ...input,
         provider: "TWILIO",
         status: "UNASSIGNED",
+        countryCode: input.countryCode ?? input.country,
       },
       update: {
         friendlyName: input.friendlyName,
         country: input.country,
+        countryCode: input.countryCode ?? input.country,
+        areaCode: input.areaCode,
         capabilities: input.capabilities,
         twilioSid: input.twilioSid,
         voiceWebhookUrl: input.voiceWebhookUrl,
         smsWebhookUrl: input.smsWebhookUrl,
+        purchaseSource: input.purchaseSource ?? undefined,
+        monthlyCost: input.monthlyCost ?? undefined,
+        providerCost: input.providerCost ?? undefined,
+        customerPrice: input.customerPrice ?? undefined,
+        profitMargin: input.profitMargin ?? undefined,
+        isPurchased: input.isPurchased ?? undefined,
+        purchasedAt: input.purchasedAt ?? undefined,
+        releasedAt: null,
         deletedAt: null,
+      },
+      include: this.defaultInclude(),
+    });
+  }
+
+  findPurchasedByNumber(phoneNumber: string) {
+    return this.prisma.phoneNumber.findUnique({
+      where: { phoneNumber },
+      select: {
+        id: true,
+        organizationId: true,
+        phoneNumber: true,
+        twilioSid: true,
+        deletedAt: true,
+        releasedAt: true,
+      },
+    });
+  }
+
+  async markReleased(organizationId: string, phoneNumberId: string) {
+    return this.prisma.phoneNumber.update({
+      where: { id: phoneNumberId },
+      data: {
+        status: "INACTIVE",
+        agentId: null,
+        voiceWebhookUrl: null,
+        smsWebhookUrl: null,
+        releasedAt: new Date(),
+        deletedAt: new Date(),
       },
       include: this.defaultInclude(),
     });

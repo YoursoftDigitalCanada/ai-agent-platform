@@ -36,6 +36,7 @@ export type WidgetStatus = "ACTIVE" | "INACTIVE";
 export type WidgetPosition = "BOTTOM_RIGHT" | "BOTTOM_LEFT";
 export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
 export type PhoneNumberProvider = "TWILIO";
+export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
 export type TwilioConnectionStatus = "CONNECTED" | "DISCONNECTED";
 export type CallDirection = "INBOUND" | "OUTBOUND";
 export type CallStatus = "RINGING" | "ROUTING" | "CONNECTED" | "COMPLETED" | "FAILED" | "MISSED";
@@ -512,12 +513,22 @@ export interface PhoneNumberSummary {
   phoneNumber: string;
   friendlyName: string | null;
   country: string | null;
+  countryCode: string | null;
+  areaCode: string | null;
   capabilities: PhoneNumberCapabilities;
   provider: PhoneNumberProvider;
+  purchaseSource: PurchaseSource | null;
   status: PhoneNumberStatus;
   twilioSid: string | null;
   voiceWebhookUrl: string | null;
   smsWebhookUrl: string | null;
+  monthlyCost: number | null;
+  providerCost: number | null;
+  customerPrice: number | null;
+  profitMargin: number | null;
+  isPurchased: boolean;
+  purchasedAt: string | null;
+  releasedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -546,6 +557,43 @@ export interface AssignPhoneNumberAgentInput {
 export interface PhoneNumberSyncResponse {
   total: number;
   data: PhoneNumberSummary[];
+}
+
+export interface MarketplacePhoneNumber {
+  phoneNumber: string;
+  country: string;
+  region: string | null;
+  locality: string | null;
+  postalCode: string | null;
+  capabilities: PhoneNumberCapabilities;
+  monthlyCost: number;
+  setupCost: number;
+  providerCost: number;
+  customerPrice: number;
+  profitMargin: number;
+}
+
+export interface MarketplaceSearchQuery {
+  country: "CA" | "US" | "GB" | "AU";
+  areaCode?: string;
+  contains?: string;
+  type?: "local" | "toll-free" | "mobile";
+  voice?: boolean;
+  sms?: boolean;
+  limit?: number;
+}
+
+export interface MarketplaceSearchResponse {
+  countryCode: string;
+  type: string;
+  data: MarketplacePhoneNumber[];
+}
+
+export interface PurchaseMarketplaceNumberInput {
+  phoneNumber: string;
+  country: "CA" | "US" | "GB" | "AU";
+  areaCode?: string;
+  agentId?: string;
 }
 
 export interface TwilioConnectionResponse {

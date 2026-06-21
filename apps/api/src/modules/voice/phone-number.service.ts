@@ -204,19 +204,29 @@ export class PhoneNumberService {
   }
 }
 
-function toPhoneNumberResponse(phoneNumber: {
+export function toPhoneNumberResponse(phoneNumber: {
   id: string;
   organizationId: string;
   agentId: string | null;
   phoneNumber: string;
   friendlyName: string | null;
   country: string | null;
+  countryCode?: string | null;
+  areaCode?: string | null;
   capabilities: Prisma.JsonValue;
   provider: string;
+  purchaseSource?: string | null;
   status: string;
   twilioSid: string | null;
   voiceWebhookUrl: string | null;
   smsWebhookUrl: string | null;
+  monthlyCost?: Prisma.Decimal | number | string | null;
+  providerCost?: Prisma.Decimal | number | string | null;
+  customerPrice?: Prisma.Decimal | number | string | null;
+  profitMargin?: Prisma.Decimal | number | string | null;
+  isPurchased?: boolean;
+  purchasedAt?: Date | null;
+  releasedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   agent: { id: string; name: string; status: string; language: string } | null;
@@ -229,15 +239,31 @@ function toPhoneNumberResponse(phoneNumber: {
     phoneNumber: phoneNumber.phoneNumber,
     friendlyName: phoneNumber.friendlyName,
     country: phoneNumber.country,
+    countryCode: phoneNumber.countryCode ?? phoneNumber.country,
+    areaCode: phoneNumber.areaCode ?? null,
     capabilities: phoneNumber.capabilities,
     provider: phoneNumber.provider,
+    purchaseSource: phoneNumber.purchaseSource ?? null,
     status: phoneNumber.status,
     twilioSid: phoneNumber.twilioSid,
     voiceWebhookUrl: phoneNumber.voiceWebhookUrl,
     smsWebhookUrl: phoneNumber.smsWebhookUrl,
+    monthlyCost: numberOrNull(phoneNumber.monthlyCost),
+    providerCost: numberOrNull(phoneNumber.providerCost),
+    customerPrice: numberOrNull(phoneNumber.customerPrice),
+    profitMargin: numberOrNull(phoneNumber.profitMargin),
+    isPurchased: Boolean(phoneNumber.isPurchased),
+    purchasedAt: phoneNumber.purchasedAt?.toISOString() ?? null,
+    releasedAt: phoneNumber.releasedAt?.toISOString() ?? null,
     createdAt: phoneNumber.createdAt,
     updatedAt: phoneNumber.updatedAt,
   };
+}
+
+function numberOrNull(value: Prisma.Decimal | number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
 }
 
 function normalizeOptionalText(value?: string | null): string | null {

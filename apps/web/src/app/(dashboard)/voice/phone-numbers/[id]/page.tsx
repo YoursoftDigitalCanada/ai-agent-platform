@@ -92,10 +92,22 @@ export default function PhoneNumberDetailsPage() {
               </div>
               <div className="mt-6 grid gap-5 md:grid-cols-2">
                 <Detail label="Phone Number" value={number.phoneNumber} />
-                <Detail label="Country" value={number.country ?? "Unknown"} />
+                <Detail label="Country" value={number.countryCode ?? number.country ?? "Unknown"} />
+                <Detail label="Area Code" value={number.areaCode ?? "Unknown"} />
                 <Detail label="Provider" value={number.provider} />
+                <Detail label="Purchase Source" value={number.purchaseSource ?? "Unknown"} />
                 <Detail label="Twilio SID" value={number.twilioSid ?? "Not synced"} />
                 <Detail label="Capabilities" value={formatCapabilities(number.capabilities)} />
+                <Detail
+                  label="Customer Price"
+                  value={number.customerPrice ? `CA$${number.customerPrice.toFixed(2)}/mo` : "—"}
+                />
+                <Detail
+                  label="Purchased"
+                  value={
+                    number.purchasedAt ? new Date(number.purchasedAt).toLocaleString() : "Not set"
+                  }
+                />
                 <Detail label="Created" value={new Date(number.createdAt).toLocaleString()} />
               </div>
               <div className="mt-6 flex flex-wrap gap-2">

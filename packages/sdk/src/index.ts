@@ -53,10 +53,13 @@ import type {
   LoginInput,
   MessageListQuery,
   MessageListResponse,
+  MarketplaceSearchQuery,
+  MarketplaceSearchResponse,
   PhoneNumberDetails,
   PhoneNumberListQuery,
   PhoneNumberListResponse,
   PhoneNumberSyncResponse,
+  PurchaseMarketplaceNumberInput,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -575,6 +578,47 @@ export class ApiClient {
   async disablePhoneNumber(phoneNumberId: string): Promise<PhoneNumberDetails> {
     return this.request<PhoneNumberDetails>(`/voice/phone-numbers/${phoneNumberId}/disable`, {
       method: "POST",
+    });
+  }
+
+  async searchMarketplaceNumbers(
+    query: MarketplaceSearchQuery,
+  ): Promise<MarketplaceSearchResponse> {
+    return this.request<MarketplaceSearchResponse>(
+      `/voice/marketplace/search${toQuerySuffix(query)}`,
+    );
+  }
+
+  async purchaseMarketplaceNumber(
+    input: PurchaseMarketplaceNumberInput,
+  ): Promise<PhoneNumberDetails> {
+    return this.request<PhoneNumberDetails>("/voice/marketplace/purchase", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async releaseMarketplaceNumber(phoneNumberId: string): Promise<PhoneNumberDetails> {
+    return this.request<PhoneNumberDetails>("/voice/marketplace/release", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId }),
+    });
+  }
+
+  async assignMarketplaceNumberAgent(
+    phoneNumberId: string,
+    input: AssignPhoneNumberAgentInput,
+  ): Promise<PhoneNumberDetails> {
+    return this.request<PhoneNumberDetails>("/voice/marketplace/assign-agent", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId, ...input }),
+    });
+  }
+
+  async activateMarketplaceNumber(phoneNumberId: string): Promise<PhoneNumberDetails> {
+    return this.request<PhoneNumberDetails>("/voice/marketplace/activate", {
+      method: "POST",
+      body: JSON.stringify({ phoneNumberId }),
     });
   }
 

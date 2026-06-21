@@ -417,6 +417,49 @@ export class AdminService {
     });
   }
 
+  phoneNumbers(query: AdminListQueryDto) {
+    return this.prisma.phoneNumber.findMany({
+      where: {
+        deletedAt: null,
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q
+          ? {
+              OR: [
+                { phoneNumber: { contains: query.q, mode: "insensitive" } },
+                { friendlyName: { contains: query.q, mode: "insensitive" } },
+                { countryCode: { contains: query.q, mode: "insensitive" } },
+                { twilioSid: { contains: query.q, mode: "insensitive" } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        phoneNumber: true,
+        friendlyName: true,
+        status: true,
+        countryCode: true,
+        areaCode: true,
+        capabilities: true,
+        provider: true,
+        purchaseSource: true,
+        isPurchased: true,
+        twilioSid: true,
+        providerCost: true,
+        customerPrice: true,
+        profitMargin: true,
+        purchasedAt: true,
+        releasedAt: true,
+        createdAt: true,
+        organization: { select: { id: true, name: true } },
+        agent: { select: { id: true, name: true, status: true } },
+      },
+    });
+  }
+
   subscriptions(query: AdminListQueryDto) {
     return this.prisma.subscription.findMany({
       where: {

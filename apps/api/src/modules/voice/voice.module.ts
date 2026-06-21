@@ -25,6 +25,9 @@ import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { VoiceController } from "./voice.controller";
 import { VoiceService } from "./voice.service";
 import { BillingModule } from "../billing/billing.module";
+import { UsageModule } from "../usage/usage.module";
+import { PhoneNumberMarketplaceController } from "./phone-number-marketplace.controller";
+import { PhoneNumberMarketplaceService } from "./phone-number-marketplace.service";
 
 @Module({
   imports: [
@@ -36,11 +39,19 @@ import { BillingModule } from "../billing/billing.module";
     RecordingModule,
     TranscriptionModule,
     BillingModule,
+    UsageModule,
   ],
-  controllers: [VoiceController, PhoneNumberController, CallController, IncomingCallController],
+  controllers: [
+    VoiceController,
+    PhoneNumberController,
+    PhoneNumberMarketplaceController,
+    CallController,
+    IncomingCallController,
+  ],
   providers: [
     VoiceService,
     PhoneNumberService,
+    PhoneNumberMarketplaceService,
     PhoneNumberRepository,
     CallAnalyticsService,
     CallExportService,

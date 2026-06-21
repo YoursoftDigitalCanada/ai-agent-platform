@@ -1,6 +1,13 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { TelephonyAccount, TelephonyPhoneNumber, TelephonyProvider } from "./twilio.provider";
+import type {
+  AvailablePhoneNumber,
+  AvailablePhoneNumberSearchInput,
+  PurchasedPhoneNumber,
+  TelephonyAccount,
+  TelephonyPhoneNumber,
+  TelephonyProvider,
+} from "./twilio.provider";
 
 interface TwilioAccountResponse {
   sid: string;
@@ -24,6 +31,25 @@ interface TwilioIncomingPhoneNumber {
   };
   voice_url?: string | null;
   sms_url?: string | null;
+  date_created?: string | null;
+}
+
+interface TwilioAvailablePhoneNumbersResponse {
+  available_phone_numbers?: TwilioAvailablePhoneNumber[];
+}
+
+interface TwilioAvailablePhoneNumber {
+  phone_number: string;
+  friendly_name?: string | null;
+  iso_country?: string | null;
+  region?: string | null;
+  locality?: string | null;
+  postal_code?: string | null;
+  capabilities?: {
+    voice?: boolean;
+    sms?: boolean;
+    mms?: boolean;
+  };
 }
 
 @Injectable()
@@ -72,6 +98,55 @@ export class TwilioService implements TelephonyProvider {
     }));
   }
 
+  async searchAvailablePhoneNumbers(
+    input: AvailablePhoneNumberSearchInput,
+  ): Promise<AvailablePhoneNumber[]> {
+    const countryCode = normalizeCountryCode(input.countryCode);
+    const typePath = availableNumberTypePath(input.type);
+    const query = new URLSearchParams();
+    query.set("PageSize", String(Math.min(Math.max(input.limit ?? 20, 1), 50)));
+    if (input.areaCode) query.set("AreaCode", input.areaCode);
+    if (input.contains) query.set("Contains", input.contains);
+    if (input.voice !== undefined) query.set("VoiceEnabled", String(input.voice));
+    if (input.sms !== undefined) query.set("SmsEnabled", String(input.sms));
+
+    const result = await this.request<TwilioAvailablePhoneNumbersResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/AvailablePhoneNumbers/${countryCode}/${typePath}.json?${query.toString()}`,
+    );
+
+    return (result.available_phone_numbers ?? []).map((number) => ({
+      phoneNumber: number.phone_number,
+      friendlyName: number.friendly_name ?? null,
+      countryCode: number.iso_country ?? countryCode,
+      region: number.region ?? null,
+      locality: number.locality ?? null,
+      postalCode: number.postal_code ?? null,
+      capabilities: {
+        voice: Boolean(number.capabilities?.voice),
+        sms: Boolean(number.capabilities?.sms),
+        mms: Boolean(number.capabilities?.mms),
+      },
+    }));
+  }
+
+  async purchasePhoneNumber(
+    phoneNumber: string,
+    input: { friendlyName?: string; voiceWebhookUrl?: string; smsWebhookUrl?: string },
+  ): Promise<PurchasedPhoneNumber> {
+    const body = new URLSearchParams();
+    body.set("PhoneNumber", phoneNumber);
+    if (input.friendlyName) body.set("FriendlyName", input.friendlyName);
+    if (input.voiceWebhookUrl) body.set("VoiceUrl", input.voiceWebhookUrl);
+    if (input.smsWebhookUrl) body.set("SmsUrl", input.smsWebhookUrl);
+
+    const number = await this.request<TwilioIncomingPhoneNumber>(
+      `/2010-04-01/Accounts/${this.accountSid}/IncomingPhoneNumbers.json`,
+      { method: "POST", body },
+    );
+
+    return toTelephonyPhoneNumber(number);
+  }
+
   async assignNumber(
     phoneNumberSid: string,
     input: { voiceWebhookUrl?: string; smsWebhookUrl?: string },
@@ -105,6 +180,13 @@ export class TwilioService implements TelephonyProvider {
         method: "POST",
         body,
       },
+    );
+  }
+
+  async releaseNumber(phoneNumberSid: string): Promise<void> {
+    await this.request(
+      `/2010-04-01/Accounts/${this.accountSid}/IncomingPhoneNumbers/${phoneNumberSid}.json`,
+      { method: "DELETE" },
     );
   }
 
@@ -145,6 +227,10 @@ export class TwilioService implements TelephonyProvider {
       );
     }
 
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
     return (await response.json()) as T;
   }
 
@@ -162,6 +248,39 @@ export class TwilioService implements TelephonyProvider {
       this.config.get<string>("twilio.authToken") ||
       ""
     );
+  }
+}
+
+function toTelephonyPhoneNumber(number: TwilioIncomingPhoneNumber): PurchasedPhoneNumber {
+  return {
+    providerSid: number.sid,
+    phoneNumber: number.phone_number,
+    friendlyName: number.friendly_name ?? null,
+    country: number.iso_country ?? null,
+    capabilities: {
+      voice: Boolean(number.capabilities?.voice),
+      sms: Boolean(number.capabilities?.sms),
+      mms: Boolean(number.capabilities?.mms),
+    },
+    voiceWebhookUrl: number.voice_url ?? null,
+    smsWebhookUrl: number.sms_url ?? null,
+    dateCreated: number.date_created ?? null,
+  };
+}
+
+function normalizeCountryCode(countryCode: string): string {
+  return countryCode.trim().toUpperCase();
+}
+
+function availableNumberTypePath(type: AvailablePhoneNumberSearchInput["type"]): string {
+  switch (type) {
+    case "toll-free":
+      return "TollFree";
+    case "mobile":
+      return "Mobile";
+    case "local":
+    default:
+      return "Local";
   }
 }
 

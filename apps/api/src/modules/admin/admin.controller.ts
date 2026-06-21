@@ -134,6 +134,11 @@ export class AdminController {
     return this.admin.calls(query);
   }
 
+  @Get("phone-numbers")
+  phoneNumbers(@Query() query: AdminListQueryDto) {
+    return this.admin.phoneNumbers(query);
+  }
+
   @Get("subscriptions")
   subscriptions(@Query() query: AdminListQueryDto) {
     return this.admin.subscriptions(query);

@@ -404,6 +404,21 @@ export default function PhoneNumbersPage() {
               </Button>
             </div>
 
+            {marketplace.error ? (
+              <MarketplaceError
+                title="Number search failed"
+                error={marketplace.error}
+                country={marketplaceQuery.country}
+              />
+            ) : null}
+            {purchase.error ? (
+              <MarketplaceError
+                title="Twilio could not purchase this number"
+                error={purchase.error}
+                country={marketplaceQuery.country}
+              />
+            ) : null}
+
             <div className="mt-6 overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-zinc-800">
@@ -440,9 +455,12 @@ export default function PhoneNumbersPage() {
                         <Button
                           size="sm"
                           disabled={purchase.isPending}
-                          onClick={() => purchase.mutate(number)}
+                          onClick={() => {
+                            purchase.reset();
+                            purchase.mutate(number);
+                          }}
                         >
-                          Purchase
+                          {purchase.isPending ? "Purchasing…" : "Purchase"}
                         </Button>
                       </td>
                     </tr>
@@ -512,4 +530,39 @@ function RowsSkeleton() {
 
 function formatStatus(status: PhoneNumberStatus) {
   return status.charAt(0) + status.slice(1).toLowerCase();
+}
+
+function MarketplaceError({
+  title,
+  error,
+  country,
+}: {
+  title: string;
+  error: Error;
+  country: MarketplaceSearchQuery["country"];
+}) {
+  return (
+    <div
+      role="alert"
+      className="mt-4 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+    >
+      <p className="font-medium">{title}</p>
+      <p className="mt-1">{error.message}</p>
+      <p className="mt-2 text-xs opacity-80">{countryPurchaseGuidance(country)}</p>
+    </div>
+  );
+}
+
+function countryPurchaseGuidance(country: MarketplaceSearchQuery["country"]) {
+  switch (country) {
+    case "GB":
+      return "UK numbers may require an approved local address and regulatory bundle in your Twilio account.";
+    case "AU":
+      return "Australian numbers may require identity, address, and regulatory bundle approval in Twilio.";
+    case "CA":
+      return "Confirm your Twilio account is upgraded, has sufficient balance, and is permitted to purchase Canadian numbers.";
+    case "US":
+    default:
+      return "Confirm your Twilio account is upgraded, has sufficient balance, and meets any address or regulatory requirements for this number.";
+  }
 }

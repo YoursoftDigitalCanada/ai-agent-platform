@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type {
   AvailablePhoneNumber,
@@ -222,7 +222,11 @@ export class TwilioService implements TelephonyProvider {
     });
 
     if (!response.ok) {
-      throw new ServiceUnavailableException(await readTwilioError(response));
+      const message = await readTwilioError(response);
+      if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+        throw new BadRequestException(message);
+      }
+      throw new ServiceUnavailableException(message);
     }
 
     if (response.status === 204) {

@@ -58,6 +58,7 @@ describe("TwilioService call control", () => {
         voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
       }),
     ).rejects.toMatchObject({
+      status: 400,
       response: {
         message:
           "Twilio request failed (21452): Phone number requires a valid address in this country.",

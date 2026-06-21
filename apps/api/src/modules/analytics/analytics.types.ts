@@ -1,0 +1,27 @@
+import type { Prisma } from "../../../generated/prisma";
+
+export type AnalyticsEventType =
+  | "CALL_STARTED"
+  | "CALL_DURATION"
+  | "LEAD_CREATED"
+  | "APPOINTMENT_CREATED"
+  | "SMS_SENT"
+  | "AI_RESPONSE"
+  | "TOOL_EXECUTION"
+  | "BILLING_PAYMENT"
+  | "SUBSCRIPTION_UPDATED";
+
+export interface AnalyticsEventInput {
+  organizationId: string;
+  eventType: AnalyticsEventType;
+  idempotencyKey: string;
+  agentId?: string;
+  agentName?: string;
+  occurredAt?: Date;
+  metadata?: Prisma.InputJsonValue;
+}
+
+export interface AnalyticsRange {
+  from: Date;
+  to: Date;
+}

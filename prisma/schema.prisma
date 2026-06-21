@@ -345,49 +345,53 @@ model Organization {
   updatedAt     DateTime           @updatedAt
   deletedAt     DateTime?
 
-  members               OrganizationMember[]
-  agents                Agent[]
-  knowledgeBases        KnowledgeBase[]
-  documents             Document[]
-  websiteSources        WebsiteSource[]
-  websiteContents       WebsiteContent[]
-  knowledgeChunks       KnowledgeChunk[]
-  knowledgeEmbeddings   KnowledgeEmbedding[]
-  faqEntries            FaqEntry[]
-  ragSearchEvents       RagSearchEvent[]
-  conversations         Conversation[]
-  messages              Message[]
-  conversationMemories  ConversationMemory[]
-  memoryFacts           MemoryFact[]
-  widgets               Widget[]
-  widgetVisitors        WidgetVisitor[]
-  phoneNumbers          PhoneNumber[]
-  twilioConnections     TwilioConnection[]
-  calls                 Call[]
-  callSessions          CallSession[]
-  realtimeSessions      RealtimeSession[]
-  callRecordings        CallRecording[]
-  callTranscripts       CallTranscript[]
-  tools                 Tool[]
-  toolExecutions        ToolExecution[]
-  appointmentRequests   AppointmentRequest[]
-  appointments          Appointment[]
-  availabilityRules     Availability[]
-  contacts              Contact[]
-  leads                 Lead[]
-  communicationThreads  CommunicationThread[]
-  communicationMessages CommunicationMessage[]
-  emailQueue            EmailQueue[]
-  smsQueue              SmsQueue[]
-  invitations           OrganizationInvitation[]
-  auditEvents           AuditEvent[]
-  leadTimelineEvents    LeadTimelineEvent[]
-  billingCustomers      BillingCustomer[]
-  subscriptions         Subscription[]
-  billingEvents         BillingEvent[]
-  featureOverrides      OrganizationFeatureOverride[]
-  usageEvents           UsageEvent[]
-  usageCounters         UsageCounter[]
+  members                    OrganizationMember[]
+  agents                     Agent[]
+  knowledgeBases             KnowledgeBase[]
+  documents                  Document[]
+  websiteSources             WebsiteSource[]
+  websiteContents            WebsiteContent[]
+  knowledgeChunks            KnowledgeChunk[]
+  knowledgeEmbeddings        KnowledgeEmbedding[]
+  faqEntries                 FaqEntry[]
+  ragSearchEvents            RagSearchEvent[]
+  conversations              Conversation[]
+  messages                   Message[]
+  conversationMemories       ConversationMemory[]
+  memoryFacts                MemoryFact[]
+  widgets                    Widget[]
+  widgetVisitors             WidgetVisitor[]
+  phoneNumbers               PhoneNumber[]
+  twilioConnections          TwilioConnection[]
+  calls                      Call[]
+  callSessions               CallSession[]
+  realtimeSessions           RealtimeSession[]
+  callRecordings             CallRecording[]
+  callTranscripts            CallTranscript[]
+  tools                      Tool[]
+  toolExecutions             ToolExecution[]
+  appointmentRequests        AppointmentRequest[]
+  appointments               Appointment[]
+  availabilityRules          Availability[]
+  contacts                   Contact[]
+  leads                      Lead[]
+  communicationThreads       CommunicationThread[]
+  communicationMessages      CommunicationMessage[]
+  emailQueue                 EmailQueue[]
+  smsQueue                   SmsQueue[]
+  invitations                OrganizationInvitation[]
+  auditEvents                AuditEvent[]
+  leadTimelineEvents         LeadTimelineEvent[]
+  billingCustomers           BillingCustomer[]
+  subscriptions              Subscription[]
+  billingEvents              BillingEvent[]
+  featureOverrides           OrganizationFeatureOverride[]
+  usageEvents                UsageEvent[]
+  usageCounters              UsageCounter[]
+  analyticsEvents            AnalyticsEvent[]
+  analyticsDailyMetrics      AnalyticsDailyMetric[]
+  analyticsAgentDailyMetrics AnalyticsAgentDailyMetric[]
+  analyticsMetricSnapshots   AnalyticsMetricSnapshot[]
 
   @@index([slug])
   @@index([status])
@@ -431,6 +435,105 @@ model UsageCounter {
   @@index([billingPeriodStart])
   @@index([organizationId, billingPeriodStart, billingPeriodEnd])
   @@map("usage_counters")
+}
+
+model AnalyticsEvent {
+  id             String       @id @default(uuid())
+  organizationId String
+  eventType      String
+  idempotencyKey String
+  agentId        String?
+  metricDate     DateTime
+  metadata       Json         @default("{}")
+  processedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, metricDate])
+  @@index([organizationId, eventType, metricDate])
+  @@index([processedAt])
+  @@map("analytics_events")
+}
+
+model AnalyticsDailyMetric {
+  id                     String       @id @default(uuid())
+  organizationId         String
+  date                   DateTime
+  totalCalls             Int          @default(0)
+  incomingCalls          Int          @default(0)
+  outgoingCalls          Int          @default(0)
+  outboundAnsweredCalls  Int          @default(0)
+  outboundConversions    Int          @default(0)
+  appointments           Int          @default(0)
+  appointmentsBookedByAi Int          @default(0)
+  leads                  Int          @default(0)
+  leadsCreatedByAi       Int          @default(0)
+  qualifiedLeads         Int          @default(0)
+  customers              Int          @default(0)
+  newCustomers           Int          @default(0)
+  returningCustomers     Int          @default(0)
+  repeatCallers          Int          @default(0)
+  conversionRate         Decimal      @default(0) @db.Decimal(8, 4)
+  customerRetentionRate  Decimal      @default(0) @db.Decimal(8, 4)
+  outboundAnswerRate     Decimal      @default(0) @db.Decimal(8, 4)
+  outboundConversionRate Decimal      @default(0) @db.Decimal(8, 4)
+  followupSuccessRate    Decimal      @default(0) @db.Decimal(8, 4)
+  aiMinutes              Decimal      @default(0) @db.Decimal(20, 6)
+  aiResponses            Int          @default(0)
+  aiInputTokens          BigInt       @default(0)
+  aiOutputTokens         BigInt       @default(0)
+  toolExecutions         Int          @default(0)
+  smsSent                Int          @default(0)
+  messagesSent           Int          @default(0)
+  revenue                Decimal      @default(0) @db.Decimal(20, 2)
+  callDurationSeconds    Int          @default(0)
+  avgCallDuration        Decimal      @default(0) @db.Decimal(20, 4)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, date])
+  @@index([organizationId])
+  @@index([date])
+  @@index([organizationId, date])
+  @@map("analytics_daily_metrics")
+}
+
+model AnalyticsAgentDailyMetric {
+  id             String       @id @default(uuid())
+  organizationId String
+  agentId        String
+  agentName      String
+  date           DateTime
+  calls          Int          @default(0)
+  appointments   Int          @default(0)
+  leads          Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, agentId, date])
+  @@index([organizationId, date])
+  @@index([organizationId, agentId, date])
+  @@map("analytics_agent_daily_metrics")
+}
+
+model AnalyticsMetricSnapshot {
+  id             String       @id @default(uuid())
+  organizationId String
+  metricKey      String
+  metricValue    Decimal      @db.Decimal(20, 6)
+  snapshotDate   DateTime
+  metadata       Json         @default("{}")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, metricKey, snapshotDate])
+  @@index([organizationId])
+  @@index([metricKey])
+  @@index([snapshotDate])
+  @@map("analytics_metric_snapshots")
 }
 
 model User {

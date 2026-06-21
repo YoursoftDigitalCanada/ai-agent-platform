@@ -20,6 +20,7 @@ import { AppointmentRepository } from "./repositories/appointment.repository";
 import { CommunicationService } from "../communication/communication.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class AppointmentService {
@@ -32,6 +33,7 @@ export class AppointmentService {
     private readonly communications: CommunicationService,
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -85,6 +87,7 @@ export class AppointmentService {
       source: appointment.source,
     });
     await this.trackAppointment(context.organizationId, appointment.id);
+    await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
     return toAppointmentResponse(appointment);
   }
@@ -213,6 +216,7 @@ export class AppointmentService {
       tool: "book_appointment",
     });
     await this.trackAppointment(context.organizationId, appointment.id);
+    await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
     return {
       appointment,
@@ -258,6 +262,21 @@ export class AppointmentService {
         organizationId,
         resourceType: "APPOINTMENTS",
         idempotencyKey: `appointment:created:${appointmentId}`,
+      }) ?? Promise.resolve()
+    );
+  }
+
+  private trackAppointmentAnalytics(
+    organizationId: string,
+    appointment: { id: string; agentId: string; source: string },
+  ) {
+    return (
+      this.analytics?.record({
+        organizationId,
+        eventType: "APPOINTMENT_CREATED",
+        idempotencyKey: `appointment:created:${appointment.id}`,
+        agentId: appointment.agentId,
+        metadata: { source: appointment.source },
       }) ?? Promise.resolve()
     );
   }

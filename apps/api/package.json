@@ -14,6 +14,8 @@
     "benchmark:recording": "node --expose-gc scripts/benchmark-recording-hot-path.cjs",
     "benchmark:usage": "ts-node scripts/benchmark-usage.ts",
     "usage:reconcile": "ts-node scripts/reconcile-usage.ts",
+    "analytics:backfill": "ts-node scripts/backfill-analytics.ts",
+    "benchmark:analytics": "ts-node scripts/benchmark-analytics.ts",
     "seed:beta": "ts-node scripts/beta-seed.ts",
     "db:generate": "prisma generate --config ../../prisma.config.ts",
     "db:migrate": "prisma migrate dev --config ../../prisma.config.ts",

@@ -8,6 +8,7 @@ import { BILLING_PROVIDER } from "./billing.provider";
 import { BillingRepository } from "./billing.repository";
 import { FeatureGateService } from "./feature-gate.service";
 import { Inject } from "@nestjs/common";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 const SUPPORTED_EVENTS = new Set([
   "checkout.session.completed",
@@ -25,6 +26,7 @@ export class SubscriptionService {
     private readonly config: ConfigService,
     @Inject(BILLING_PROVIDER) private readonly provider: BillingProvider,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   supports(eventType: string) {
@@ -133,6 +135,26 @@ export class SubscriptionService {
       });
     });
     await this.gates?.invalidate(organizationId);
+    if (event.type === "invoice.payment_succeeded") {
+      const invoice = event.data.object as { amount_paid?: number };
+      await this.analytics?.record({
+        organizationId,
+        eventType: "BILLING_PAYMENT",
+        idempotencyKey: `billing:payment:${event.id}`,
+        metadata: { revenue: (invoice.amount_paid ?? 0) / 100 },
+      });
+    } else if (event.type.startsWith("customer.subscription.")) {
+      await this.analytics?.record({
+        organizationId,
+        eventType: "SUBSCRIPTION_UPDATED",
+        idempotencyKey: `billing:subscription:${event.id}`,
+        metadata: {
+          plan: stripeSubscription
+            ? this.normalizeSubscription(stripeSubscription, event.created).plan
+            : undefined,
+        },
+      });
+    }
     return result;
   }
 

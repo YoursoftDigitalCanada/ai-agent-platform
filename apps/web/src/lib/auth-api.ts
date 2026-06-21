@@ -13,6 +13,7 @@ import type {
   BillingSubscriptionSummary,
   UsageSummary,
   UsageEventSummary,
+  AnalyticsDashboard,
   CallDetails,
   CallRecordingDetails,
   CallRecordingDownloadAccess,
@@ -297,6 +298,9 @@ export const authApi = {
     return apiRequest<{ total: number; page: number; limit: number; data: UsageEventSummary[] }>(
       `/usage/history?page=${page}&limit=${limit}`,
     );
+  },
+  analytics(query = "range=30D") {
+    return apiRequest<AnalyticsDashboard>(`/analytics?${query}`);
   },
   billingPlans() {
     return apiRequest<BillingPlanSummary[]>("/billing/plans");

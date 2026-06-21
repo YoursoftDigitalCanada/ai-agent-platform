@@ -8,6 +8,7 @@ import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { TwiMLResponseService } from "./twiml-response.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -19,6 +20,7 @@ export class IncomingCallService {
     private readonly metrics: RealtimeMetricsService,
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -77,6 +79,16 @@ export class IncomingCallService {
             organizationId: route.organizationId,
             resourceType: "INCOMING_CALLS",
             idempotencyKey: `call:incoming:${call.id}`,
+          }),
+        );
+      if (this.analytics)
+        tasks.push(
+          this.analytics.record({
+            organizationId: route.organizationId,
+            eventType: "CALL_STARTED",
+            idempotencyKey: `call:started:${call.id}`,
+            agentId: route.agentId ?? undefined,
+            metadata: { direction: "INBOUND", agentName: route.agent?.name ?? "Agent" },
           }),
         );
       return Promise.all(tasks);

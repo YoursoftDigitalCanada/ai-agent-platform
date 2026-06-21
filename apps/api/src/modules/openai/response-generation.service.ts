@@ -16,6 +16,7 @@ import { ToolExecutorService } from "../tool/tool-executor.service";
 import { ToolRegistryService } from "../tool/tool-registry.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -33,6 +34,7 @@ export class ResponseGenerationService {
     private readonly toolExecutor: ToolExecutorService,
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
@@ -173,6 +175,16 @@ export class ResponseGenerationService {
       );
     }
     await Promise.all(usageWrites);
+    await this.analytics?.record({
+      organizationId: context.organizationId,
+      eventType: "AI_RESPONSE",
+      idempotencyKey: `ai:response:${assistantMessage.id}`,
+      agentId: input.agentId,
+      metadata: {
+        inputTokens: response.tokenUsage.promptTokens,
+        outputTokens: response.tokenUsage.completionTokens,
+      },
+    });
     await this.memory.maybeEnqueueRefresh(context, input.conversationId);
 
     return {

@@ -179,6 +179,59 @@ export interface UsageEventSummary {
   createdAt: string;
 }
 
+export interface AnalyticsDashboard {
+  range: { from: string; to: string };
+  overview: {
+    totalCalls: number;
+    incomingCalls: number;
+    outgoingCalls: number;
+    appointments: number;
+    leads: number;
+    qualifiedLeads: number;
+    conversionRate: number;
+    aiMinutes: number;
+    revenue: number;
+    averageCallDuration: number;
+    smsSent: number;
+    messagesSent: number;
+    aiResponses: number;
+    aiTokens: number;
+    toolExecutions: number;
+    appointmentsBookedByAi: number;
+    leadsCreatedByAi: number;
+    newCustomers: number;
+    returningCustomers: number;
+    repeatCallers: number;
+    customerRetentionRate: number;
+  };
+  series: Array<{
+    date: string;
+    calls: number;
+    leads: number;
+    appointments: number;
+    revenue: number;
+    aiMinutes: number;
+  }>;
+  topAgents: Array<{
+    agentId: string;
+    agentName: string;
+    calls: number;
+    appointments: number;
+    leads: number;
+    conversionRate: number;
+  }>;
+  recentActivity: Array<{
+    id: string;
+    eventType: string;
+    title: string;
+    agentId: string | null;
+    metricDate: string;
+    createdAt: string;
+    metadata: { source?: string; status?: string; agentName?: string; plan?: string };
+  }>;
+  revenue: { total: number; mrr: number; planDistribution: Record<string, number> };
+}
+
 export interface OrganizationMemberSummary {
   id: string;
   role: MemberRole;

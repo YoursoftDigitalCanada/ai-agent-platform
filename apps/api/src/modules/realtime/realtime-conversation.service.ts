@@ -7,6 +7,7 @@ import { MemoryService } from "../memory/memory.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class RealtimeConversationService {
@@ -16,6 +17,7 @@ export class RealtimeConversationService {
     private readonly memory: MemoryService,
     private readonly persistence: DeferredPersistenceService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async create(context: TenantContext, agentId: string, streamSid: string) {
@@ -87,6 +89,12 @@ export class RealtimeConversationService {
           }),
         );
       await Promise.all(writes);
+      await this.analytics?.record({
+        organizationId: context.organizationId,
+        eventType: "AI_RESPONSE",
+        idempotencyKey: `ai:response:${message.id}`,
+        metadata: { inputTokens: usage.promptTokens, outputTokens: usage.completionTokens },
+      });
     }
     return message;
   }

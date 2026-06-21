@@ -3,6 +3,7 @@ import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { CallSessionRepository } from "./repositories/call-session.repository";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class CallSessionService implements OnModuleDestroy {
@@ -12,6 +13,7 @@ export class CallSessionService implements OnModuleDestroy {
   constructor(
     private readonly sessions: CallSessionRepository,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async listForCall(context: TenantContext, callId: string) {
@@ -92,6 +94,13 @@ export class CallSessionService implements OnModuleDestroy {
         }),
       ]);
     }
+    if (durationSeconds > 0)
+      await this.analytics?.record({
+        organizationId: session.organizationId,
+        eventType: "CALL_DURATION",
+        idempotencyKey: `call:duration:${session.id}`,
+        metadata: { durationSeconds, aiMinutes: Math.ceil(durationSeconds / 60) },
+      });
     return session;
   }
 

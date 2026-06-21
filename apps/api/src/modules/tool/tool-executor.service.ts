@@ -10,6 +10,7 @@ import { ToolValidationService } from "./tool-validation.service";
 import { ToolExecutionRepository } from "./repositories/tool-execution.repository";
 import type { ExecuteToolInput, ToolResult } from "./tool.types";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class ToolExecutorService {
@@ -22,6 +23,7 @@ export class ToolExecutorService {
     private readonly conversations: ConversationRepository,
     private readonly config: ConfigService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async execute(input: ExecuteToolInput) {
@@ -84,6 +86,13 @@ export class ToolExecutorService {
         organizationId: input.context.organizationId,
         resourceType: "TOOL_EXECUTIONS",
         idempotencyKey: `tool:success:${execution.id}`,
+        metadata: { toolName: input.toolName },
+      });
+      await this.analytics?.record({
+        organizationId: input.context.organizationId,
+        eventType: "TOOL_EXECUTION",
+        idempotencyKey: `tool:success:${execution.id}`,
+        agentId: input.context.agentId,
         metadata: { toolName: input.toolName },
       });
       return { execution: completed, result };

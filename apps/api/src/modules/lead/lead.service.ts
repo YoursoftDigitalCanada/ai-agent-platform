@@ -11,6 +11,8 @@ import type { TenantContext } from "../tenant/tenant.service";
 import { ContactResolver } from "./contact-resolver.service";
 import { LeadTimelineService } from "./lead-timeline.service";
 import { LeadRepository } from "./repositories/lead.repository";
+import { AnalyticsService } from "../analytics/analytics.service";
+import { Optional } from "@nestjs/common";
 
 export interface CaptureLeadInput {
   conversationId?: string;
@@ -31,6 +33,7 @@ export class LeadService {
     private readonly contacts: ContactResolver,
     private readonly timeline: LeadTimelineService,
     private readonly communicationThreads: CommunicationThreadService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async capture(context: TenantContext, input: CaptureLeadInput) {
@@ -61,7 +64,11 @@ export class LeadService {
       type: timelineTypeForSource(source),
       title: titleForSource(source),
       description: input.notes,
-      referenceType: input.callId ? "Call" : input.conversationId ? "Conversation" : "ToolExecution",
+      referenceType: input.callId
+        ? "Call"
+        : input.conversationId
+          ? "Conversation"
+          : "ToolExecution",
       referenceId: input.callId ?? input.conversationId ?? null,
       metadata: {
         source,
@@ -75,6 +82,13 @@ export class LeadService {
       contactId: contact.id,
       channel: communicationChannelForSource(source),
       direction: "INBOUND",
+    });
+    await this.analytics?.record({
+      organizationId: context.organizationId,
+      eventType: "LEAD_CREATED",
+      idempotencyKey: `lead:created:${lead.id}`,
+      agentId: input.agentId,
+      metadata: { source, agentName: undefined },
     });
 
     return { contact, lead, timelineEvent: event };
@@ -101,7 +115,7 @@ export class LeadService {
     });
     return {
       data,
-      nextCursor: data.length === limit ? data[data.length - 1]?.id ?? null : null,
+      nextCursor: data.length === limit ? (data[data.length - 1]?.id ?? null) : null,
     };
   }
 
@@ -116,7 +130,10 @@ export class LeadService {
     return this.repository.softDeleteLead(context.organizationId, leadId);
   }
 
-  async listContacts(context: TenantContext, query: { limit?: number; cursor?: string; search?: string }) {
+  async listContacts(
+    context: TenantContext,
+    query: { limit?: number; cursor?: string; search?: string },
+  ) {
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
     const data = await this.repository.listContacts({
       organizationId: context.organizationId,
@@ -126,7 +143,7 @@ export class LeadService {
     });
     return {
       data,
-      nextCursor: data.length === limit ? data[data.length - 1]?.id ?? null : null,
+      nextCursor: data.length === limit ? (data[data.length - 1]?.id ?? null) : null,
     };
   }
 

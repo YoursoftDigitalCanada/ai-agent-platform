@@ -4,6 +4,7 @@ import type { Prisma } from "../../../generated/prisma";
 import { MessageRepository } from "./repositories/message.repository";
 import { SMS_PROVIDER, type SMSProvider } from "./sms-provider";
 import { UsageService } from "../usage/usage.service";
+import { AnalyticsService } from "../analytics/analytics.service";
 
 @Injectable()
 export class MessageDeliveryService {
@@ -12,6 +13,7 @@ export class MessageDeliveryService {
     private readonly config: ConfigService,
     @Inject(SMS_PROVIDER) private readonly provider: SMSProvider,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async deliver(organizationId: string, messageId: string, retryAttempt = 0) {
@@ -65,14 +67,26 @@ export class MessageDeliveryService {
   }
 
   private trackSent(organizationId: string, messageId: string, provider: string) {
-    return (
-      this.usage?.increment({
-        organizationId,
-        resourceType: "SMS_MESSAGES",
-        idempotencyKey: `sms:sent:${messageId}`,
-        metadata: { provider },
-      }) ?? Promise.resolve()
-    );
+    const tasks: Promise<unknown>[] = [];
+    if (this.usage)
+      tasks.push(
+        this.usage.increment({
+          organizationId,
+          resourceType: "SMS_MESSAGES",
+          idempotencyKey: `sms:sent:${messageId}`,
+          metadata: { provider },
+        }),
+      );
+    if (this.analytics)
+      tasks.push(
+        this.analytics.record({
+          organizationId,
+          eventType: "SMS_SENT",
+          idempotencyKey: `sms:sent:${messageId}`,
+          metadata: { provider },
+        }),
+      );
+    return Promise.all(tasks).then(() => undefined);
   }
 
   private get webhookBaseUrl() {

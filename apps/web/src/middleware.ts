@@ -9,14 +9,20 @@ export function middleware(request: NextRequest) {
   const isAdminHost = host === ADMIN_HOST || host === "localhost";
 
   if (host === ADMIN_HOST && path === "/") {
-    return NextResponse.redirect(new URL("/admin", request.url));
+    return NextResponse.redirect(publicUrl(request, "/admin"));
   }
 
   if (isAdminPath && !isAdminHost) {
-    return NextResponse.redirect(new URL("/forbidden", request.url));
+    return NextResponse.redirect(publicUrl(request, "/forbidden"));
   }
 
   return NextResponse.next();
+}
+
+function publicUrl(request: NextRequest, path: string) {
+  const forwardedHost = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") ?? "https";
+  return new URL(path, `${forwardedProto}://${forwardedHost}`);
 }
 
 export const config = {

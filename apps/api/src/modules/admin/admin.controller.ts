@@ -1,0 +1,228 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import type { FastifyRequest } from "fastify";
+import { CurrentAdmin } from "../../common/decorators/current-admin.decorator";
+import { AdminAuthGuard } from "./admin-auth.guard";
+import { AdminService } from "./admin.service";
+import type { AdminJwtPayload } from "./admin.types";
+import {
+  AdminFeatureOverrideDto,
+  AdminListQueryDto,
+  AdminLoginDto,
+  AdminPlanOverrideDto,
+  AdminStatusDto,
+  AgentStatusDto,
+  CreateSupportTicketDto,
+  DeleteConfirmDto,
+  GrantTrialDto,
+  ResetUserPasswordDto,
+  UpdateSupportTicketDto,
+  UserStatusDto,
+} from "./dto/admin.dto";
+
+@Controller("admin/auth")
+export class AdminAuthController {
+  constructor(private readonly admin: AdminService) {}
+
+  @Post("login")
+  login(@Body() body: AdminLoginDto, @Req() request: FastifyRequest) {
+    return this.admin.login(body, request.ip);
+  }
+
+  @UseGuards(AdminAuthGuard)
+  @Get("me")
+  me(@CurrentAdmin() admin: AdminJwtPayload) {
+    return this.admin.me(admin);
+  }
+}
+
+@UseGuards(AdminAuthGuard)
+@Controller("admin")
+export class AdminController {
+  constructor(private readonly admin: AdminService) {}
+
+  @Get("dashboard")
+  dashboard() {
+    return this.admin.dashboard();
+  }
+
+  @Get("organizations")
+  organizations(@Query() query: AdminListQueryDto) {
+    return this.admin.organizations(query);
+  }
+
+  @Get("organizations/:id")
+  organization(@Param("id", ParseUUIDPipe) id: string) {
+    return this.admin.organizationDetails(id);
+  }
+
+  @Patch("organizations/:id/status")
+  setOrganizationStatus(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: AdminStatusDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.setOrganizationStatus(admin, id, body, request.ip);
+  }
+
+  @Delete("organizations/:id")
+  deleteOrganization(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: DeleteConfirmDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.deleteOrganization(admin, id, body, request.ip);
+  }
+
+  @Get("users")
+  users(@Query() query: AdminListQueryDto) {
+    return this.admin.users(query);
+  }
+
+  @Patch("users/:id/status")
+  setUserStatus(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: UserStatusDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.setUserStatus(admin, id, body, request.ip);
+  }
+
+  @Post("users/:id/reset-password")
+  resetUserPassword(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: ResetUserPasswordDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.resetUserPassword(admin, id, body, request.ip);
+  }
+
+  @Get("agents")
+  agents(@Query() query: AdminListQueryDto) {
+    return this.admin.agents(query);
+  }
+
+  @Patch("agents/:id/status")
+  setAgentStatus(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: AgentStatusDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.setAgentStatus(admin, id, body, request.ip);
+  }
+
+  @Get("calls")
+  calls(@Query() query: AdminListQueryDto) {
+    return this.admin.calls(query);
+  }
+
+  @Get("subscriptions")
+  subscriptions(@Query() query: AdminListQueryDto) {
+    return this.admin.subscriptions(query);
+  }
+
+  @Post("subscriptions/:organizationId/change-plan")
+  changePlan(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() body: AdminPlanOverrideDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.changePlan(admin, organizationId, body, request.ip);
+  }
+
+  @Post("subscriptions/:organizationId/override")
+  override(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() body: AdminFeatureOverrideDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.applyOverride(admin, organizationId, body, request.ip);
+  }
+
+  @Post("subscriptions/:organizationId/grant-trial")
+  grantTrial(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() body: GrantTrialDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.grantTrial(admin, organizationId, body, request.ip);
+  }
+
+  @Get("payments")
+  payments(@Query() query: AdminListQueryDto) {
+    return this.admin.payments(query);
+  }
+
+  @Get("knowledge-bases")
+  knowledgeBases(@Query() query: AdminListQueryDto) {
+    return this.admin.knowledgeBases(query);
+  }
+
+  @Get("documents")
+  documents(@Query() query: AdminListQueryDto) {
+    return this.admin.documents(query);
+  }
+
+  @Delete("documents/:id")
+  deleteDocument(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: DeleteConfirmDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.deleteDocument(admin, id, body, request.ip);
+  }
+
+  @Get("tickets")
+  tickets(@Query() query: AdminListQueryDto) {
+    return this.admin.tickets(query);
+  }
+
+  @Post("tickets")
+  createTicket(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Body() body: CreateSupportTicketDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.createTicket(admin, body, request.ip);
+  }
+
+  @Patch("tickets/:id")
+  updateTicket(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: UpdateSupportTicketDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.updateTicket(admin, id, body, request.ip);
+  }
+
+  @Get("audit-logs")
+  auditLogs(@Query() query: AdminListQueryDto) {
+    return this.admin.auditLogs(query);
+  }
+
+  @Get("search")
+  search(@Query("q") q = "") {
+    return this.admin.search(q);
+  }
+}

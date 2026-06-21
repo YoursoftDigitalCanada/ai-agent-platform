@@ -1,0 +1,723 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { JwtService } from "@nestjs/jwt";
+import type { Prisma } from "../../../generated/prisma";
+import { PrismaService } from "../../database/prisma.service";
+import { PasswordService } from "../../security/password.service";
+import { AdminAuditService } from "./admin-audit.service";
+import type { AdminJwtPayload } from "./admin.types";
+import type {
+  AdminFeatureOverrideDto,
+  AdminListQueryDto,
+  AdminLoginDto,
+  AdminPlanOverrideDto,
+  AdminStatusDto,
+  AgentStatusDto,
+  CreateSupportTicketDto,
+  DeleteConfirmDto,
+  GrantTrialDto,
+  ResetUserPasswordDto,
+  UpdateSupportTicketDto,
+  UserStatusDto,
+} from "./dto/admin.dto";
+
+@Injectable()
+export class AdminService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly passwords: PasswordService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    private readonly audit: AdminAuditService,
+  ) {}
+
+  async login(input: AdminLoginDto, ipAddress?: string | null) {
+    const email = input.email.trim().toLowerCase();
+    const admin = await this.prisma.adminUser.findUnique({ where: { email } });
+    const invalid = new UnauthorizedException("Invalid admin email or password.");
+    if (!admin) throw invalid;
+    if (admin.status !== "ACTIVE") throw new ForbiddenException("Admin account is suspended.");
+    if (!(await this.passwords.verify(input.password, admin.passwordHash))) throw invalid;
+    await this.prisma.adminUser.update({
+      where: { id: admin.id },
+      data: { lastLoginAt: new Date() },
+    });
+    await this.audit.log({
+      admin: { adminUserId: admin.id },
+      action: "admin.login",
+      resourceType: "AdminUser",
+      resourceId: admin.id,
+      ipAddress,
+    });
+    const payload: AdminJwtPayload = {
+      adminUserId: admin.id,
+      email: admin.email,
+      role: "SUPER_ADMIN",
+      tokenUse: "admin",
+    };
+    return {
+      accessToken: await this.jwt.signAsync(payload, {
+        secret: this.config.getOrThrow<string>("jwt.accessSecret"),
+        expiresIn: this.config.getOrThrow<string>("jwt.accessExpiresIn") as never,
+      }),
+      admin: this.adminSummary(admin),
+    };
+  }
+
+  async me(admin: AdminJwtPayload) {
+    const record = await this.prisma.adminUser.findUnique({ where: { id: admin.adminUserId } });
+    if (!record || record.status !== "ACTIVE") throw new UnauthorizedException("Admin not found.");
+    return { admin: this.adminSummary(record) };
+  }
+
+  async dashboard() {
+    const [
+      organizations,
+      users,
+      agents,
+      calls,
+      activeSubscriptions,
+      trialAccounts,
+      openTickets,
+      revenue,
+      mrrRows,
+      subscriptionDistribution,
+      recentOrganizations,
+    ] = await Promise.all([
+      this.prisma.organization.count({ where: { deletedAt: null } }),
+      this.prisma.user.count({ where: { deletedAt: null } }),
+      this.prisma.agent.count({ where: { deletedAt: null } }),
+      this.prisma.call.count(),
+      this.prisma.subscription.count({ where: { status: { in: ["ACTIVE", "TRIALING"] } } }),
+      this.prisma.organization.count({ where: { trialStatus: "ACTIVE", deletedAt: null } }),
+      this.prisma.supportTicket.count({ where: { status: { in: ["OPEN", "PENDING"] } } }),
+      this.revenue(),
+      this.prisma.analyticsMetricSnapshot.findMany({
+        where: { metricKey: "mrr" },
+        orderBy: { snapshotDate: "desc" },
+        take: 50,
+      }),
+      this.prisma.subscription.groupBy({
+        by: ["plan"],
+        where: { status: { in: ["ACTIVE", "TRIALING"] } },
+        _count: { _all: true },
+      }),
+      this.prisma.organization.findMany({
+        where: { deletedAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: { id: true, name: true, status: true, plan: true, createdAt: true },
+      }),
+    ]);
+    return {
+      totals: {
+        organizations,
+        users,
+        agents,
+        calls,
+        revenue,
+        mrr: mrrRows.reduce((total, row) => total + Number(row.metricValue), 0),
+        activeSubscriptions,
+        trialAccounts,
+        openSupportTickets: openTickets,
+      },
+      subscriptionDistribution: Object.fromEntries(
+        subscriptionDistribution.map((row) => [row.plan, row._count._all]),
+      ),
+      recentOrganizations,
+    };
+  }
+
+  organizations(query: AdminListQueryDto) {
+    const where: Prisma.OrganizationWhereInput = {
+      deletedAt: null,
+      ...(query.status ? { status: query.status as never } : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { name: { contains: query.q, mode: "insensitive" } },
+              { slug: { contains: query.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    return this.prisma.organization.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        plan: true,
+        status: true,
+        trialEndsAt: true,
+        createdAt: true,
+        _count: {
+          select: {
+            members: true,
+            agents: true,
+            calls: true,
+            subscriptions: true,
+            supportTickets: true,
+          },
+        },
+      },
+    });
+  }
+
+  async organizationDetails(id: string) {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id },
+      include: {
+        subscriptions: {
+          orderBy: { createdAt: "desc" },
+          take: 3,
+          include: { billingCustomer: true },
+        },
+        usageCounters: { orderBy: { updatedAt: "desc" }, take: 25 },
+        analyticsDailyMetrics: { orderBy: { date: "desc" }, take: 30 },
+        featureOverrides: true,
+        _count: {
+          select: {
+            members: true,
+            agents: true,
+            calls: true,
+            leads: true,
+            appointments: true,
+            documents: true,
+            supportTickets: true,
+          },
+        },
+      },
+    });
+    if (!organization) throw new NotFoundException("Organization not found.");
+    return organization;
+  }
+
+  async setOrganizationStatus(
+    admin: AdminJwtPayload,
+    id: string,
+    input: AdminStatusDto,
+    ipAddress?: string | null,
+  ) {
+    const organization = await this.prisma.organization.update({
+      where: { id },
+      data: { status: input.status },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.organization.status_changed",
+      resourceType: "Organization",
+      resourceId: id,
+      metadata: { status: input.status, reason: input.reason },
+      ipAddress,
+    });
+    return organization;
+  }
+
+  async deleteOrganization(
+    admin: AdminJwtPayload,
+    id: string,
+    input: DeleteConfirmDto,
+    ipAddress?: string | null,
+  ) {
+    if (input.confirmation !== "ARCHIVE" && input.confirmation !== "DELETE") {
+      throw new BadRequestException("Confirmation is required.");
+    }
+    const organization = await this.prisma.organization.update({
+      where: { id },
+      data: { status: "ARCHIVED", deletedAt: new Date() },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.organization.archived",
+      resourceType: "Organization",
+      resourceId: id,
+      metadata: { reason: input.reason, confirmation: input.confirmation },
+      ipAddress,
+    });
+    return organization;
+  }
+
+  users(query: AdminListQueryDto) {
+    const where: Prisma.UserWhereInput = {
+      deletedAt: null,
+      ...(query.status ? { status: query.status as never } : {}),
+      ...(query.organizationId
+        ? { memberships: { some: { organizationId: query.organizationId, deletedAt: null } } }
+        : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { email: { contains: query.q, mode: "insensitive" } },
+              { firstName: { contains: query.q, mode: "insensitive" } },
+              { lastName: { contains: query.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+    return this.prisma.user.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        status: true,
+        createdAt: true,
+        memberships: {
+          where: { deletedAt: null },
+          select: { role: true, organization: { select: { id: true, name: true, status: true } } },
+        },
+      },
+    });
+  }
+
+  async setUserStatus(
+    admin: AdminJwtPayload,
+    id: string,
+    input: UserStatusDto,
+    ipAddress?: string | null,
+  ) {
+    const user = await this.prisma.user.update({ where: { id }, data: { status: input.status } });
+    await this.audit.log({
+      admin,
+      action: "admin.user.status_changed",
+      resourceType: "User",
+      resourceId: id,
+      metadata: { status: input.status, reason: input.reason },
+      ipAddress,
+    });
+    return { id: user.id, status: user.status };
+  }
+
+  async resetUserPassword(
+    admin: AdminJwtPayload,
+    id: string,
+    input: ResetUserPasswordDto,
+    ipAddress?: string | null,
+  ) {
+    const passwordHash = await this.passwords.hash(input.newPassword);
+    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    await this.audit.log({
+      admin,
+      action: "admin.user.password_reset",
+      resourceType: "User",
+      resourceId: id,
+      metadata: { reason: input.reason },
+      ipAddress,
+    });
+    return { success: true };
+  }
+
+  agents(query: AdminListQueryDto) {
+    return this.prisma.agent.findMany({
+      where: {
+        deletedAt: null,
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q ? { name: { contains: query.q, mode: "insensitive" } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        createdAt: true,
+        organization: { select: { id: true, name: true } },
+        _count: { select: { calls: true, leads: true, appointments: true } },
+      },
+    });
+  }
+
+  async setAgentStatus(
+    admin: AdminJwtPayload,
+    id: string,
+    input: AgentStatusDto,
+    ipAddress?: string | null,
+  ) {
+    const agent = await this.prisma.agent.update({ where: { id }, data: { status: input.status } });
+    await this.audit.log({
+      admin,
+      action: "admin.agent.status_changed",
+      resourceType: "Agent",
+      resourceId: id,
+      metadata: { status: input.status, reason: input.reason },
+      ipAddress,
+    });
+    return { id: agent.id, status: agent.status };
+  }
+
+  calls(query: AdminListQueryDto) {
+    return this.prisma.call.findMany({
+      where: {
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q
+          ? {
+              OR: [
+                { twilioCallSid: { contains: query.q, mode: "insensitive" } },
+                { callerNumber: { contains: query.q } },
+                { calledNumber: { contains: query.q } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { startedAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        twilioCallSid: true,
+        direction: true,
+        status: true,
+        startedAt: true,
+        durationSeconds: true,
+        callerNumber: true,
+        calledNumber: true,
+        organization: { select: { id: true, name: true } },
+        agent: { select: { id: true, name: true } },
+        callRecordingId: true,
+        callTranscriptId: true,
+      },
+    });
+  }
+
+  subscriptions(query: AdminListQueryDto) {
+    return this.prisma.subscription.findMany({
+      where: {
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+      include: {
+        organization: { select: { id: true, name: true, status: true } },
+        billingCustomer: { select: { providerCustomerId: true, email: true } },
+      },
+    });
+  }
+
+  payments(query: AdminListQueryDto) {
+    return this.prisma.billingEvent.findMany({
+      where: {
+        eventType: { in: ["invoice.payment_succeeded", "invoice.payment_failed"] },
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        eventId: true,
+        eventType: true,
+        processed: true,
+        createdAt: true,
+        organization: { select: { id: true, name: true } },
+        payload: true,
+      },
+    });
+  }
+
+  knowledgeBases(query: AdminListQueryDto) {
+    return this.prisma.knowledgeBase.findMany({
+      where: {
+        deletedAt: null,
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.q ? { name: { contains: query.q, mode: "insensitive" } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        createdAt: true,
+        organization: { select: { id: true, name: true } },
+        _count: { select: { documents: true, knowledgeChunks: true } },
+      },
+    });
+  }
+
+  documents(query: AdminListQueryDto) {
+    return this.prisma.document.findMany({
+      where: {
+        deletedAt: null,
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.q ? { name: { contains: query.q, mode: "insensitive" } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        name: true,
+        fileSize: true,
+        uploadStatus: true,
+        processingStatus: true,
+        createdAt: true,
+        organization: { select: { id: true, name: true } },
+        knowledgeBase: { select: { id: true, name: true } },
+        _count: { select: { chunks: true } },
+      },
+    });
+  }
+
+  async deleteDocument(
+    admin: AdminJwtPayload,
+    id: string,
+    input: DeleteConfirmDto,
+    ipAddress?: string | null,
+  ) {
+    if (input.confirmation !== "DELETE")
+      throw new BadRequestException("DELETE confirmation required.");
+    const document = await this.prisma.document.update({
+      where: { id },
+      data: { deletedAt: new Date(), uploadStatus: "FAILED", processingStatus: "FAILED" },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.document.deleted",
+      resourceType: "Document",
+      resourceId: id,
+      metadata: { reason: input.reason },
+      ipAddress,
+    });
+    return document;
+  }
+
+  async changePlan(
+    admin: AdminJwtPayload,
+    organizationId: string,
+    input: AdminPlanOverrideDto,
+    ipAddress?: string | null,
+  ) {
+    const organization = await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { plan: input.plan },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.subscription.plan_override",
+      resourceType: "Organization",
+      resourceId: organizationId,
+      metadata: { plan: input.plan, reason: input.reason },
+      ipAddress,
+    });
+    return organization;
+  }
+
+  async applyOverride(
+    admin: AdminJwtPayload,
+    organizationId: string,
+    input: AdminFeatureOverrideDto,
+    ipAddress?: string | null,
+  ) {
+    const override = await this.prisma.organizationFeatureOverride.upsert({
+      where: { organizationId_feature: { organizationId, feature: input.feature } },
+      update: {
+        enabled: input.enabled,
+        limit: input.limit,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        metadata: { reason: input.reason },
+      },
+      create: {
+        organizationId,
+        feature: input.feature,
+        enabled: input.enabled,
+        limit: input.limit,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        metadata: { reason: input.reason },
+      },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.feature_override.applied",
+      resourceType: "OrganizationFeatureOverride",
+      resourceId: override.id,
+      metadata: { organizationId, feature: input.feature, reason: input.reason },
+      ipAddress,
+    });
+    return override;
+  }
+
+  async grantTrial(
+    admin: AdminJwtPayload,
+    organizationId: string,
+    input: GrantTrialDto,
+    ipAddress?: string | null,
+  ) {
+    const now = new Date();
+    const days = Math.max(1, Math.min(30, Number(input.days ?? 14)));
+    const organization = await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        plan: "STARTER",
+        status: "ACTIVE",
+        trialStatus: "ACTIVE",
+        trialStartsAt: now,
+        trialEndsAt: new Date(now.getTime() + days * 86_400_000),
+      },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.trial.granted",
+      resourceType: "Organization",
+      resourceId: organizationId,
+      metadata: { days, reason: input.reason },
+      ipAddress,
+    });
+    return organization;
+  }
+
+  tickets(query: AdminListQueryDto) {
+    return this.prisma.supportTicket.findMany({
+      where: {
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q ? { subject: { contains: query.q, mode: "insensitive" } } : {}),
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+      include: {
+        organization: { select: { id: true, name: true } },
+        user: { select: { id: true, email: true, firstName: true, lastName: true } },
+        assignedAdmin: { select: { id: true, email: true, firstName: true, lastName: true } },
+      },
+    });
+  }
+
+  async createTicket(
+    admin: AdminJwtPayload,
+    input: CreateSupportTicketDto,
+    ipAddress?: string | null,
+  ) {
+    const ticket = await this.prisma.supportTicket.create({
+      data: {
+        organizationId: input.organizationId,
+        userId: input.userId,
+        subject: input.subject.trim(),
+        priority: input.priority ?? "NORMAL",
+      },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.ticket.created",
+      resourceType: "SupportTicket",
+      resourceId: ticket.id,
+      metadata: { organizationId: input.organizationId },
+      ipAddress,
+    });
+    return ticket;
+  }
+
+  async updateTicket(
+    admin: AdminJwtPayload,
+    id: string,
+    input: UpdateSupportTicketDto,
+    ipAddress?: string | null,
+  ) {
+    const ticket = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        status: input.status,
+        priority: input.priority,
+        assignedAdminId: input.assignedAdminId,
+        metadata: input.reply
+          ? { lastReply: input.reply, repliedAt: new Date().toISOString() }
+          : undefined,
+      },
+    });
+    await this.audit.log({
+      admin,
+      action: "admin.ticket.updated",
+      resourceType: "SupportTicket",
+      resourceId: id,
+      metadata: input as unknown as Prisma.InputJsonValue,
+      ipAddress,
+    });
+    return ticket;
+  }
+
+  auditLogs(query: AdminListQueryDto) {
+    return this.prisma.adminAuditLog.findMany({
+      where: query.q
+        ? {
+            OR: [
+              { action: { contains: query.q, mode: "insensitive" } },
+              { resourceType: { contains: query.q, mode: "insensitive" } },
+              { resourceId: { contains: query.q, mode: "insensitive" } },
+            ],
+          }
+        : {},
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        adminUser: { select: { id: true, email: true, firstName: true, lastName: true } },
+      },
+    });
+  }
+
+  async search(query: string) {
+    const q = query.trim();
+    if (q.length < 2)
+      return {
+        organizations: [],
+        users: [],
+        agents: [],
+        calls: [],
+        subscriptions: [],
+        tickets: [],
+      };
+    const [organizations, users, agents, calls, subscriptions, tickets] = await Promise.all([
+      this.organizations({ q }),
+      this.users({ q }),
+      this.agents({ q }),
+      this.calls({ q }),
+      this.prisma.subscription.findMany({
+        where: {
+          OR: [
+            { providerSubscriptionId: { contains: q, mode: "insensitive" } },
+            { billingCustomer: { providerCustomerId: { contains: q, mode: "insensitive" } } },
+          ],
+        },
+        take: 20,
+        include: { organization: { select: { id: true, name: true } } },
+      }),
+      this.tickets({ q }),
+    ]);
+    return { organizations, users, agents, calls, subscriptions, tickets };
+  }
+
+  private async revenue() {
+    const rows = await this.prisma.$queryRaw<Array<{ value: number }>>`
+      SELECT COALESCE(SUM(NULLIF(payload #>> '{data,object,amount_paid}', '')::numeric), 0) / 100 AS value
+      FROM billing_events
+      WHERE "eventType" = 'invoice.payment_succeeded'
+    `;
+    return Number(rows[0]?.value ?? 0);
+  }
+
+  private adminSummary(admin: {
+    id: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+    role: "SUPER_ADMIN";
+  }) {
+    return {
+      id: admin.id,
+      email: admin.email,
+      firstName: admin.firstName,
+      lastName: admin.lastName,
+      role: admin.role,
+    };
+  }
+}

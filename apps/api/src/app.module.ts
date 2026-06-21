@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { LoggerModule } from "nestjs-pino";
 import { AnalyticsModule } from "./modules/analytics/analytics.module";
+import { AdminModule } from "./modules/admin/admin.module";
 import { AgentModule } from "./modules/agent/agent.module";
 import { AppointmentModule } from "./modules/appointment/appointment.module";
 import { AuthModule } from "./modules/auth/auth.module";
@@ -83,6 +84,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
     TenantModule,
     SecurityModule,
     LatencyMetricsModule,
+    AdminModule,
     AuthModule,
     UserModule,
     OrganizationModule,

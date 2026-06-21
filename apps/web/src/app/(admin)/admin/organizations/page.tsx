@@ -1,0 +1,20 @@
+import { AdminListPage } from "@/components/admin/admin-list-page";
+
+export default function AdminOrganizationsPage() {
+  return (
+    <AdminListPage
+      title="Organizations"
+      description="Search, inspect, suspend, activate, archive, and audit tenant organizations."
+      resource="organizations"
+      columns={[
+        { key: "name", label: "Name" },
+        { key: "slug", label: "Slug" },
+        { key: "plan", label: "Plan" },
+        { key: "status", label: "Status" },
+        { key: "_count.members", label: "Users" },
+        { key: "_count.agents", label: "Agents" },
+        { key: "_count.calls", label: "Calls" },
+      ]}
+    />
+  );
+}

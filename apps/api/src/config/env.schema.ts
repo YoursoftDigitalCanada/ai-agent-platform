@@ -15,6 +15,8 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16),
   JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
   JWT_REFRESH_EXPIRES_IN: z.string().default("30d"),
+  SUPER_ADMIN_EMAIL: z.string().email().optional().or(z.literal("")).default(""),
+  SUPER_ADMIN_PASSWORD: z.string().min(12).optional().or(z.literal("")).default(""),
   TWILIO_ACCOUNT_SID: z.string().optional().default(""),
   TWILIO_AUTH_TOKEN: z.string().optional().default(""),
   TWILIO_API_KEY: z.string().optional().default(""),
@@ -109,6 +111,10 @@ export const envConfig = () => {
       refreshSecret: env.JWT_REFRESH_SECRET,
       accessExpiresIn: env.JWT_ACCESS_EXPIRES_IN,
       refreshExpiresIn: env.JWT_REFRESH_EXPIRES_IN,
+    },
+    superAdmin: {
+      email: env.SUPER_ADMIN_EMAIL,
+      password: env.SUPER_ADMIN_PASSWORD,
     },
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID,

@@ -73,6 +73,29 @@ enum UserStatus {
   SUSPENDED
 }
 
+enum AdminRole {
+  SUPER_ADMIN
+}
+
+enum AdminUserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SupportTicketStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
 enum MemberRole {
   OWNER
   ADMIN
@@ -392,6 +415,7 @@ model Organization {
   analyticsDailyMetrics      AnalyticsDailyMetric[]
   analyticsAgentDailyMetrics AnalyticsAgentDailyMetric[]
   analyticsMetricSnapshots   AnalyticsMetricSnapshot[]
+  supportTickets             SupportTicket[]
 
   @@index([slug])
   @@index([status])
@@ -553,10 +577,51 @@ model User {
   sentInvitations     OrganizationInvitation[] @relation("OrganizationInvitationInviter")
   auditEvents         AuditEvent[]             @relation("AuditEventActor")
   uploadedDocuments   Document[]               @relation("DocumentUploader")
+  supportTickets      SupportTicket[]
 
   @@index([email])
   @@index([status])
   @@index([deletedAt])
+}
+
+model AdminUser {
+  id           String          @id @default(uuid())
+  email        String          @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         AdminRole       @default(SUPER_ADMIN)
+  status       AdminUserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  auditLogs       AdminAuditLog[]
+  assignedTickets SupportTicket[]
+
+  @@index([email])
+  @@index([status])
+  @@map("admin_users")
+}
+
+model AdminAuditLog {
+  id           String   @id @default(uuid())
+  adminUserId  String?
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     Json     @default("{}")
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  adminUser AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([adminUserId])
+  @@index([action])
+  @@index([resourceType])
+  @@index([resourceId])
+  @@index([createdAt])
+  @@map("admin_audit_logs")
 }
 
 model RefreshToken {
@@ -1662,6 +1727,31 @@ model LeadTimelineEvent {
   @@index([organizationId, type, createdAt])
   @@index([referenceType, referenceId])
   @@map("lead_timeline_events")
+}
+
+model SupportTicket {
+  id              String                @id @default(uuid())
+  organizationId  String
+  userId          String?
+  subject         String
+  status          SupportTicketStatus   @default(OPEN)
+  priority        SupportTicketPriority @default(NORMAL)
+  assignedAdminId String?
+  metadata        Json                  @default("{}")
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignedAdmin AdminUser?   @relation(fields: [assignedAdminId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([assignedAdminId])
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+  @@map("support_tickets")
 }
 
 model EmailQueue {

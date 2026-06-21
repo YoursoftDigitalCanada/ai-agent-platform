@@ -3,6 +3,7 @@ import { AdminService } from "./admin.service";
 
 describe("AdminService", () => {
   const prisma = {
+    $transaction: jest.fn(),
     adminUser: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -10,6 +11,8 @@ describe("AdminService", () => {
     organization: {
       update: jest.fn(),
     },
+    user: { update: jest.fn() },
+    refreshToken: { updateMany: jest.fn() },
   };
   const passwords = { verify: jest.fn(), hash: jest.fn() };
   const jwt = { signAsync: jest.fn() };
@@ -25,7 +28,12 @@ describe("AdminService", () => {
     audit as never,
   );
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.$transaction.mockImplementation((callback: (tx: typeof prisma) => unknown) =>
+      callback(prisma),
+    );
+  });
 
   it("logs in active super admins and writes an audit log", async () => {
     prisma.adminUser.findUnique.mockResolvedValue(adminFixture());

@@ -8,10 +8,14 @@ describe("JwtAuthGuard", () => {
   const config = {
     getOrThrow: jest.fn(() => "access-secret"),
   };
-  const guard = new JwtAuthGuard(jwt as never, config as never);
+  const prisma = {
+    organizationMember: { findFirst: jest.fn() },
+  };
+  const guard = new JwtAuthGuard(jwt as never, config as never, prisma as never);
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.organizationMember.findFirst.mockResolvedValue({ id: "member-1" });
   });
 
   it("attaches verified JWT payloads to the request", async () => {
@@ -51,6 +55,20 @@ describe("JwtAuthGuard", () => {
 
     await expect(
       guard.canActivate(contextFor(requestWithAuth("Bearer admin-token")) as never),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("rejects suspended users or organizations", async () => {
+    jwt.verifyAsync.mockResolvedValue({
+      userId: "user-1",
+      organizationId: "org-1",
+      email: "ada@example.com",
+      role: "OWNER",
+    });
+    prisma.organizationMember.findFirst.mockResolvedValue(null);
+
+    await expect(
+      guard.canActivate(contextFor(requestWithAuth("Bearer tenant-token")) as never),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

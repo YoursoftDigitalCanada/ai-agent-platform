@@ -207,9 +207,23 @@ export class AdminService {
     input: AdminStatusDto,
     ipAddress?: string | null,
   ) {
-    const organization = await this.prisma.organization.update({
-      where: { id },
-      data: { status: input.status },
+    const organization = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({
+        where: { id },
+        data: { status: input.status },
+      });
+      if (input.status === "SUSPENDED" || input.status === "ARCHIVED") {
+        await tx.refreshToken.updateMany({
+          where: {
+            revokedAt: null,
+            user: {
+              memberships: { some: { organizationId: id, deletedAt: null } },
+            },
+          },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return updated;
     });
     await this.audit.log({
       admin,
@@ -288,7 +302,16 @@ export class AdminService {
     input: UserStatusDto,
     ipAddress?: string | null,
   ) {
-    const user = await this.prisma.user.update({ where: { id }, data: { status: input.status } });
+    const user = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({ where: { id }, data: { status: input.status } });
+      if (input.status === "SUSPENDED") {
+        await tx.refreshToken.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return updated;
+    });
     await this.audit.log({
       admin,
       action: "admin.user.status_changed",

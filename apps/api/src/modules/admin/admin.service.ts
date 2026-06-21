@@ -10,6 +10,7 @@ import { JwtService } from "@nestjs/jwt";
 import type { Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { PasswordService } from "../../security/password.service";
+import { BillingService } from "../billing/billing.service";
 import { AdminAuditService } from "./admin-audit.service";
 import type { AdminJwtPayload } from "./admin.types";
 import type {
@@ -35,6 +36,7 @@ export class AdminService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly audit: AdminAuditService,
+    private readonly billing: BillingService,
   ) {}
 
   async login(input: AdminLoginDto, ipAddress?: string | null) {
@@ -522,19 +524,52 @@ export class AdminService {
     input: AdminPlanOverrideDto,
     ipAddress?: string | null,
   ) {
-    const organization = await this.prisma.organization.update({
-      where: { id: organizationId },
-      data: { plan: input.plan },
-    });
+    const result = await this.billing.adminChangePlan(organizationId, input.plan);
     await this.audit.log({
       admin,
       action: "admin.subscription.plan_override",
       resourceType: "Organization",
       resourceId: organizationId,
-      metadata: { plan: input.plan, reason: input.reason },
+      metadata: { plan: input.plan, reason: input.reason, pendingWebhook: true },
       ipAddress,
     });
-    return organization;
+    return result;
+  }
+
+  async cancelSubscription(
+    admin: AdminJwtPayload,
+    organizationId: string,
+    input: { mode?: "IMMEDIATE" | "PERIOD_END"; reason: string },
+    ipAddress?: string | null,
+  ) {
+    const result = await this.billing.adminCancel(organizationId, input.mode ?? "PERIOD_END");
+    await this.audit.log({
+      admin,
+      action: "admin.subscription.cancellation_requested",
+      resourceType: "Subscription",
+      resourceId: organizationId,
+      metadata: { mode: input.mode ?? "PERIOD_END", reason: input.reason, pendingWebhook: true },
+      ipAddress,
+    });
+    return result;
+  }
+
+  async resumeSubscription(
+    admin: AdminJwtPayload,
+    organizationId: string,
+    reason: string,
+    ipAddress?: string | null,
+  ) {
+    const result = await this.billing.adminResume(organizationId);
+    await this.audit.log({
+      admin,
+      action: "admin.subscription.resume_requested",
+      resourceType: "Subscription",
+      resourceId: organizationId,
+      metadata: { reason, pendingWebhook: true },
+      ipAddress,
+    });
+    return result;
   }
 
   async applyOverride(

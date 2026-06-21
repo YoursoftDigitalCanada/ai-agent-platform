@@ -137,7 +137,19 @@ export class BillingService {
 
   async changePlan(context: TenantContext, plan: Exclude<PlanType, "FREE">) {
     this.assertCanManage(context);
-    const subscription = await this.requireSubscription(context.organizationId);
+    return this.requestPlanChange(context.organizationId, plan, context.userId);
+  }
+
+  adminChangePlan(organizationId: string, plan: Exclude<PlanType, "FREE">) {
+    return this.requestPlanChange(organizationId, plan);
+  }
+
+  private async requestPlanChange(
+    organizationId: string,
+    plan: Exclude<PlanType, "FREE">,
+    actorUserId?: string,
+  ) {
+    const subscription = await this.requireSubscription(organizationId);
     if (!["ACTIVE", "TRIALING"].includes(subscription.status)) {
       throw new BadRequestException("Only an active subscription can change plans.");
     }
@@ -155,8 +167,8 @@ export class BillingService {
       throw error;
     }
     await this.billing.createAudit({
-      organizationId: context.organizationId,
-      actorUserId: context.userId,
+      organizationId,
+      actorUserId,
       action: "billing.plan_change_requested",
       entityType: "Subscription",
       entityId: subscription.id,
@@ -167,11 +179,23 @@ export class BillingService {
 
   async cancel(context: TenantContext, mode: "IMMEDIATE" | "PERIOD_END" = "PERIOD_END") {
     this.assertCanManage(context);
-    const subscription = await this.requireSubscription(context.organizationId);
+    return this.requestCancellation(context.organizationId, mode, context.userId);
+  }
+
+  adminCancel(organizationId: string, mode: "IMMEDIATE" | "PERIOD_END" = "PERIOD_END") {
+    return this.requestCancellation(organizationId, mode);
+  }
+
+  private async requestCancellation(
+    organizationId: string,
+    mode: "IMMEDIATE" | "PERIOD_END",
+    actorUserId?: string,
+  ) {
+    const subscription = await this.requireSubscription(organizationId);
     await this.provider.cancelSubscription(subscription.providerSubscriptionId, mode);
     await this.billing.createAudit({
-      organizationId: context.organizationId,
-      actorUserId: context.userId,
+      organizationId,
+      actorUserId,
       action:
         mode === "IMMEDIATE"
           ? "billing.immediate_cancellation_requested"
@@ -204,11 +228,19 @@ export class BillingService {
 
   async resume(context: TenantContext) {
     this.assertCanManage(context);
-    const subscription = await this.requireSubscription(context.organizationId);
+    return this.requestResume(context.organizationId, context.userId);
+  }
+
+  adminResume(organizationId: string) {
+    return this.requestResume(organizationId);
+  }
+
+  private async requestResume(organizationId: string, actorUserId?: string) {
+    const subscription = await this.requireSubscription(organizationId);
     await this.provider.resumeSubscription(subscription.providerSubscriptionId);
     await this.billing.createAudit({
-      organizationId: context.organizationId,
-      actorUserId: context.userId,
+      organizationId,
+      actorUserId,
       action: "billing.resume_requested",
       entityType: "Subscription",
       entityId: subscription.id,

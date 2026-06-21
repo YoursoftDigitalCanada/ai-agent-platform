@@ -18,9 +18,11 @@ import { AdminService } from "./admin.service";
 import type { AdminJwtPayload } from "./admin.types";
 import {
   AdminFeatureOverrideDto,
+  AdminCancelSubscriptionDto,
   AdminListQueryDto,
   AdminLoginDto,
   AdminPlanOverrideDto,
+  AdminResumeSubscriptionDto,
   AdminStatusDto,
   AgentStatusDto,
   CreateSupportTicketDto,
@@ -155,6 +157,26 @@ export class AdminController {
     @Req() request: FastifyRequest,
   ) {
     return this.admin.applyOverride(admin, organizationId, body, request.ip);
+  }
+
+  @Post("subscriptions/:organizationId/cancel")
+  cancelSubscription(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() body: AdminCancelSubscriptionDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.cancelSubscription(admin, organizationId, body, request.ip);
+  }
+
+  @Post("subscriptions/:organizationId/resume")
+  resumeSubscription(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() body: AdminResumeSubscriptionDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.resumeSubscription(admin, organizationId, body.reason, request.ip);
   }
 
   @Post("subscriptions/:organizationId/grant-trial")

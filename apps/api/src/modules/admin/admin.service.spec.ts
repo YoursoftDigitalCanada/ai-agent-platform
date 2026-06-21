@@ -20,12 +20,18 @@ describe("AdminService", () => {
     getOrThrow: jest.fn((key: string) => (key.includes("Secret") ? "secret" : "15m")),
   };
   const audit = { log: jest.fn() };
+  const billing = {
+    adminChangePlan: jest.fn(),
+    adminCancel: jest.fn(),
+    adminResume: jest.fn(),
+  };
   const service = new AdminService(
     prisma as never,
     passwords as never,
     jwt as never,
     config as never,
     audit as never,
+    billing as never,
   );
 
   beforeEach(() => {

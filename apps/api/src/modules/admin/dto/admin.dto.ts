@@ -90,9 +90,27 @@ export class ResetUserPasswordDto {
 }
 
 export class AdminPlanOverrideDto {
-  @IsIn(["FREE", "STARTER", "PRO", "AGENCY"])
-  plan!: "FREE" | "STARTER" | "PRO" | "AGENCY";
+  @IsIn(["STARTER", "PRO", "AGENCY"])
+  plan!: "STARTER" | "PRO" | "AGENCY";
 
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  reason!: string;
+}
+
+export class AdminCancelSubscriptionDto {
+  @IsOptional()
+  @IsIn(["IMMEDIATE", "PERIOD_END"])
+  mode?: "IMMEDIATE" | "PERIOD_END";
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  reason!: string;
+}
+
+export class AdminResumeSubscriptionDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)

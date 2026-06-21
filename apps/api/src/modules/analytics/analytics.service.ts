@@ -17,6 +17,7 @@ export class AnalyticsService {
       mode: "snapshot-driven",
       liveTableScans: false,
       cacheTtlSeconds: 60,
+      definitions: analyticsDefinitions(),
     };
   }
 
@@ -62,6 +63,7 @@ export class AnalyticsService {
     }, emptyTotals());
     const result = {
       range: { from: range.from.toISOString(), to: range.to.toISOString() },
+      definitions: analyticsDefinitions(),
       overview: {
         ...totals,
         conversionRate: totals.leads ? (totals.appointments / totals.leads) * 100 : 0,
@@ -164,9 +166,17 @@ export class AnalyticsService {
   private async auditGenerated(organizationId: string, range: { from: string; to: string }) {
     if (!this.redis.isAvailable) return;
     try {
-      const acquired = await this.redis.cache.set(`analytics:audit:${organizationId}`, "1", "EX", 3600, "NX");
+      const acquired = await this.redis.cache.set(
+        `analytics:audit:${organizationId}`,
+        "1",
+        "EX",
+        3600,
+        "NX",
+      );
       if (acquired) await this.repository.audit(organizationId, "analytics.generated", range);
-    } catch { /* analytics reads remain available */ }
+    } catch {
+      /* analytics reads remain available */
+    }
   }
   private async writeCache(key: string, value: unknown) {
     if (!this.redis.isAvailable) return;
@@ -199,6 +209,15 @@ function emptyTotals() {
     newCustomers: 0,
     returningCustomers: 0,
     repeatCallers: 0,
+  };
+}
+function analyticsDefinitions() {
+  return {
+    conversionRate:
+      "appointments / leads * 100 for the selected date range. Cancelled appointments and deleted leads are excluded. Qualified-lead and closed-deal conversion are separate future metrics.",
+    revenue:
+      "recognized cash revenue from verified Stripe invoice.payment_succeeded amount_paid events in the selected range. Proration credits and charges are represented by the Stripe invoice amount.",
+    mrr: "active subscription monthly recurring revenue snapshot from the current versioned billing-plan price.",
   };
 }
 function day(value: Date) {

@@ -144,18 +144,16 @@ export class AnalyticsAggregationService {
       where: { organizationId, id: { in: [...agentIds] } },
       select: { id: true, name: true },
     });
-    await Promise.all(
-      [...agentIds].map((agentId) =>
-        this.repository.upsertAgentDaily({
-          organizationId,
-          agentId,
-          agentName: names.find((x) => x.id === agentId)?.name ?? "Agent",
-          date: from,
-          calls: agentCalls.find((x) => x.agentId === agentId)?._count._all ?? 0,
-          appointments: agentAppointments.find((x) => x.agentId === agentId)?._count._all ?? 0,
-          leads: agentLeads.find((x) => x.agentId === agentId)?._count._all ?? 0,
-        }),
-      ),
+    await this.repository.replaceAgentDaily(
+      organizationId,
+      from,
+      [...agentIds].map((agentId) => ({
+        agentId,
+        agentName: names.find((x) => x.id === agentId)?.name ?? "Agent",
+        calls: agentCalls.find((x) => x.agentId === agentId)?._count._all ?? 0,
+        appointments: agentAppointments.find((x) => x.agentId === agentId)?._count._all ?? 0,
+        leads: agentLeads.find((x) => x.agentId === agentId)?._count._all ?? 0,
+      })),
     );
     await this.repository.audit(organizationId, "analytics.reconciliation_run", {
       date: from.toISOString(),

@@ -181,6 +181,11 @@ export interface UsageEventSummary {
 
 export interface AnalyticsDashboard {
   range: { from: string; to: string };
+  definitions: {
+    conversionRate: string;
+    revenue: string;
+    mrr: string;
+  };
   overview: {
     totalCalls: number;
     incomingCalls: number;

@@ -47,9 +47,10 @@ export class AnalyticsRepository {
         } as Prisma.AnalyticsDailyMetricUncheckedCreateInput,
         update: delta.update as Prisma.AnalyticsDailyMetricUncheckedUpdateInput,
       });
+      const next = applyNumericDelta(current, delta.numeric);
       await tx.analyticsDailyMetric.update({
         where: { id: current.id },
-        data: derived(current),
+        data: derived(next),
       });
       if (event.agentId && delta.agent) {
         await tx.analyticsAgentDailyMetric.upsert({
@@ -175,6 +176,27 @@ export class AnalyticsRepository {
     });
   }
 
+  async replaceAgentDaily(
+    organizationId: string,
+    date: Date,
+    rows: Array<{
+      agentId: string;
+      agentName: string;
+      calls: number;
+      appointments: number;
+      leads: number;
+    }>,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.analyticsAgentDailyMetric.deleteMany({ where: { organizationId, date } });
+      if (!rows.length) return;
+      await tx.analyticsAgentDailyMetric.createMany({
+        data: rows.map((row) => ({ organizationId, date, ...row })),
+        skipDuplicates: true,
+      });
+    });
+  }
+
   replaceSnapshot(input: {
     organizationId: string;
     metricKey: string;
@@ -263,7 +285,24 @@ function eventDelta(type: string, metadata: Prisma.JsonValue) {
   return { create, update, numeric, agent };
 }
 
-function derived(current: AnalyticsDailyMetric) {
+function applyNumericDelta(current: AnalyticsDailyMetric, delta: Record<string, number>) {
+  return {
+    ...current,
+    totalCalls: current.totalCalls + (delta.totalCalls ?? 0),
+    incomingCalls: current.incomingCalls + (delta.incomingCalls ?? 0),
+    outgoingCalls: current.outgoingCalls + (delta.outgoingCalls ?? 0),
+    appointments: current.appointments + (delta.appointments ?? 0),
+    leads: current.leads + (delta.leads ?? 0),
+    callDurationSeconds: current.callDurationSeconds + (delta.callDurationSeconds ?? 0),
+  };
+}
+
+function derived(
+  current: Pick<
+    AnalyticsDailyMetric,
+    "totalCalls" | "callDurationSeconds" | "leads" | "appointments"
+  >,
+) {
   const calls = current.totalCalls;
   const duration = current.callDurationSeconds;
   const leads = current.leads;

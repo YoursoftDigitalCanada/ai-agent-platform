@@ -32,6 +32,8 @@ describe("AnalyticsService", () => {
     expect(result.overview.totalCalls).toBe(3);
     expect(result.overview.conversionRate).toBe(40);
     expect(result.overview.averageCallDuration).toBe(100);
+    expect(result.definitions.conversionRate).toContain("appointments / leads");
+    expect(result.definitions.revenue).toContain("invoice.payment_succeeded");
     expect(repository.daily).toHaveBeenCalledWith("org-a", expect.any(Object));
   });
 

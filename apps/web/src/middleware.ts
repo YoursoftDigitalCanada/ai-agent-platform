@@ -8,8 +8,10 @@ export function middleware(request: NextRequest) {
   const isAdminPath = path === "/admin" || path.startsWith("/admin/") || path === "/admin-login";
   const isAdminHost = host === ADMIN_HOST || host === "localhost";
 
-  if (host === ADMIN_HOST && path === "/") {
-    return NextResponse.redirect(publicUrl(request, "/admin"));
+  if (host === ADMIN_HOST && !isAdminPath) {
+    return NextResponse.redirect(
+      publicUrl(request, path === "/login" ? "/admin-login" : "/admin"),
+    );
   }
 
   if (isAdminPath && !isAdminHost) {
@@ -26,5 +28,5 @@ function publicUrl(request: NextRequest, path: string) {
 }
 
 export const config = {
-  matcher: ["/", "/admin/:path*", "/admin-login"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|.*\\..*).*)"],
 };

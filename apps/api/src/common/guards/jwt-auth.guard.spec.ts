@@ -19,6 +19,7 @@ describe("JwtAuthGuard", () => {
       userId: "user-1",
       organizationId: "org-1",
       email: "ada@example.com",
+      role: "OWNER",
     });
     const request = requestWithAuth("Bearer token");
 
@@ -37,6 +38,19 @@ describe("JwtAuthGuard", () => {
 
     await expect(
       guard.canActivate(contextFor(requestWithAuth("Bearer expired-token")) as never),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("rejects super admin tokens on tenant APIs", async () => {
+    jwt.verifyAsync.mockResolvedValue({
+      adminUserId: "admin-1",
+      email: "admin@example.com",
+      role: "SUPER_ADMIN",
+      tokenUse: "admin",
+    });
+
+    await expect(
+      guard.canActivate(contextFor(requestWithAuth("Bearer admin-token")) as never),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

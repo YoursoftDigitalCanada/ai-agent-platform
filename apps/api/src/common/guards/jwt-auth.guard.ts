@@ -12,9 +12,7 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context
-      .switchToHttp()
-      .getRequest<FastifyRequest & { user?: unknown }>();
+    const request = context.switchToHttp().getRequest<FastifyRequest & { user?: unknown }>();
     const rawHeader = request.headers.authorization;
     const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
@@ -24,9 +22,19 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      request.user = await this.jwtService.verifyAsync<JwtPayload>(token, {
+      const payload = await this.jwtService.verifyAsync<JwtPayload & { tokenUse?: string }>(token, {
         secret: this.config.getOrThrow<string>("jwt.accessSecret"),
       });
+      if (
+        payload.tokenUse === "admin" ||
+        !payload.userId ||
+        !payload.organizationId ||
+        !payload.email ||
+        !["OWNER", "ADMIN", "MEMBER"].includes(payload.role)
+      ) {
+        throw new UnauthorizedException("Invalid tenant token");
+      }
+      request.user = payload;
     } catch {
       throw new UnauthorizedException("Invalid or expired token");
     }

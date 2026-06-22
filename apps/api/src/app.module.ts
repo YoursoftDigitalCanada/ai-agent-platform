@@ -38,6 +38,7 @@ import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
 import { PortRequestModule } from "./modules/port-request/port-request.module";
 import { CustomerModule } from "./modules/customer/customer.module";
 import { CustomerTimelineModule } from "./modules/customer-timeline/customer-timeline.module";
+import { CallSummaryModule } from "./modules/call-summary/call-summary.module";
 
 @Module({
   imports: [
@@ -117,6 +118,7 @@ import { CustomerTimelineModule } from "./modules/customer-timeline/customer-tim
     PortRequestModule,
     CustomerModule,
     CustomerTimelineModule,
+    CallSummaryModule,
     HealthModule,
   ],
 })

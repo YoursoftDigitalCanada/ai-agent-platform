@@ -31,6 +31,7 @@ export class RealtimeSessionRepository {
         call: {
           select: {
             organizationId: true,
+            callerNumber: true,
             agent: {
               select: {
                 id: true,
@@ -50,6 +51,29 @@ export class RealtimeSessionRepository {
           },
         },
       },
+    });
+  }
+
+  recentCustomerSummaries(
+    organizationId: string,
+    callerNumber: string,
+    excludeCallId: string,
+  ) {
+    return this.prisma.callSummary.findMany({
+      where: {
+        organizationId,
+        callId: { not: excludeCallId },
+        customerProfile: { phone: callerNumber },
+      },
+      select: {
+        summary: true,
+        intent: true,
+        outcome: true,
+        nextAction: true,
+        generatedAt: true,
+      },
+      orderBy: { generatedAt: "desc" },
+      take: 3,
     });
   }
 

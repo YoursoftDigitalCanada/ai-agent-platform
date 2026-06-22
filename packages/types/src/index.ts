@@ -38,6 +38,53 @@ export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
 export type PhoneNumberProvider = "TWILIO";
 export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
 export type CustomerLeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "BOOKED" | "CUSTOMER" | "LOST";
+export type CallSummarySentiment = "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+export type CallSummaryOutcome =
+  | "BOOKED_APPOINTMENT"
+  | "QUALIFIED_LEAD"
+  | "FOLLOW_UP_REQUIRED"
+  | "INFORMATION_PROVIDED"
+  | "TRANSFERRED"
+  | "UNRESOLVED"
+  | "OTHER";
+export interface AiCallSummary {
+  id: string;
+  organizationId: string;
+  customerProfileId: string;
+  callId: string;
+  conversationId: string | null;
+  transcriptId: string | null;
+  summary: string;
+  intent: string;
+  sentiment: CallSummarySentiment;
+  outcome: CallSummaryOutcome;
+  nextAction: string | null;
+  followUpRequired: boolean;
+  confidenceScore: number;
+  summaryVersion: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostMicros: number;
+  generatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  customerProfile?: { id: string; name: string; phone: string | null; email: string | null };
+  call?: {
+    id: string;
+    callerNumber: string;
+    calledNumber: string;
+    startedAt: string;
+    agent: { id: string; name: string };
+  };
+}
+export interface CallSummaryListResponse {
+  total: number;
+  page: number;
+  limit: number;
+  data: AiCallSummary[];
+}
 export type CustomerTimelineEventType =
   | "CUSTOMER_CREATED"
   | "CALL_RECEIVED"
@@ -262,7 +309,11 @@ export type UsageResource =
   | "CUSTOMER_PROFILES_CREATED"
   | "CUSTOMER_PROFILES_UPDATED"
   | "TIMELINE_WRITES"
-  | "TIMELINE_READS";
+  | "TIMELINE_READS"
+  | "AI_SUMMARY_GENERATIONS"
+  | "AI_SUMMARY_INPUT_TOKENS"
+  | "AI_SUMMARY_OUTPUT_TOKENS"
+  | "AI_SUMMARY_COST_MICROS";
 
 export interface UsageResourceSummary {
   used: number;

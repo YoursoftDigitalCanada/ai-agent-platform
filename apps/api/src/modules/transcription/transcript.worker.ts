@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Queue, Worker, type Job } from "bullmq";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Prisma } from "../../../generated/prisma";
 import { OpenAiProvider } from "../openai/openai.provider";
+import { SummaryGenerationWorker } from "../call-summary/summary-generation.worker";
 import { StorageService } from "../storage/storage.service";
 import { TranscriptRepository } from "./repositories/transcript.repository";
 import { SpeakerSegmentationService } from "./speaker-segmentation.service";
@@ -32,6 +33,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
     private readonly ai: OpenAiProvider,
     private readonly segmentation: SpeakerSegmentationService,
     private readonly summaries: TranscriptSummaryService,
+    @Optional() private readonly callSummaries?: SummaryGenerationWorker,
   ) {}
 
   onModuleInit() {
@@ -160,6 +162,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
           processingTimeMs: Date.now() - started,
         } as Prisma.InputJsonValue,
       });
+      await this.callSummaries?.enqueueForTranscript(job.organizationId, job.transcriptId);
     } catch (error) {
       await this.transcripts.markFailed(
         job.organizationId,

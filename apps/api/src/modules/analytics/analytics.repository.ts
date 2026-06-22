@@ -108,7 +108,13 @@ export class AnalyticsRepository {
         organizationId,
         metricDate: { gte: range.from, lt: range.to },
         eventType: {
-          in: ["LEAD_CREATED", "APPOINTMENT_CREATED", "SMS_SENT", "SUBSCRIPTION_UPDATED"],
+          in: [
+            "LEAD_CREATED",
+            "APPOINTMENT_CREATED",
+            "SMS_SENT",
+            "AI_SUMMARY_GENERATED",
+            "SUBSCRIPTION_UPDATED",
+          ],
         },
       },
       select: {

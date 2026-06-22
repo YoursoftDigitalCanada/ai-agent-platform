@@ -27,6 +27,7 @@ export class RealtimeAgentContextService {
       organizationId: callSession.organizationId,
       callId: callSession.callId,
       callSessionId: callSession.id,
+      callerNumber: callSession.call.callerNumber,
       agentId: agent.id,
       agentName: agent.name,
       agentUpdatedAt: agent.updatedAt?.toISOString(),
@@ -42,13 +43,35 @@ export class RealtimeAgentContextService {
     return context;
   }
 
-  async memoryInstructions(context: TenantContext, conversationId: string) {
-    const memory = await this.memory.getPromptMemory(context, conversationId);
+  async memoryInstructions(
+    context: TenantContext,
+    conversationId: string,
+    realtime?: RealtimeAgentContext,
+  ) {
+    const [memory, priorSummaries] = await Promise.all([
+      this.memory.getPromptMemory(context, conversationId),
+      realtime?.callerNumber
+        ? this.sessions.recentCustomerSummaries(
+            context.organizationId,
+            realtime.callerNumber,
+            realtime.callId,
+          )
+        : Promise.resolve([]),
+    ]);
     const facts = memory.facts.map((fact) => `${fact.factKey}: ${fact.factValue}`).join("\n");
+    const priorCalls = priorSummaries
+      .map(
+        (summary) =>
+          `${summary.generatedAt.toISOString()}: ${summary.summary} Intent: ${summary.intent}. Outcome: ${summary.outcome}.${summary.nextAction ? ` Next action: ${summary.nextAction}` : ""}`,
+      )
+      .join("\n");
 
     return [
       memory.summary ? `Conversation memory:\n${memory.summary}` : "",
       facts ? `Known facts:\n${facts}` : "",
+      priorCalls
+        ? `Recent customer call context:\n${priorCalls}\nUse this only for relevant personalization. Do not assume old details are still current.`
+        : "",
     ]
       .filter(Boolean)
       .join("\n\n");

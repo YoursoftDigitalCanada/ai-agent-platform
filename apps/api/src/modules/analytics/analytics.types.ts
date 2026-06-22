@@ -7,6 +7,7 @@ export type AnalyticsEventType =
   | "APPOINTMENT_CREATED"
   | "SMS_SENT"
   | "AI_RESPONSE"
+  | "AI_SUMMARY_GENERATED"
   | "TOOL_EXECUTION"
   | "BILLING_PAYMENT"
   | "SUBSCRIPTION_UPDATED";

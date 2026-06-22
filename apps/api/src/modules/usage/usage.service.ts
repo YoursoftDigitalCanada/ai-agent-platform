@@ -152,6 +152,7 @@ export class UsageService {
       portRequests,
       completedPorts,
       failedPorts,
+      callSummaries,
     ] = await Promise.all([
       prisma.agent.count({ where: { organizationId, deletedAt: null } }),
       prisma.call.groupBy({
@@ -209,6 +210,18 @@ export class UsageService {
       prisma.portRequest.count({
         where: { organizationId, status: { in: ["FAILED", "REJECTED"] } },
       }),
+      prisma.callSummary.aggregate({
+        where: {
+          organizationId,
+          generatedAt: { gte: period.start, lt: period.end },
+        },
+        _count: { _all: true },
+        _sum: {
+          inputTokens: true,
+          outputTokens: true,
+          estimatedCostMicros: true,
+        },
+      }),
     ]);
     const callSeconds = calls.reduce((sum, row) => sum + (row._sum.durationSeconds ?? 0), 0);
     const values: Partial<Record<UsageResource, number>> = {
@@ -229,6 +242,10 @@ export class UsageService {
       PORT_REQUESTS: portRequests,
       COMPLETED_PORTS: completedPorts,
       FAILED_PORTS: failedPorts,
+      AI_SUMMARY_GENERATIONS: callSummaries._count._all,
+      AI_SUMMARY_INPUT_TOKENS: callSummaries._sum.inputTokens ?? 0,
+      AI_SUMMARY_OUTPUT_TOKENS: callSummaries._sum.outputTokens ?? 0,
+      AI_SUMMARY_COST_MICROS: callSummaries._sum.estimatedCostMicros ?? 0,
     };
     await Promise.all(
       Object.entries(values).map(([resourceType, value]) =>

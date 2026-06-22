@@ -152,6 +152,11 @@ export class AdminController {
     return this.admin.calls(query);
   }
 
+  @Get("call-summaries")
+  callSummaries(@Query() query: AdminListQueryDto & { sentiment?: string; outcome?: string }) {
+    return this.admin.callSummaries(query);
+  }
+
   @Get("phone-numbers")
   phoneNumbers(@Query() query: AdminListQueryDto) {
     return this.admin.phoneNumbers(query);

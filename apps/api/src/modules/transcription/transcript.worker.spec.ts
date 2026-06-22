@@ -32,6 +32,7 @@ describe("TranscriptWorker", () => {
     ]),
   };
   const summaries = { generate: jest.fn().mockResolvedValue("Caller greeted the agent.") };
+  const callSummaries = { enqueueForTranscript: jest.fn().mockResolvedValue(true) };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -66,6 +67,7 @@ describe("TranscriptWorker", () => {
       ai as never,
       segmentation as never,
       summaries as never,
+      callSummaries as never,
     );
 
     await worker.process({
@@ -85,6 +87,7 @@ describe("TranscriptWorker", () => {
         wordCount: 3,
       }),
     );
+    expect(callSummaries.enqueueForTranscript).toHaveBeenCalledWith("org-1", "transcript-1");
   });
 
   it("does no work when another worker already claimed the transcript", async () => {

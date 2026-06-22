@@ -41,6 +41,12 @@ export default function CallDetailsPage() {
     queryKey: ["voice-call-timeline", params.id],
     queryFn: () => authApi.callTimeline(params.id),
   });
+  const summary = useQuery({
+    queryKey: ["voice-call-summary", params.id],
+    queryFn: () => authApi.callSummary(params.id),
+    refetchInterval: (query) =>
+      call.data?.status === "COMPLETED" && !query.state.data ? 5000 : false,
+  });
   const realtimeSessions = useQuery({
     queryKey: ["voice-call-realtime-sessions", params.id],
     queryFn: () => authApi.callRealtimeSessions(params.id),
@@ -153,6 +159,51 @@ export default function CallDetailsPage() {
               />
               <Detail label="Created" value={new Date(call.data.createdAt).toLocaleString()} />
             </div>
+          </section>
+
+          <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-center gap-3">
+              <Sparkles className="h-5 w-5 text-violet-500" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-semibold">AI Call Summary</h2>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Generated asynchronously from the completed transcript.
+                </p>
+              </div>
+            </div>
+            {summary.isLoading ? <SkeletonBlock className="mt-6 h-32" /> : null}
+            {!summary.isLoading && !summary.data ? (
+              <p className="mt-6 text-sm text-zinc-500">
+                Summary will appear after transcription and background processing complete.
+              </p>
+            ) : null}
+            {summary.data ? (
+              <div className="mt-6 space-y-5">
+                <p className="max-w-4xl text-sm leading-6 text-zinc-700 dark:text-zinc-300">
+                  {summary.data.summary}
+                </p>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <Detail label="Intent" value={summary.data.intent} />
+                  <Detail label="Sentiment" value={summary.data.sentiment} />
+                  <Detail label="Outcome" value={formatEventType(summary.data.outcome)} />
+                  <Detail
+                    label="Confidence"
+                    value={`${Math.round(summary.data.confidenceScore * 100)}%`}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Detail label="Next Action" value={summary.data.nextAction ?? "No action required"} />
+                  <Detail
+                    label="Follow-up"
+                    value={summary.data.followUpRequired ? "Required" : "Not required"}
+                  />
+                </div>
+                <p className="text-xs text-zinc-500">
+                  {summary.data.model} · {summary.data.summaryVersion} ·{" "}
+                  {new Date(summary.data.generatedAt).toLocaleString()}
+                </p>
+              </div>
+            ) : null}
           </section>
 
           <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">

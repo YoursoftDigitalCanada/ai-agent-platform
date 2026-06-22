@@ -4,6 +4,7 @@ export interface RealtimeAgentContext {
   organizationId: string;
   callId: string;
   callSessionId: string;
+  callerNumber?: string;
   agentId: string;
   agentName: string;
   agentUpdatedAt?: string;

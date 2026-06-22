@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
+import { CallSummaryModule } from "../call-summary/call-summary.module";
 import { OpenAiModule } from "../openai/openai.module";
 import { StorageModule } from "../storage/storage.module";
 import { TenantModule } from "../tenant/tenant.module";
@@ -12,7 +13,7 @@ import { TranscriptWorker } from "./transcript.worker";
 import { TranscriptionService } from "./transcription.service";
 
 @Module({
-  imports: [AuthModule, TenantModule, StorageModule, OpenAiModule],
+  imports: [AuthModule, TenantModule, StorageModule, OpenAiModule, CallSummaryModule],
   controllers: [TranscriptController],
   providers: [
     TranscriptionService,

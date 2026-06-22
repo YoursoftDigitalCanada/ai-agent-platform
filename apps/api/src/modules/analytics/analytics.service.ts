@@ -240,6 +240,7 @@ function activityTitle(type: string) {
         LEAD_CREATED: "New lead",
         APPOINTMENT_CREATED: "Appointment booked",
         SMS_SENT: "SMS sent",
+        AI_SUMMARY_GENERATED: "AI call summary generated",
         SUBSCRIPTION_UPDATED: "Subscription updated",
       } as Record<string, string>
     )[type] ?? "Activity"
@@ -253,5 +254,8 @@ function safeActivityMetadata(value: unknown) {
     status: typeof row.status === "string" ? row.status : undefined,
     agentName: typeof row.agentName === "string" ? row.agentName : undefined,
     plan: typeof row.plan === "string" ? row.plan : undefined,
+    intent: typeof row.intent === "string" ? row.intent : undefined,
+    sentiment: typeof row.sentiment === "string" ? row.sentiment : undefined,
+    outcome: typeof row.outcome === "string" ? row.outcome : undefined,
   };
 }

@@ -14,6 +14,7 @@ import {
   Receipt,
   Search,
   ShieldCheck,
+  Sparkles,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -29,6 +30,7 @@ const nav = [
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/agents", label: "Agents", icon: Bot },
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
+  { href: "/admin/call-summaries", label: "AI Summaries", icon: Sparkles },
   { href: "/admin/phone-numbers", label: "Numbers", icon: PhoneCall },
   { href: "/admin/external-numbers", label: "Forwarding", icon: PhoneForwarded },
   { href: "/admin/port-requests", label: "Port Requests", icon: PhoneCall },

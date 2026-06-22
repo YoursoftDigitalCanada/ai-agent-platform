@@ -14,6 +14,10 @@ import type {
   UsageSummary,
   UsageEventSummary,
   AnalyticsDashboard,
+  AiCallSummary,
+  CallSummaryListResponse,
+  CallSummaryOutcome,
+  CallSummarySentiment,
   CallDetails,
   CallRecordingDetails,
   CallRecordingDownloadAccess,
@@ -767,6 +771,15 @@ export const authApi = {
   },
   callTimeline(callId: string) {
     return apiRequest<CallTimelineResponse>(`/voice/calls/${callId}/timeline`);
+  },
+  callSummary(callId: string) {
+    return apiRequest<AiCallSummary | null>(`/calls/${callId}/summary`);
+  },
+  callSummaries(query: { page?: number; limit?: number; search?: string; sentiment?: CallSummarySentiment; outcome?: CallSummaryOutcome } = {}) {
+    return apiRequest<CallSummaryListResponse>(`/call-summaries${toQuerySuffix(query)}`);
+  },
+  customerSummaries(customerId: string, limit = 25) {
+    return apiRequest<AiCallSummary[]>(`/customers/${customerId}/summaries?limit=${limit}`);
   },
   async exportCalls(query: CallListQuery = {}, format: CallExportFormat = "csv") {
     const response = await fetchWithAuth(

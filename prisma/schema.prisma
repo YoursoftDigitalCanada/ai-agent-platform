@@ -80,6 +80,26 @@ enum UsageResource {
   CUSTOMER_PROFILES_UPDATED
   TIMELINE_WRITES
   TIMELINE_READS
+  AI_SUMMARY_GENERATIONS
+  AI_SUMMARY_INPUT_TOKENS
+  AI_SUMMARY_OUTPUT_TOKENS
+  AI_SUMMARY_COST_MICROS
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
+
+enum Outcome {
+  BOOKED_APPOINTMENT
+  QUALIFIED_LEAD
+  FOLLOW_UP_REQUIRED
+  INFORMATION_PROVIDED
+  TRANSFERRED
+  UNRESOLVED
+  OTHER
 }
 
 enum CustomerLeadStatus {
@@ -488,6 +508,7 @@ model Organization {
   portDocuments              PortDocument[]
   customerProfiles           CustomerProfile[]
   customerTimelineEvents     CustomerTimelineEvent[]
+  callSummaries              CallSummary[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -1195,6 +1216,7 @@ model Call {
   realtimeSessions    RealtimeSession[]
   recordings          CallRecording[]
   transcripts         CallTranscript[]
+  summary             CallSummary?
   toolExecutions      ToolExecution[]
   appointmentRequests AppointmentRequest[]
   appointments        Appointment[]
@@ -1304,6 +1326,7 @@ model CallTranscript {
   conversation  Conversation?           @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   segments      CallTranscriptSegment[]
   callLogs      Call[]                  @relation("CallLatestTranscript")
+  summaries     CallSummary[]
 
   @@index([organizationId])
   @@index([callId])
@@ -1312,6 +1335,45 @@ model CallTranscript {
   @@index([createdAt])
   @@index([organizationId, status, createdAt])
   @@map("call_transcripts")
+}
+
+model CallSummary {
+  id                  String    @id @default(uuid())
+  organizationId      String
+  customerProfileId   String
+  callId              String    @unique
+  conversationId      String?
+  transcriptId        String?
+  summary             String    @db.Text
+  intent              String
+  sentiment           Sentiment
+  outcome             Outcome
+  nextAction          String?   @db.Text
+  followUpRequired    Boolean   @default(false)
+  confidenceScore     Float
+  summaryVersion      String
+  model               String
+  inputTokens         Int       @default(0)
+  outputTokens        Int       @default(0)
+  totalTokens         Int       @default(0)
+  estimatedCostMicros Int       @default(0)
+  generatedAt         DateTime
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  call            Call            @relation(fields: [callId], references: [id], onDelete: Cascade)
+  conversation    Conversation?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  transcript      CallTranscript? @relation(fields: [transcriptId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([customerProfileId])
+  @@index([callId])
+  @@index([generatedAt])
+  @@index([intent])
+  @@index([sentiment])
+  @@map("call_summaries")
 }
 
 model CallTranscriptSegment {
@@ -1617,6 +1679,7 @@ model Conversation {
   memoryFacts         MemoryFact[]
   realtimeSession     RealtimeSession?
   callTranscripts     CallTranscript[]
+  callSummaries       CallSummary[]
   callLogs            Call[]               @relation("CallConversation")
   toolExecutions      ToolExecution[]
   appointmentRequests AppointmentRequest[]
@@ -1907,6 +1970,7 @@ model CustomerProfile {
   organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact        Contact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
   timelineEvents CustomerTimelineEvent[]
+  callSummaries  CallSummary[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])

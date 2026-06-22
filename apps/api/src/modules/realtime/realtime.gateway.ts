@@ -105,7 +105,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     try {
       const memoryStartedAt = this.metrics.now();
       const memoryPromise = this.agentContext
-        .memoryInstructions(created.tenant, created.conversationId)
+        .memoryInstructions(created.tenant, created.conversationId, context)
         .finally(() => this.metrics.observe("startup_memory_ms", memoryStartedAt));
       const toolsStartedAt = this.metrics.now();
       const toolsPromise = this.toolRegistry

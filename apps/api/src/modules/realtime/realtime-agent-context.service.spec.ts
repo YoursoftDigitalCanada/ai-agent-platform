@@ -4,6 +4,7 @@ import { mapRealtimeVoice, RealtimeAgentContextService } from "./realtime-agent-
 describe("RealtimeAgentContextService", () => {
   const sessions = {
     findCallSessionByStreamSid: jest.fn(),
+    recentCustomerSummaries: jest.fn(),
   };
   const memory = {
     getPromptMemory: jest.fn(),
@@ -21,6 +22,7 @@ describe("RealtimeAgentContextService", () => {
       organizationId: "org-1",
       call: {
         organizationId: "org-1",
+        callerNumber: "+14165550100",
         agent: {
           id: "agent-1",
           name: "Reception",
@@ -38,10 +40,49 @@ describe("RealtimeAgentContextService", () => {
       expect.objectContaining({
         organizationId: "org-1",
         callId: "call-1",
+        callerNumber: "+14165550100",
         agentId: "agent-1",
         voice: "coral",
         knowledgeBaseIds: ["kb-1"],
       }),
+    );
+  });
+
+  it("injects bounded prior call summaries for a returning caller", async () => {
+    memory.getPromptMemory.mockResolvedValue({ summary: "", facts: [] });
+    sessions.recentCustomerSummaries.mockResolvedValue([
+      {
+        summary: "Customer requested a roof inspection.",
+        intent: "Roof inspection",
+        outcome: "BOOKED_APPOINTMENT",
+        nextAction: "Visit scheduled Tuesday.",
+        generatedAt: new Date("2026-06-20T10:00:00Z"),
+      },
+    ]);
+
+    const instructions = await service.memoryInstructions(
+      { organizationId: "org-1" } as never,
+      "conversation-2",
+      {
+        organizationId: "org-1",
+        callId: "call-2",
+        callSessionId: "session-2",
+        callerNumber: "+14165550100",
+        agentId: "agent-1",
+        agentName: "Reception",
+        systemPrompt: "Be helpful.",
+        language: "English",
+        voice: "coral",
+        knowledgeBaseIds: [],
+      },
+    );
+
+    expect(instructions).toContain("Recent customer call context");
+    expect(instructions).toContain("roof inspection");
+    expect(sessions.recentCustomerSummaries).toHaveBeenCalledWith(
+      "org-1",
+      "+14165550100",
+      "call-2",
     );
   });
 

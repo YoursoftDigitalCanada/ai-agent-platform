@@ -21,6 +21,7 @@ import { CommunicationService } from "../communication/communication.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
 
 @Injectable()
 export class AppointmentService {
@@ -34,6 +35,7 @@ export class AppointmentService {
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customers?: CustomerResolverService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -89,6 +91,7 @@ export class AppointmentService {
     await this.trackAppointment(context.organizationId, appointment.id);
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
+    if (appointment.contactId) await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: appointment.contactId, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
     return toAppointmentResponse(appointment);
   }
 
@@ -218,6 +221,7 @@ export class AppointmentService {
     await this.trackAppointment(context.organizationId, appointment.id);
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
+    await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: contact.id, name: input.customerName, phone: input.phone, email: input.email, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
     return {
       appointment,
       message: appointmentSuccessMessage(appointment),

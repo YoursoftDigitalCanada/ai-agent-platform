@@ -83,6 +83,7 @@ import type {
   ExternalNumberVerificationMethod,
   PortRequest,
   CreatePortRequestInput,
+  CustomerProfile,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -746,6 +747,12 @@ export const authApi = {
   portLoaDownload(id: string) {
     return apiRequest<{ url: string; expiresInSeconds: number }>(`/voice/port-requests/${id}/loa/download`);
   },
+  customers(search?: string) {
+    return apiRequest<CustomerProfile[]>(`/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`);
+  },
+  customer(id: string) { return apiRequest<CustomerProfile>(`/customers/${id}`); },
+  createCustomer(input: Partial<CustomerProfile> & { name: string }) { return apiRequest<CustomerProfile>("/customers", { method: "POST", body: JSON.stringify(input) }); },
+  updateCustomer(id: string, input: Partial<CustomerProfile>) { return apiRequest<CustomerProfile>(`/customers/${id}`, { method: "PATCH", body: JSON.stringify(input) }); },
   calls(query: CallListQuery = {}) {
     return apiRequest<CallListResponse>(`/voice/calls${toQuerySuffix(query)}`);
   },

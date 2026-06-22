@@ -76,6 +76,17 @@ enum UsageResource {
   PORT_REQUESTS
   COMPLETED_PORTS
   FAILED_PORTS
+  CUSTOMER_PROFILES_CREATED
+  CUSTOMER_PROFILES_UPDATED
+}
+
+enum CustomerLeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  BOOKED
+  CUSTOMER
+  LOST
 }
 
 enum PortRequestStatus {
@@ -441,6 +452,7 @@ model Organization {
   externalPhoneNumbers       ExternalPhoneNumber[]
   portRequests               PortRequest[]
   portDocuments              PortDocument[]
+  customerProfiles           CustomerProfile[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -1823,6 +1835,7 @@ model Contact {
   leads                Lead[]
   appointments         Appointment[]
   communicationThreads CommunicationThread[]
+  customerProfile      CustomerProfile?
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -1832,6 +1845,41 @@ model Contact {
   @@index([email])
   @@index([deletedAt])
   @@map("contacts")
+}
+
+model CustomerProfile {
+  id                  String             @id @default(uuid())
+  organizationId      String
+  contactId           String             @unique
+  name                String
+  phone               String?
+  email               String?
+  company             String?
+  address             Json?
+  totalCalls          Int                @default(0)
+  totalAppointments   Int                @default(0)
+  totalConversations  Int                @default(0)
+  totalMessages       Int                @default(0)
+  totalAiInteractions Int                @default(0)
+  leadStatus          CustomerLeadStatus @default(NEW)
+  lastContactAt       DateTime?
+  firstSeenAt         DateTime           @default(now())
+  lastSeenAt          DateTime           @default(now())
+  notes               String?            @db.Text
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, phone])
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([organizationId, lastContactAt])
+  @@index([phone])
+  @@index([email])
+  @@index([leadStatus])
+  @@map("customer_profiles")
 }
 
 model CommunicationThread {

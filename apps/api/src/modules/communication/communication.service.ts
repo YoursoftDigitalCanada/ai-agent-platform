@@ -7,6 +7,7 @@ import { CommunicationThreadService } from "./communication-thread.service";
 import { MessageRepository } from "./repositories/message.repository";
 import { SmsQueueService } from "./sms-queue.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
 
 @Injectable()
 export class CommunicationService {
@@ -16,6 +17,7 @@ export class CommunicationService {
     private readonly queue: SmsQueueService,
     private readonly redis: RedisService,
     @Optional() private readonly gates?: FeatureGateService,
+    @Optional() private readonly customers?: CustomerResolverService,
   ) {}
 
   async send(
@@ -79,6 +81,8 @@ export class CommunicationService {
       { organizationId: context.organizationId, messageId: message.id },
       input.delayMs ?? 0,
     );
+    const contactId = existingThread?.contactId ?? (await this.messages.findThread(context.organizationId, threadId))?.contactId;
+    if (contactId) await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId, phone, interaction: "MESSAGE" });
     return {
       messageId: message.id,
       threadId,

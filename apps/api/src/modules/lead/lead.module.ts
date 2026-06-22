@@ -7,9 +7,10 @@ import { LeadController } from "./lead.controller";
 import { LeadService } from "./lead.service";
 import { LeadTimelineService } from "./lead-timeline.service";
 import { LeadRepository } from "./repositories/lead.repository";
+import { CustomerModule } from "../customer/customer.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, CommunicationModule],
+  imports: [AuthModule, TenantModule, CommunicationModule, CustomerModule],
   controllers: [LeadController],
   providers: [LeadRepository, ContactResolver, LeadTimelineService, LeadService],
   exports: [LeadService, LeadTimelineService],

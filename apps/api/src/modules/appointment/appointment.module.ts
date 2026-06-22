@@ -13,9 +13,10 @@ import { LocalAppointmentProvider } from "./local-appointment.provider";
 import { AppointmentRepository } from "./repositories/appointment.repository";
 import { CommunicationModule } from "../communication/communication.module";
 import { BillingModule } from "../billing/billing.module";
+import { CustomerModule } from "../customer/customer.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, CommunicationModule, BillingModule],
+  imports: [AuthModule, TenantModule, CommunicationModule, BillingModule, CustomerModule],
   controllers: [AppointmentController, AvailabilityController],
   providers: [
     AppointmentRepository,

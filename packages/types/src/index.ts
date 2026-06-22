@@ -37,6 +37,11 @@ export type WidgetPosition = "BOTTOM_RIGHT" | "BOTTOM_LEFT";
 export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
 export type PhoneNumberProvider = "TWILIO";
 export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
+export type CustomerLeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "BOOKED" | "CUSTOMER" | "LOST";
+export interface CustomerProfile {
+  id: string; organizationId: string; contactId: string; name: string; phone: string | null; email: string | null; company: string | null; address: Record<string, string> | null; leadStatus: CustomerLeadStatus; notes: string | null; totalCalls: number; totalAppointments: number; totalConversations: number; totalMessages: number; totalAiInteractions: number; firstSeenAt: string; lastSeenAt: string; lastContactAt: string | null; createdAt: string; updatedAt: string;
+  contact?: { leads: unknown[]; appointments: Array<{ id: string; title: string; status: string; startTime: string }>; communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }> };
+}
 export type PortRequestStatus =
   | "PENDING"
   | "DOCUMENT_REQUIRED"

@@ -210,6 +210,14 @@ export class AdminService {
     });
   }
 
+  customers(query: AdminListQueryDto) {
+    return this.prisma.customerProfile.findMany({
+      where: query.q ? { OR: [{ name: { contains: query.q, mode: "insensitive" } }, { phone: { contains: query.q, mode: "insensitive" } }, { email: { contains: query.q, mode: "insensitive" } }, { company: { contains: query.q, mode: "insensitive" } }] } : {},
+      include: { organization: { select: { id: true, name: true } }, contact: { include: { leads: true, appointments: true, communicationThreads: true } } },
+      orderBy: { lastContactAt: "desc" }, take: 250,
+    });
+  }
+
   async organizationDetails(id: string) {
     const organization = await this.prisma.organization.findUnique({
       where: { id },

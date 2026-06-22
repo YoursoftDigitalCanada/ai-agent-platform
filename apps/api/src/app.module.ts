@@ -36,6 +36,7 @@ import { RedisModule } from "./redis/redis.module";
 import { SecurityModule } from "./security/security.module";
 import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
 import { PortRequestModule } from "./modules/port-request/port-request.module";
+import { CustomerModule } from "./modules/customer/customer.module";
 
 @Module({
   imports: [
@@ -113,6 +114,7 @@ import { PortRequestModule } from "./modules/port-request/port-request.module";
     WidgetModule,
     AppointmentModule,
     PortRequestModule,
+    CustomerModule,
     HealthModule,
   ],
 })

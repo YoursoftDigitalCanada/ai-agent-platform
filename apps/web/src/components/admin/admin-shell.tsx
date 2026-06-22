@@ -26,6 +26,7 @@ const nav = [
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
   { href: "/admin/organizations", label: "Organizations", icon: Building2 },
   { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/agents", label: "Agents", icon: Bot },
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
   { href: "/admin/phone-numbers", label: "Numbers", icon: PhoneCall },

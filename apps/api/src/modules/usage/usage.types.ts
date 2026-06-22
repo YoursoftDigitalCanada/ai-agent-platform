@@ -24,6 +24,8 @@ export const USAGE_RESOURCES: UsageResource[] = [
   "PORT_REQUESTS",
   "COMPLETED_PORTS",
   "FAILED_PORTS",
+  "CUSTOMER_PROFILES_CREATED",
+  "CUSTOMER_PROFILES_UPDATED",
 ];
 
 export interface TrackUsageInput {

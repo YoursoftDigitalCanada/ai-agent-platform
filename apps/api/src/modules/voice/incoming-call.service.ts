@@ -9,6 +9,7 @@ import { TwiMLResponseService } from "./twiml-response.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -21,6 +22,7 @@ export class IncomingCallService {
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customers?: CustomerResolverService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -114,6 +116,8 @@ export class IncomingCallService {
             metadata: { direction: "INBOUND", agentName: route.agent?.name ?? "Agent" },
           }),
         );
+      if (this.customers && callerNumber.startsWith("+"))
+        tasks.push(this.customers.resolveCustomer({ organizationId: route.organizationId, phone: callerNumber, name: callerNumber, interaction: "CALL" }));
       return Promise.all(tasks);
     });
 

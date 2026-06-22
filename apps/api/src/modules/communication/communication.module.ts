@@ -15,9 +15,10 @@ import { SMS_PROVIDER } from "./sms-provider";
 import { SmsQueueService } from "./sms-queue.service";
 import { TwilioSMSProvider } from "./twilio-sms.provider";
 import { BillingModule } from "../billing/billing.module";
+import { CustomerModule } from "../customer/customer.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, TwilioModule, BillingModule],
+  imports: [AuthModule, TenantModule, TwilioModule, BillingModule, CustomerModule],
   controllers: [CommunicationController, CommunicationWebhookController],
   providers: [
     CommunicationThreadRepository,

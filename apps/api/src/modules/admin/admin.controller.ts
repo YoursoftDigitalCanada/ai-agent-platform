@@ -66,6 +66,11 @@ export class AdminController {
     return this.admin.organizations(query);
   }
 
+  @Get("customers")
+  customers(@Query() query: AdminListQueryDto) {
+    return this.admin.customers(query);
+  }
+
   @Get("organizations/:id")
   organization(@Param("id", ParseUUIDPipe) id: string) {
     return this.admin.organizationDetails(id);

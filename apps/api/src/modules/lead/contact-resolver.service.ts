@@ -1,11 +1,12 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Optional } from "@nestjs/common";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
 import type { Prisma } from "../../../generated/prisma";
 import { normalizeLeadEmail, normalizeLeadPhone, splitContactName } from "./lead-normalization";
 import { LeadRepository } from "./repositories/lead.repository";
 
 @Injectable()
 export class ContactResolver {
-  constructor(private readonly leads: LeadRepository) {}
+  constructor(private readonly leads: LeadRepository, @Optional() private readonly customers?: CustomerResolverService) {}
 
   async resolve(input: {
     organizationId: string;
@@ -37,17 +38,27 @@ export class ContactResolver {
 
     const existing = await this.leads.findContactByPhoneOrEmail(input.organizationId, phone, email);
     if (existing) {
-      return this.leads.updateContact(existing.id, payload);
+      const contact = await this.leads.updateContact(existing.id, payload);
+      await this.profile(contact, payload);
+      return contact;
     }
 
     try {
-      return await this.leads.createContact(payload);
+      const contact = await this.leads.createContact(payload);
+      await this.profile(contact, payload);
+      return contact;
     } catch (error) {
       if (!isUniqueConstraintError(error)) throw error;
       const raced = await this.leads.findContactByPhoneOrEmail(input.organizationId, phone, email);
       if (!raced) throw error;
-      return this.leads.updateContact(raced.id, payload);
+      const contact = await this.leads.updateContact(raced.id, payload);
+      await this.profile(contact, payload);
+      return contact;
     }
+  }
+
+  private profile(contact: { id: string }, input: { organizationId: string; name: string; phone: string | null; email: string | null; company: string | null; notes: string | null }) {
+    return this.customers?.resolveCustomer({ ...input, contactId: contact.id, interaction: "PROFILE" }) ?? Promise.resolve();
   }
 }
 

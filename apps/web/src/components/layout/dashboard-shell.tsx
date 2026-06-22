@@ -143,6 +143,7 @@ const navigation: NavSection[] = [
         label: "Leads",
         icon: UsersRound,
         children: [
+          { href: "/customers", label: "Customers", icon: CircleUserRound },
           { href: "/leads", label: "Leads", icon: UsersRound },
           { href: "/contacts", label: "Contacts", icon: CircleUserRound },
         ],

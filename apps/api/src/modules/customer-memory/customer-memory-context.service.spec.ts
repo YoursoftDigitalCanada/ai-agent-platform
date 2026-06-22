@@ -30,6 +30,7 @@ describe("CustomerMemoryContextService", () => {
     redis.isAvailable = false;
     prisma.customerProfile.findFirst.mockResolvedValue({
       id: "customer-1",
+      organizationId: "org-1",
       contactId: "contact-1",
       name: "John Smith",
       company: "ABC Roofing",
@@ -109,6 +110,7 @@ describe("CustomerMemoryContextService", () => {
   it("keeps an unknown first-time caller on the standard flow", async () => {
     prisma.customerProfile.findFirst.mockResolvedValueOnce({
       id: "customer-1",
+      organizationId: "org-1",
       contactId: "contact-1",
       name: "+14165550100",
       company: null,

@@ -86,6 +86,8 @@ enum UsageResource {
   AI_SUMMARY_COST_MICROS
   MEMORY_RETRIEVALS
   MEMORY_CONTEXT_TOKENS
+  GREETING_GENERATIONS
+  GREETING_CONTEXT_LOADS
 }
 
 enum Sentiment {
@@ -484,6 +486,9 @@ model Organization {
   trialStartsAt DateTime?
   trialEndsAt   DateTime?
   trialStatus   TrialStatus?
+  personalizedGreetingsEnabled Boolean @default(true)
+  greetingRecencyWindowDays    Int     @default(90)
+  greetingConfidenceThreshold  String  @default("MEDIUM")
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
   deletedAt     DateTime?
@@ -627,6 +632,10 @@ model AnalyticsDailyMetric {
   recognizedCallers      Int          @default(0)
   memoryContextLoads     Int          @default(0)
   personalizedGreetings Int          @default(0)
+  greetingLevel0        Int          @default(0)
+  greetingLevel1        Int          @default(0)
+  greetingLevel2        Int          @default(0)
+  greetingLevel3        Int          @default(0)
   repeatCallers          Int          @default(0)
   conversionRate         Decimal      @default(0) @db.Decimal(8, 4)
   customerRetentionRate  Decimal      @default(0) @db.Decimal(8, 4)

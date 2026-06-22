@@ -18,6 +18,7 @@ import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
+import { GreetingService } from "../customer-memory/greeting.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -37,6 +38,7 @@ export class ResponseGenerationService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customerMemory?: CustomerMemoryContextService,
+    @Optional() private readonly greetings?: GreetingService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
@@ -90,6 +92,16 @@ export class ResponseGenerationService {
         channel: messageSource === "WIDGET" ? "WIDGET" : "CHAT",
       }) ?? Promise.resolve(null),
     ]);
+    const shouldGreet = !conversation.messages.some((message) => message.senderType === "ASSISTANT");
+    const greetingDecision =
+      shouldGreet && this.greetings
+        ? await this.greetings.build({
+            organizationId: context.organizationId,
+            interactionId: userMessage.id,
+            channel: messageSource === "WIDGET" ? "WIDGET" : "CHAT",
+            memory: customerMemory,
+          })
+        : null;
     const tools = await this.toolRegistry.availableForModel(context.organizationId);
     const response = await this.generateWithAudit(context, {
       conversationId: input.conversationId,
@@ -102,6 +114,7 @@ export class ResponseGenerationService {
         customerMemoryContext: customerMemory?.recognized
           ? customerMemory.promptContext
           : null,
+        greetingInstructions: greetingDecision?.instructions ?? null,
         knowledgeContext,
       }),
       history: conversation.messages.map((message) => ({
@@ -154,6 +167,7 @@ export class ResponseGenerationService {
         ),
         memoryFactCount: promptMemory.facts.length,
         customerRecognized: Boolean(customerMemory?.recognized),
+        greetingLevel: greetingDecision?.level ?? null,
         toolCalls: response.toolCalls ?? [],
       } satisfies Prisma.InputJsonObject,
     });

@@ -7,6 +7,7 @@ import type { JwtPayload } from "../auth/auth.types";
 import { TenantService } from "../tenant/tenant.service";
 import {
   InviteMemberDto,
+  UpdateGreetingSettingsDto,
   UpdateMemberRoleDto,
   UpdateOrganizationDto,
 } from "./dto/organization.dto";
@@ -29,6 +30,20 @@ export class OrganizationController {
   @Patch("current")
   updateCurrent(@CurrentUser() user: JwtPayload, @Body() body: UpdateOrganizationDto) {
     return this.organizationService.updateCurrent(this.tenant.fromUser(user), body);
+  }
+
+  @Get("greeting-settings")
+  greetingSettings(@CurrentUser() user: JwtPayload) {
+    return this.organizationService.greetingSettings(this.tenant.fromUser(user));
+  }
+
+  @Roles("OWNER", "ADMIN")
+  @Patch("greeting-settings")
+  updateGreetingSettings(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: UpdateGreetingSettingsDto,
+  ) {
+    return this.organizationService.updateGreetingSettings(this.tenant.fromUser(user), body);
   }
 
   @Get("members")

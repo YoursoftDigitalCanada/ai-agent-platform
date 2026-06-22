@@ -243,6 +243,7 @@ function eventDelta(type: string, metadata: Prisma.JsonValue) {
   const aiMinutes = number(metadata, "aiMinutes");
   const inputTokens = number(metadata, "inputTokens");
   const outputTokens = number(metadata, "outputTokens");
+  const greetingLevel = number(metadata, "level");
   const source = text(metadata, "source");
   const numeric: Record<string, number> = {};
   if (type === "CALL_STARTED")
@@ -278,6 +279,15 @@ function eventDelta(type: string, metadata: Prisma.JsonValue) {
   if (type === "CALLER_RECOGNIZED") Object.assign(numeric, { recognizedCallers: 1 });
   if (type === "MEMORY_CONTEXT_LOADED") Object.assign(numeric, { memoryContextLoads: 1 });
   if (type === "PERSONALIZED_GREETING") Object.assign(numeric, { personalizedGreetings: 1 });
+  if (type === "GREETING_GENERATED") {
+    Object.assign(numeric, {
+      personalizedGreetings: greetingLevel > 0 ? 1 : 0,
+      greetingLevel0: greetingLevel === 0 ? 1 : 0,
+      greetingLevel1: greetingLevel === 1 ? 1 : 0,
+      greetingLevel2: greetingLevel === 2 ? 1 : 0,
+      greetingLevel3: greetingLevel === 3 ? 1 : 0,
+    });
+  }
   if (type === "BILLING_PAYMENT") Object.assign(numeric, { revenue });
   const create = Object.fromEntries(Object.entries(numeric));
   const update = Object.fromEntries(

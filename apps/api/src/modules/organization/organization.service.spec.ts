@@ -15,11 +15,15 @@ describe("OrganizationService", () => {
     removeMember: jest.fn(),
     createAuditEvent: jest.fn(),
   };
+  const greetings = {
+    settings: jest.fn(),
+    updateSettings: jest.fn(),
+  };
   let service: OrganizationService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new OrganizationService(repository as never);
+    service = new OrganizationService(repository as never, greetings as never);
   });
 
   it("returns only the current tenant organization", async () => {
@@ -29,6 +33,9 @@ describe("OrganizationService", () => {
       slug: "adas-workspace",
       plan: "FREE",
       status: "ACTIVE",
+      personalizedGreetingsEnabled: true,
+      greetingRecencyWindowDays: 90,
+      greetingConfidenceThreshold: "MEDIUM",
       memberCount: 1,
       createdAt: new Date("2026-01-01"),
       updatedAt: new Date("2026-01-02"),

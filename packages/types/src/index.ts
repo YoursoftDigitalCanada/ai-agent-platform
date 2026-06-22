@@ -136,7 +136,7 @@ export interface CustomerProfile {
   contact?: { leads: unknown[]; appointments: Array<{ id: string; title: string; status: string; startTime: string }>; communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }> };
 }
 export interface CustomerMemoryContext {
-  customer: { id: string; contactId: string; name: string | null; company: string | null; leadStatus: CustomerLeadStatus; lastContactAt: string | null; totalCalls: number };
+  customer: { id: string; organizationId: string; contactId: string; name: string | null; company: string | null; leadStatus: CustomerLeadStatus; lastContactAt: string | null; totalCalls: number };
   recognized: boolean;
   recognitionConfidence: "HIGH" | "MEDIUM";
   recentSummaries: Array<{ id: string; summary: string; intent: string; sentiment: CallSummarySentiment; outcome: CallSummaryOutcome; nextAction: string | null; followUpRequired: boolean; confidenceScore: number; generatedAt: string }>;
@@ -233,6 +233,22 @@ export interface CurrentOrganization extends OrganizationSummary {
   memberCount: number;
   createdAt: string;
   updatedAt: string;
+  greetingSettings: GreetingSettings;
+}
+
+export type GreetingConfidenceThreshold = "LOW" | "MEDIUM" | "HIGH";
+export interface GreetingSettings {
+  enabled: boolean;
+  recencyWindowDays: number;
+  confidenceThreshold: GreetingConfidenceThreshold;
+}
+export interface GreetingDecision {
+  level: 0 | 1 | 2 | 3;
+  instructions: string;
+  preview: string;
+  personalized: boolean;
+  fallbackReason?: string;
+  settings: GreetingSettings;
 }
 
 export type BillableFeature =
@@ -324,7 +340,11 @@ export type UsageResource =
   | "AI_SUMMARY_GENERATIONS"
   | "AI_SUMMARY_INPUT_TOKENS"
   | "AI_SUMMARY_OUTPUT_TOKENS"
-  | "AI_SUMMARY_COST_MICROS";
+  | "AI_SUMMARY_COST_MICROS"
+  | "MEMORY_RETRIEVALS"
+  | "MEMORY_CONTEXT_TOKENS"
+  | "GREETING_GENERATIONS"
+  | "GREETING_CONTEXT_LOADS";
 
 export interface UsageResourceSummary {
   used: number;
@@ -390,6 +410,13 @@ export interface AnalyticsDashboard {
     leadsCreatedByAi: number;
     newCustomers: number;
     returningCustomers: number;
+    recognizedCallers: number;
+    memoryContextLoads: number;
+    personalizedGreetings: number;
+    greetingLevel0: number;
+    greetingLevel1: number;
+    greetingLevel2: number;
+    greetingLevel3: number;
     repeatCallers: number;
     customerRetentionRate: number;
   };
@@ -451,6 +478,8 @@ export interface InviteMemberInput {
 export interface UpdateOrganizationInput {
   name: string;
 }
+
+export type UpdateGreetingSettingsInput = Partial<GreetingSettings>;
 
 export interface UpdateMemberRoleInput {
   role: MemberRole;

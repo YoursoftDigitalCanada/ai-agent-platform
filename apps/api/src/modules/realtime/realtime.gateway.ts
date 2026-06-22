@@ -161,7 +161,7 @@ export class RealtimeGateway implements OnModuleDestroy {
         void this.agentContext.recordMemoryPromptInjection(
           context,
           memoryBundle.customerMemory.customer.id,
-          Boolean(memoryBundle.greetingInstructions),
+          Boolean(memoryBundle.greetingDecision?.personalized),
         ).catch(() => undefined);
       }
       this.connections.send(input.streamSid, {

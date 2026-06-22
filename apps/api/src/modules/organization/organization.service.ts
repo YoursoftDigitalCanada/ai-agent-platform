@@ -8,15 +8,20 @@ import type { MemberRole } from "@ai-agent-platform/types";
 import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { OrganizationRepository } from "./repositories/organization.repository";
+import { GreetingService } from "../customer-memory/greeting.service";
 import type {
   InviteMemberDto,
   UpdateMemberRoleDto,
   UpdateOrganizationDto,
+  UpdateGreetingSettingsDto,
 } from "./dto/organization.dto";
 
 @Injectable()
 export class OrganizationService {
-  constructor(private readonly organizations: OrganizationRepository) {}
+  constructor(
+    private readonly organizations: OrganizationRepository,
+    private readonly greetings: GreetingService,
+  ) {}
 
   async getCurrent(context: TenantContext) {
     const organization = await this.organizations.findCurrent(context.organizationId);
@@ -34,6 +39,11 @@ export class OrganizationService {
       memberCount: organization._count.members,
       createdAt: organization.createdAt,
       updatedAt: organization.updatedAt,
+      greetingSettings: {
+        enabled: organization.personalizedGreetingsEnabled,
+        recencyWindowDays: organization.greetingRecencyWindowDays,
+        confidenceThreshold: organization.greetingConfidenceThreshold,
+      },
     };
   }
 
@@ -47,6 +57,15 @@ export class OrganizationService {
       name: organization.name,
     });
     return organization;
+  }
+
+  greetingSettings(context: TenantContext) {
+    return this.greetings.settings(context.organizationId);
+  }
+
+  async updateGreetingSettings(context: TenantContext, input: UpdateGreetingSettingsDto) {
+    this.assertCanManageOrganization(context.role);
+    return this.greetings.updateSettings(context.organizationId, input, context.userId);
   }
 
   async listMembers(context: TenantContext) {

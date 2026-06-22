@@ -265,6 +265,7 @@ export class CustomerMemoryContextService {
       where: { id: input.customerProfileId, organizationId: input.organizationId },
       select: {
         id: true,
+        organizationId: true,
         contactId: true,
         name: true,
         company: true,

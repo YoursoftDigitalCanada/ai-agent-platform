@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsNotEmpty, IsString } from "class-validator";
+import { IsBoolean, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from "class-validator";
 
 export enum OrganizationMemberRoleDto {
   OWNER = "OWNER",
@@ -10,6 +10,28 @@ export class UpdateOrganizationDto {
   @IsString()
   @IsNotEmpty()
   name!: string;
+}
+
+export enum GreetingConfidenceThresholdDto {
+  LOW = "LOW",
+  MEDIUM = "MEDIUM",
+  HIGH = "HIGH",
+}
+
+export class UpdateGreetingSettingsDto {
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  recencyWindowDays?: number;
+
+  @IsOptional()
+  @IsEnum(GreetingConfidenceThresholdDto)
+  confidenceThreshold?: GreetingConfidenceThresholdDto;
 }
 
 export class InviteMemberDto {

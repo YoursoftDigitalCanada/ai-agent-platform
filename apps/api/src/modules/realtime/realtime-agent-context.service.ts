@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { MemoryService } from "../memory/memory.service";
 import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
+import { GreetingService } from "../customer-memory/greeting.service";
 import { PromptMemoryBuilder } from "../customer-memory/prompt-memory.builder";
 import type { TenantContext } from "../tenant/tenant.service";
 import type { RealtimeAgentContext, RealtimeVoice } from "./realtime.types";
@@ -13,6 +14,7 @@ export class RealtimeAgentContextService {
     private readonly memory: MemoryService,
     @Optional() private readonly customerMemory?: CustomerMemoryContextService,
     @Optional() private readonly memoryPrompts?: PromptMemoryBuilder,
+    @Optional() private readonly greetings?: GreetingService,
   ) {}
 
   async load(streamSid: string) {
@@ -98,13 +100,24 @@ export class RealtimeAgentContextService {
     ]
       .filter(Boolean)
       .join("\n\n");
+    const greetingDecision =
+      this.greetings && realtime
+        ? await this.greetings.build({
+            organizationId: context.organizationId,
+            interactionId: realtime.callId,
+            channel: "VOICE",
+            memory: customer,
+          })
+        : null;
     return {
       instructions,
       customerMemory: customer,
-      greetingInstructions:
+      greetingInstructions: greetingDecision?.instructions ?? (
         customer?.recognized && this.memoryPrompts
           ? this.memoryPrompts.personalizedGreeting(customer)
-          : null,
+          : null
+      ),
+      greetingDecision,
     };
   }
 

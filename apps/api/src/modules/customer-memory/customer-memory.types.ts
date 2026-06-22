@@ -34,6 +34,7 @@ export interface CustomerMemoryAppointment {
 export interface CustomerMemoryContext {
   customer: {
     id: string;
+    organizationId: string;
     contactId: string;
     name: string | null;
     company: string | null;
@@ -49,6 +50,38 @@ export interface CustomerMemoryContext {
   openFollowUps: Array<{ summaryId: string; action: string; generatedAt: Date }>;
   promptContext: string;
   estimatedTokens: number;
+}
+
+export type GreetingChannel = "VOICE" | "CHAT" | "WIDGET" | "SMS" | "ADMIN";
+export type GreetingConfidenceThreshold = "LOW" | "MEDIUM" | "HIGH";
+export type GreetingFallbackReason =
+  | "UNKNOWN_CUSTOMER"
+  | "DISABLED"
+  | "LOW_CONFIDENCE"
+  | "STALE_CONTEXT"
+  | "NO_CONTEXT";
+
+export interface GreetingSettings {
+  enabled: boolean;
+  recencyWindowDays: number;
+  confidenceThreshold: GreetingConfidenceThreshold;
+}
+
+export interface GreetingDecision {
+  level: 0 | 1 | 2 | 3;
+  instructions: string;
+  preview: string;
+  personalized: boolean;
+  fallbackReason?: GreetingFallbackReason;
+  context: {
+    customerName: string | null;
+    lastContactAt: Date | null;
+    lastSummary: CustomerMemorySummary | null;
+    upcomingAppointment: CustomerMemoryAppointment | null;
+    openFollowUp: { summaryId: string; action: string; generatedAt: Date } | null;
+    leadStatus: CustomerMemoryContext["customer"]["leadStatus"];
+  };
+  settings: GreetingSettings;
 }
 
 export interface MemoryLoadInput {

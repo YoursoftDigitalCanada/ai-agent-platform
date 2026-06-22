@@ -35,6 +35,7 @@ import {
 } from "./dto/admin.dto";
 import { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
 import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
+import { GreetingService } from "../customer-memory/greeting.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -55,7 +56,11 @@ export class AdminAuthController {
 @UseGuards(AdminAuthGuard)
 @Controller("admin")
 export class AdminController {
-  constructor(private readonly admin: AdminService, private readonly customerMemory: CustomerMemoryContextService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly customerMemory: CustomerMemoryContextService,
+    private readonly greetings: GreetingService,
+  ) {}
 
   @Get("dashboard")
   dashboard() {
@@ -86,6 +91,18 @@ export class AdminController {
   @Get("customers/:id/memory-context")
   customerMemoryContext(@Param("id", ParseUUIDPipe) id: string) {
     return this.customerMemory.buildForAdmin(id);
+  }
+
+  @Get("customers/:id/greeting-preview")
+  async customerGreetingPreview(@Param("id", ParseUUIDPipe) id: string) {
+    const memory = await this.customerMemory.buildForAdmin(id);
+    return this.greetings.build({
+      organizationId: memory.customer.organizationId,
+      interactionId: `admin:greeting:${id}`,
+      channel: "ADMIN",
+      memory,
+      track: false,
+    });
   }
 
   @Get("customer-memory-events")

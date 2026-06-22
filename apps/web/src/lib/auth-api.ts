@@ -44,6 +44,8 @@ import type {
   AssignPhoneNumberAgentInput,
   CreateWebsiteSourceInput,
   CurrentOrganization,
+  GreetingDecision,
+  GreetingSettings,
   ConversationAnalytics,
   ConversationDetails,
   ConversationListQuery,
@@ -113,6 +115,7 @@ import type {
   UpdateKnowledgeBaseInput,
   UpdateMemberRoleInput,
   UpdateOrganizationInput,
+  UpdateGreetingSettingsInput,
   UpdateWidgetInput,
   TwilioConnectionResponse,
   ToolExecutionListQuery,
@@ -210,6 +213,18 @@ export const authApi = {
       method: "PATCH",
       body: JSON.stringify(input),
     });
+  },
+  greetingSettings() {
+    return apiRequest<GreetingSettings>("/organizations/greeting-settings");
+  },
+  updateGreetingSettings(input: UpdateGreetingSettingsInput) {
+    return apiRequest<GreetingSettings>("/organizations/greeting-settings", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  greetingPreview(id: string) {
+    return apiRequest<GreetingDecision>(`/customers/${id}/memory-context/greeting-preview`);
   },
   organizationMembers() {
     return apiRequest<OrganizationMemberSummary[]>("/organizations/members");

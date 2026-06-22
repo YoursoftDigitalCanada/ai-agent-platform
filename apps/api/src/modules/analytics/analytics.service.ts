@@ -61,6 +61,10 @@ export class AnalyticsService {
       result.recognizedCallers += row.recognizedCallers;
       result.memoryContextLoads += row.memoryContextLoads;
       result.personalizedGreetings += row.personalizedGreetings;
+      result.greetingLevel0 = (result.greetingLevel0 ?? 0) + row.greetingLevel0;
+      result.greetingLevel1 = (result.greetingLevel1 ?? 0) + row.greetingLevel1;
+      result.greetingLevel2 = (result.greetingLevel2 ?? 0) + row.greetingLevel2;
+      result.greetingLevel3 = (result.greetingLevel3 ?? 0) + row.greetingLevel3;
       result.repeatCallers += row.repeatCallers;
       return result;
     }, emptyTotals());
@@ -214,6 +218,10 @@ function emptyTotals() {
     recognizedCallers: 0,
     memoryContextLoads: 0,
     personalizedGreetings: 0,
+    greetingLevel0: 0,
+    greetingLevel1: 0,
+    greetingLevel2: 0,
+    greetingLevel3: 0,
     repeatCallers: 0,
   };
 }

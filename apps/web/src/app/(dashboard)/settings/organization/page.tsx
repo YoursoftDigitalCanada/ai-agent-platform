@@ -21,8 +21,15 @@ const inviteMemberSchema = z.object({
   role: z.enum(["OWNER", "ADMIN", "MEMBER"]),
 });
 
+const greetingSettingsSchema = z.object({
+  enabled: z.boolean(),
+  recencyWindowDays: z.coerce.number().int().min(1).max(365),
+  confidenceThreshold: z.enum(["LOW", "MEDIUM", "HIGH"]),
+});
+
 type UpdateOrganizationForm = z.infer<typeof updateOrganizationSchema>;
 type InviteMemberForm = z.infer<typeof inviteMemberSchema>;
+type GreetingSettingsForm = z.infer<typeof greetingSettingsSchema>;
 
 const roles: MemberRole[] = ["OWNER", "ADMIN", "MEMBER"];
 
@@ -57,6 +64,14 @@ export default function OrganizationSettingsPage() {
     resolver: zodResolver(inviteMemberSchema),
     defaultValues: { email: "", role: "MEMBER" },
   });
+  const greetingSettingsForm = useForm<GreetingSettingsForm>({
+    resolver: zodResolver(greetingSettingsSchema),
+    values: organizationQuery.data?.greetingSettings ?? {
+      enabled: true,
+      recencyWindowDays: 90,
+      confidenceThreshold: "MEDIUM",
+    },
+  });
 
   const updateOrganization = useMutation({
     mutationFn: authApi.updateCurrentOrganization,
@@ -73,6 +88,14 @@ export default function OrganizationSettingsPage() {
       setNotice("Invitation created.");
       setInviteOpen(false);
       inviteMemberForm.reset({ email: "", role: "MEMBER" });
+    },
+  });
+
+  const updateGreetingSettings = useMutation({
+    mutationFn: authApi.updateGreetingSettings,
+    onSuccess: () => {
+      setNotice("Personalized greeting settings updated.");
+      void queryClient.invalidateQueries({ queryKey: ["organization", "current"] });
     },
   });
 
@@ -115,6 +138,9 @@ export default function OrganizationSettingsPage() {
         <Notice tone="error" message={readError(updateOrganization.error)} />
       ) : null}
       {inviteMember.error ? <Notice tone="error" message={readError(inviteMember.error)} /> : null}
+      {updateGreetingSettings.error ? (
+        <Notice tone="error" message={readError(updateGreetingSettings.error)} />
+      ) : null}
       {updateRole.error ? <Notice tone="error" message={readError(updateRole.error)} /> : null}
       {removeMember.error ? <Notice tone="error" message={readError(removeMember.error)} /> : null}
 
@@ -155,6 +181,74 @@ export default function OrganizationSettingsPage() {
             ) : null}
             <Button type="submit" disabled={!canManage || updateOrganization.isPending}>
               {updateOrganization.isPending ? "Saving..." : "Save organization"}
+            </Button>
+          </form>
+        </div>
+      </section>
+
+      <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="max-w-xl">
+            <h2 className="text-base font-semibold">Personalized greetings</h2>
+            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+              Let returning callers hear a natural greeting based on recent, high-confidence
+              customer memory. Older context is intentionally avoided.
+            </p>
+            <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
+              <Detail
+                label="Mode"
+                value={organizationQuery.data?.greetingSettings.enabled ? "Enabled" : "Disabled"}
+              />
+              <Detail
+                label="Recency"
+                value={`${organizationQuery.data?.greetingSettings.recencyWindowDays ?? 90} days`}
+              />
+              <Detail
+                label="Confidence"
+                value={organizationQuery.data?.greetingSettings.confidenceThreshold ?? "MEDIUM"}
+              />
+            </dl>
+          </div>
+          <form
+            className="w-full max-w-md space-y-4"
+            onSubmit={greetingSettingsForm.handleSubmit((values) =>
+              updateGreetingSettings.mutate(values),
+            )}
+          >
+            <label className="flex items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-zinc-300 text-teal-600"
+                disabled={!canManage || organizationQuery.isLoading}
+                {...greetingSettingsForm.register("enabled")}
+              />
+              Enable personalized greetings
+            </label>
+            <label className="block text-sm font-medium">
+              Recency window in days
+              <input
+                type="number"
+                min={1}
+                max={365}
+                className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+                disabled={!canManage || organizationQuery.isLoading}
+                {...greetingSettingsForm.register("recencyWindowDays")}
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              Confidence threshold
+              <select
+                className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+                disabled={!canManage || organizationQuery.isLoading}
+                {...greetingSettingsForm.register("confidenceThreshold")}
+              >
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+              </select>
+            </label>
+            <Button type="submit" disabled={!canManage || updateGreetingSettings.isPending}>
+              {updateGreetingSettings.isPending ? "Saving..." : "Save greeting settings"}
             </Button>
           </form>
         </div>

@@ -76,9 +76,9 @@ CREATE INDEX "port_requests_twilioPortRequestId_idx" ON "port_requests"("twilioP
 CREATE INDEX "port_requests_estimatedPortDate_idx" ON "port_requests"("estimatedPortDate");
 CREATE INDEX "port_request_history_portRequestId_createdAt_idx" ON "port_request_history"("portRequestId", "createdAt");
 
-ALTER TABLE "port_documents" ADD CONSTRAINT "port_documents_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "port_documents" ADD CONSTRAINT "port_documents_uploadedBy_fkey" FOREIGN KEY ("uploadedBy") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-ALTER TABLE "port_requests" ADD CONSTRAINT "port_requests_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "port_documents" ADD CONSTRAINT "port_documents_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "port_documents" ADD CONSTRAINT "port_documents_uploadedBy_fkey" FOREIGN KEY ("uploadedBy") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "port_requests" ADD CONSTRAINT "port_requests_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "port_requests" ADD CONSTRAINT "port_requests_loaDocumentId_fkey" FOREIGN KEY ("loaDocumentId") REFERENCES "port_documents"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "port_requests" ADD CONSTRAINT "port_requests_assignedAgentId_fkey" FOREIGN KEY ("assignedAgentId") REFERENCES "agents"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "port_requests" ADD CONSTRAINT "port_requests_phoneNumberId_fkey" FOREIGN KEY ("phoneNumberId") REFERENCES "phone_numbers"("id") ON DELETE SET NULL ON UPDATE CASCADE;

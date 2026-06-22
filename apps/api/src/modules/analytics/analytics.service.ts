@@ -58,6 +58,9 @@ export class AnalyticsService {
       result.leadsCreatedByAi += row.leadsCreatedByAi;
       result.newCustomers += row.newCustomers;
       result.returningCustomers += row.returningCustomers;
+      result.recognizedCallers += row.recognizedCallers;
+      result.memoryContextLoads += row.memoryContextLoads;
+      result.personalizedGreetings += row.personalizedGreetings;
       result.repeatCallers += row.repeatCallers;
       return result;
     }, emptyTotals());
@@ -208,6 +211,9 @@ function emptyTotals() {
     leadsCreatedByAi: 0,
     newCustomers: 0,
     returningCustomers: 0,
+    recognizedCallers: 0,
+    memoryContextLoads: 0,
+    personalizedGreetings: 0,
     repeatCallers: 0,
   };
 }

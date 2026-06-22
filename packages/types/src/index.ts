@@ -135,6 +135,17 @@ export interface CustomerProfile {
   id: string; organizationId: string; contactId: string; name: string; phone: string | null; email: string | null; company: string | null; address: Record<string, string> | null; leadStatus: CustomerLeadStatus; notes: string | null; totalCalls: number; totalAppointments: number; totalConversations: number; totalMessages: number; totalAiInteractions: number; firstSeenAt: string; lastSeenAt: string; lastContactAt: string | null; createdAt: string; updatedAt: string;
   contact?: { leads: unknown[]; appointments: Array<{ id: string; title: string; status: string; startTime: string }>; communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }> };
 }
+export interface CustomerMemoryContext {
+  customer: { id: string; contactId: string; name: string | null; company: string | null; leadStatus: CustomerLeadStatus; lastContactAt: string | null; totalCalls: number };
+  recognized: boolean;
+  recognitionConfidence: "HIGH" | "MEDIUM";
+  recentSummaries: Array<{ id: string; summary: string; intent: string; sentiment: CallSummarySentiment; outcome: CallSummaryOutcome; nextAction: string | null; followUpRequired: boolean; confidenceScore: number; generatedAt: string }>;
+  recentTimeline: CustomerTimelineEvent[];
+  appointments: Array<{ id: string; title: string; status: string; startTime: string; endTime: string; timezone: string }>;
+  openFollowUps: Array<{ summaryId: string; action: string; generatedAt: string }>;
+  promptContext: string;
+  estimatedTokens: number;
+}
 export type PortRequestStatus =
   | "PENDING"
   | "DOCUMENT_REQUIRED"

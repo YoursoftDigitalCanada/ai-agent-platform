@@ -275,6 +275,9 @@ function eventDelta(type: string, metadata: Prisma.JsonValue) {
       aiOutputTokens: outputTokens,
     });
   if (type === "TOOL_EXECUTION") Object.assign(numeric, { toolExecutions: 1 });
+  if (type === "CALLER_RECOGNIZED") Object.assign(numeric, { recognizedCallers: 1 });
+  if (type === "MEMORY_CONTEXT_LOADED") Object.assign(numeric, { memoryContextLoads: 1 });
+  if (type === "PERSONALIZED_GREETING") Object.assign(numeric, { personalizedGreetings: 1 });
   if (type === "BILLING_PAYMENT") Object.assign(numeric, { revenue });
   const create = Object.fromEntries(Object.entries(numeric));
   const update = Object.fromEntries(

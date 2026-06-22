@@ -11,6 +11,7 @@ import { UsageService } from "../usage/usage.service";
 import { CALL_SUMMARY_VERSION } from "./call-summary.types";
 import type { ListCallSummariesQueryDto } from "./dto/call-summary.dto";
 import { CallSummaryRepository } from "./repositories/call-summary.repository";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 
 const SUMMARY_INPUT_LIMIT = 45_000;
 const CACHE_TTL_SECONDS = 300;
@@ -38,6 +39,7 @@ export class CallSummaryService {
     @Optional() private readonly timeline?: CustomerTimelineService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customerMemory?: CustomerMemoryContextService,
   ) {}
 
   async generateForTranscript(input: { organizationId: string; transcriptId: string }) {
@@ -95,6 +97,7 @@ export class CallSummaryService {
 
     await Promise.all([
       this.invalidate(input.organizationId, summary.id, context.callId, customer.id),
+      this.customerMemory?.invalidateCustomer(input.organizationId, customer.id),
       this.summaries.createAuditEvent({
         organizationId: input.organizationId,
         action: existing ? "call_summary.regenerated" : "call_summary.generated",

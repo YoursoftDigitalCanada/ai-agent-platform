@@ -3,6 +3,7 @@
 import {
   BarChart3,
   Bot,
+  Brain,
   Building2,
   CreditCard,
   FileText,
@@ -31,6 +32,7 @@ const nav = [
   { href: "/admin/agents", label: "Agents", icon: Bot },
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
   { href: "/admin/call-summaries", label: "AI Summaries", icon: Sparkles },
+  { href: "/admin/customer-memory", label: "Customer Memory", icon: Brain },
   { href: "/admin/phone-numbers", label: "Numbers", icon: PhoneCall },
   { href: "/admin/external-numbers", label: "Forwarding", icon: PhoneForwarded },
   { href: "/admin/port-requests", label: "Port Requests", icon: PhoneCall },

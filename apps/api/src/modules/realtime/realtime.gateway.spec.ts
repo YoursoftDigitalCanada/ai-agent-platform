@@ -9,6 +9,8 @@ describe("RealtimeGateway reliability", () => {
   const agentContext = {
     load: jest.fn(),
     memoryInstructions: jest.fn().mockResolvedValue(""),
+    memoryBundle: jest.fn().mockResolvedValue({ instructions: "", customerMemory: null, greetingInstructions: null }),
+    recordMemoryPromptInjection: jest.fn().mockResolvedValue(undefined),
   };
   const connections = {
     connect: jest.fn().mockResolvedValue({ cold: false }),
@@ -63,6 +65,7 @@ describe("RealtimeGateway reliability", () => {
     connections.connect.mockResolvedValue({ cold: false });
     connections.sendAudio.mockReturnValue(true);
     agentContext.memoryInstructions.mockResolvedValue("");
+    agentContext.memoryBundle.mockResolvedValue({ instructions: "", customerMemory: null, greetingInstructions: null });
     toolRegistry.availableForModel.mockResolvedValue([]);
     toolRegistry.registerRealtimeTools.mockImplementation((tools: unknown[]) => tools);
     knowledge.startupContext.mockResolvedValue({ text: "", warm: true });

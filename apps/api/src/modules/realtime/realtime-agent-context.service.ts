@@ -1,5 +1,7 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { MemoryService } from "../memory/memory.service";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
+import { PromptMemoryBuilder } from "../customer-memory/prompt-memory.builder";
 import type { TenantContext } from "../tenant/tenant.service";
 import type { RealtimeAgentContext, RealtimeVoice } from "./realtime.types";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
@@ -9,6 +11,8 @@ export class RealtimeAgentContextService {
   constructor(
     private readonly sessions: RealtimeSessionRepository,
     private readonly memory: MemoryService,
+    @Optional() private readonly customerMemory?: CustomerMemoryContextService,
+    @Optional() private readonly memoryPrompts?: PromptMemoryBuilder,
   ) {}
 
   async load(streamSid: string) {
@@ -48,9 +52,17 @@ export class RealtimeAgentContextService {
     conversationId: string,
     realtime?: RealtimeAgentContext,
   ) {
+    return (await this.memoryBundle(context, conversationId, realtime)).instructions;
+  }
+
+  async memoryBundle(
+    context: TenantContext,
+    conversationId: string,
+    realtime?: RealtimeAgentContext,
+  ) {
     const [memory, priorSummaries] = await Promise.all([
       this.memory.getPromptMemory(context, conversationId),
-      realtime?.callerNumber
+      realtime?.callerNumber && !this.customerMemory
         ? this.sessions.recentCustomerSummaries(
             context.organizationId,
             realtime.callerNumber,
@@ -58,6 +70,16 @@ export class RealtimeAgentContextService {
           )
         : Promise.resolve([]),
     ]);
+    const customer =
+      realtime?.callerNumber && this.customerMemory
+        ? await this.customerMemory.buildForPhone({
+            organizationId: context.organizationId,
+            phone: realtime.callerNumber,
+            interactionId: realtime.callId,
+            excludeCallId: realtime.callId,
+            channel: "VOICE",
+          })
+        : null;
     const facts = memory.facts.map((fact) => `${fact.factKey}: ${fact.factValue}`).join("\n");
     const priorCalls = priorSummaries
       .map(
@@ -66,15 +88,38 @@ export class RealtimeAgentContextService {
       )
       .join("\n");
 
-    return [
+    const instructions = [
       memory.summary ? `Conversation memory:\n${memory.summary}` : "",
       facts ? `Known facts:\n${facts}` : "",
+      customer?.recognized ? customer.promptContext : "",
       priorCalls
         ? `Recent customer call context:\n${priorCalls}\nUse this only for relevant personalization. Do not assume old details are still current.`
         : "",
     ]
       .filter(Boolean)
       .join("\n\n");
+    return {
+      instructions,
+      customerMemory: customer,
+      greetingInstructions:
+        customer?.recognized && this.memoryPrompts
+          ? this.memoryPrompts.personalizedGreeting(customer)
+          : null,
+    };
+  }
+
+  async recordMemoryPromptInjection(
+    realtime: RealtimeAgentContext,
+    customerProfileId: string,
+    personalizedGreeting: boolean,
+  ) {
+    await this.customerMemory?.recordPromptInjection({
+      organizationId: realtime.organizationId,
+      customerProfileId,
+      interactionId: realtime.callId,
+      channel: "VOICE",
+      personalizedGreeting,
+    });
   }
 }
 

@@ -17,6 +17,7 @@ import { ToolRegistryService } from "../tool/tool-registry.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 
 @Injectable()
 export class ResponseGenerationService {
@@ -35,6 +36,7 @@ export class ResponseGenerationService {
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customerMemory?: CustomerMemoryContextService,
   ) {}
 
   async send(context: TenantContext, input: SendChatMessageDto & { source?: ChatMessageSource }) {
@@ -79,7 +81,15 @@ export class ResponseGenerationService {
         : [];
     const sources = this.citations.build(retrievedChunks);
     const knowledgeContext = this.contextBuilder.build(retrievedChunks);
-    const promptMemory = await this.memory.getPromptMemory(context, input.conversationId);
+    const [promptMemory, customerMemory] = await Promise.all([
+      this.memory.getPromptMemory(context, input.conversationId),
+      this.customerMemory?.buildForConversation({
+        organizationId: context.organizationId,
+        conversationId: input.conversationId,
+        interactionId: userMessage.id,
+        channel: messageSource === "WIDGET" ? "WIDGET" : "CHAT",
+      }) ?? Promise.resolve(null),
+    ]);
     const tools = await this.toolRegistry.availableForModel(context.organizationId);
     const response = await this.generateWithAudit(context, {
       conversationId: input.conversationId,
@@ -89,6 +99,9 @@ export class ResponseGenerationService {
         systemPrompt: conversation.agent.systemPrompt,
         memorySummary: promptMemory.summary,
         memoryFacts: promptMemory.facts,
+        customerMemoryContext: customerMemory?.recognized
+          ? customerMemory.promptContext
+          : null,
         knowledgeContext,
       }),
       history: conversation.messages.map((message) => ({
@@ -99,6 +112,14 @@ export class ResponseGenerationService {
       tools,
     });
     const responseTime = Date.now() - startedAt;
+    if (customerMemory?.recognized) {
+      await this.customerMemory?.recordPromptInjection({
+        organizationId: context.organizationId,
+        customerProfileId: customerMemory.customer.id,
+        interactionId: userMessage.id,
+        channel: messageSource === "WIDGET" ? "WIDGET" : "CHAT",
+      });
+    }
     const assistantMessage = await this.messages.create({
       organizationId: context.organizationId,
       conversationId: input.conversationId,
@@ -128,8 +149,11 @@ export class ResponseGenerationService {
         })),
         retrievalCount: retrievedChunks.length,
         knowledgeBaseIds,
-        memoryUsed: Boolean(promptMemory.summary || promptMemory.facts.length > 0),
+        memoryUsed: Boolean(
+          promptMemory.summary || promptMemory.facts.length > 0 || customerMemory?.recognized,
+        ),
         memoryFactCount: promptMemory.facts.length,
+        customerRecognized: Boolean(customerMemory?.recognized),
         toolCalls: response.toolCalls ?? [],
       } satisfies Prisma.InputJsonObject,
     });
@@ -198,8 +222,11 @@ export class ResponseGenerationService {
       metadata: {
         retrievalCount: retrievedChunks.length,
         knowledgeBaseIds,
-        memoryUsed: Boolean(promptMemory.summary || promptMemory.facts.length > 0),
+        memoryUsed: Boolean(
+          promptMemory.summary || promptMemory.facts.length > 0 || customerMemory?.recognized,
+        ),
         memoryFactCount: promptMemory.facts.length,
+        customerRecognized: Boolean(customerMemory?.recognized),
         toolCalls: response.toolCalls ?? [],
       },
     };

@@ -84,6 +84,8 @@ enum UsageResource {
   AI_SUMMARY_INPUT_TOKENS
   AI_SUMMARY_OUTPUT_TOKENS
   AI_SUMMARY_COST_MICROS
+  MEMORY_RETRIEVALS
+  MEMORY_CONTEXT_TOKENS
 }
 
 enum Sentiment {
@@ -622,6 +624,9 @@ model AnalyticsDailyMetric {
   customers              Int          @default(0)
   newCustomers           Int          @default(0)
   returningCustomers     Int          @default(0)
+  recognizedCallers      Int          @default(0)
+  memoryContextLoads     Int          @default(0)
+  personalizedGreetings Int          @default(0)
   repeatCallers          Int          @default(0)
   conversionRate         Decimal      @default(0) @db.Decimal(8, 4)
   customerRetentionRate  Decimal      @default(0) @db.Decimal(8, 4)

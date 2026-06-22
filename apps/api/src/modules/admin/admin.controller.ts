@@ -34,6 +34,7 @@ import {
   UserStatusDto,
 } from "./dto/admin.dto";
 import { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -54,7 +55,7 @@ export class AdminAuthController {
 @UseGuards(AdminAuthGuard)
 @Controller("admin")
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(private readonly admin: AdminService, private readonly customerMemory: CustomerMemoryContextService) {}
 
   @Get("dashboard")
   dashboard() {
@@ -80,6 +81,16 @@ export class AdminController {
       cursor: query.cursor,
       limit: query.limit ? Number(query.limit) : undefined,
     });
+  }
+
+  @Get("customers/:id/memory-context")
+  customerMemoryContext(@Param("id", ParseUUIDPipe) id: string) {
+    return this.customerMemory.buildForAdmin(id);
+  }
+
+  @Get("customer-memory-events")
+  customerMemoryEvents(@Query("limit") limit?: string) {
+    return this.customerMemory.recognitionEvents(limit ? Number(limit) : undefined);
   }
 
   @Get("organizations/:id")

@@ -105,13 +105,13 @@ export class RealtimeGateway implements OnModuleDestroy {
     try {
       const memoryStartedAt = this.metrics.now();
       const memoryPromise = this.agentContext
-        .memoryInstructions(created.tenant, created.conversationId, context)
+        .memoryBundle(created.tenant, created.conversationId, context)
         .finally(() => this.metrics.observe("startup_memory_ms", memoryStartedAt));
       const toolsStartedAt = this.metrics.now();
       const toolsPromise = this.toolRegistry
         .availableForModel(context.organizationId)
         .finally(() => this.metrics.observe("startup_tools_ms", toolsStartedAt));
-      const [connectResult, memoryInstructions, tools, startupKnowledge] = await Promise.all([
+      const [connectResult, memoryBundle, tools, startupKnowledge] = await Promise.all([
         connectPromise,
         memoryPromise,
         toolsPromise,
@@ -134,7 +134,7 @@ export class RealtimeGateway implements OnModuleDestroy {
           instructions: buildInstructions(
             context.systemPrompt,
             context.language,
-            memoryInstructions,
+            memoryBundle.instructions,
             startupKnowledge.text,
           ),
           ...(realtimeTools.length ? { tools: realtimeTools, tool_choice: "auto" } : {}),
@@ -157,12 +157,20 @@ export class RealtimeGateway implements OnModuleDestroy {
         },
       });
       connection.ready = true;
+      if (memoryBundle.customerMemory?.recognized) {
+        void this.agentContext.recordMemoryPromptInjection(
+          context,
+          memoryBundle.customerMemory.customer.id,
+          Boolean(memoryBundle.greetingInstructions),
+        ).catch(() => undefined);
+      }
       this.connections.send(input.streamSid, {
         type: "response.create",
         response: {
           output_modalities: ["audio"],
-          instructions:
-            "Greet the caller briefly and ask how you can help. Do not mention internal setup, tools, or system details.",
+          instructions: memoryBundle.greetingInstructions
+            ? `${memoryBundle.greetingInstructions} Do not mention internal setup, tools, or system details.`
+            : "Greet the caller briefly and ask how you can help. Do not mention internal setup, tools, or system details.",
         },
       });
       for (const payload of connection.startupAudio.splice(0)) {

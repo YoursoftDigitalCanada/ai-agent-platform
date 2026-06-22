@@ -57,6 +57,9 @@ export const adminApi = {
       `/admin/customers/${customerId}/timeline${query ? `?${query}` : ""}`,
     );
   },
+  customerMemory(customerId: string) {
+    return adminRequest<unknown>(`/admin/customers/${customerId}/memory-context`);
+  },
   search(q: string) {
     return adminRequest<Record<string, unknown[]>>(`/admin/search?q=${encodeURIComponent(q)}`);
   },

@@ -4,10 +4,11 @@ import { PrismaService } from "../../database/prisma.service";
 import { RedisService } from "../../redis/redis.service";
 import { UsageService } from "../usage/usage.service";
 import { TimelineEventFactory } from "./timeline-event.factory";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 
 @Injectable()
 export class CustomerTimelineService {
-  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, private readonly factory: TimelineEventFactory, @Optional() private readonly usage?: UsageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, private readonly factory: TimelineEventFactory, @Optional() private readonly usage?: UsageService, @Optional() private readonly customerMemory?: CustomerMemoryContextService) {}
 
   async recordEvent(input: { organizationId: string; customerProfileId?: string; contactId?: string; phone?: string | null; email?: string | null; eventType: CustomerTimelineEventType; description?: string | null; sourceEntityType?: string; sourceEntityId?: string; idempotencyKey: string; metadata?: Prisma.InputJsonValue; occurredAt?: Date }) {
     const customer = await this.resolve(input);
@@ -24,7 +25,7 @@ export class CustomerTimelineService {
       occurredAt: input.occurredAt ?? new Date(),
     });
     if (!event.created) return event.row;
-    await Promise.all([this.bumpVersion(input.organizationId, customer.id), this.prisma.auditEvent.create({ data: { organizationId: input.organizationId, action: "customer_timeline.created", entityType: "CustomerTimelineEvent", entityId: event.row.id, metadata: { eventType: event.row.eventType } } }), this.usage?.increment({ organizationId: input.organizationId, resourceType: "TIMELINE_WRITES", idempotencyKey: `timeline:write:${event.row.id}` })]);
+    await Promise.all([this.bumpVersion(input.organizationId, customer.id), this.customerMemory?.invalidateCustomer(input.organizationId, customer.id), this.prisma.auditEvent.create({ data: { organizationId: input.organizationId, action: "customer_timeline.created", entityType: "CustomerTimelineEvent", entityId: event.row.id, metadata: { eventType: event.row.eventType } } }), this.usage?.increment({ organizationId: input.organizationId, resourceType: "TIMELINE_WRITES", idempotencyKey: `timeline:write:${event.row.id}` })]);
     return event.row;
   }
 

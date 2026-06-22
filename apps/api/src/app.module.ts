@@ -39,6 +39,7 @@ import { PortRequestModule } from "./modules/port-request/port-request.module";
 import { CustomerModule } from "./modules/customer/customer.module";
 import { CustomerTimelineModule } from "./modules/customer-timeline/customer-timeline.module";
 import { CallSummaryModule } from "./modules/call-summary/call-summary.module";
+import { CustomerMemoryModule } from "./modules/customer-memory/customer-memory.module";
 
 @Module({
   imports: [
@@ -118,6 +119,7 @@ import { CallSummaryModule } from "./modules/call-summary/call-summary.module";
     PortRequestModule,
     CustomerModule,
     CustomerTimelineModule,
+    CustomerMemoryModule,
     CallSummaryModule,
     HealthModule,
   ],

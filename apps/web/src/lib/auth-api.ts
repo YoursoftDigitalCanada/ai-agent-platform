@@ -88,6 +88,7 @@ import type {
   PortRequest,
   CreatePortRequestInput,
   CustomerProfile,
+  CustomerMemoryContext,
   CustomerTimelineCategory,
   CustomerTimelineEventType,
   CustomerTimelineResponse,
@@ -758,6 +759,7 @@ export const authApi = {
     return apiRequest<CustomerProfile[]>(`/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`);
   },
   customer(id: string) { return apiRequest<CustomerProfile>(`/customers/${id}`); },
+  customerMemory(id: string) { return apiRequest<CustomerMemoryContext>(`/customers/${id}/memory-context`); },
   customerTimeline(id: string, query: { cursor?: string; limit?: number; category?: CustomerTimelineCategory; eventType?: CustomerTimelineEventType } = {}) {
     return apiRequest<CustomerTimelineResponse>(`/customers/${id}/timeline${toQuerySuffix(query)}`);
   },

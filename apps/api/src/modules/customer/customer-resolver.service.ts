@@ -6,12 +6,13 @@ import { UsageService } from "../usage/usage.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { normalizeE164 } from "../voice/e164";
 import type { CreateCustomerDto, UpdateCustomerDto } from "./dto/customer.dto";
+import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 
 type Interaction = "CALL" | "APPOINTMENT" | "CONVERSATION" | "MESSAGE" | "AI" | "PROFILE";
 
 @Injectable()
 export class CustomerResolverService {
-  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, @Optional() private readonly usage?: UsageService, @Optional() private readonly timeline?: CustomerTimelineService) {}
+  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, @Optional() private readonly usage?: UsageService, @Optional() private readonly timeline?: CustomerTimelineService, @Optional() private readonly customerMemory?: CustomerMemoryContextService) {}
 
   async findByPhone(organizationId: string, value: string) {
     const phone = normalizePhone(value);
@@ -60,7 +61,7 @@ export class CustomerResolverService {
     const email = normalizeEmail(input.email) ?? current.email;
     const updated = await this.prisma.customerProfile.update({ where: { id }, data: { name: input.name?.trim() || current.name, phone, email, company: input.company?.trim() || current.company, notes: input.notes?.trim() || current.notes, leadStatus: input.leadStatus ?? current.leadStatus, lastContactAt: new Date(), lastSeenAt: new Date(), ...increments(input.interaction) }, include: { contact: true } });
     await this.prisma.contact.update({ where: { id: current.contactId }, data: { name: updated.name, phone: updated.phone, email: updated.email, company: updated.company, notes: updated.notes } });
-    await Promise.all([this.invalidate(input.organizationId, phone, email), this.audit(input.organizationId, input.leadStatus && input.leadStatus !== current.leadStatus ? "customer.lead_status_changed" : "customer.updated", id), this.usage?.increment({ organizationId: input.organizationId, resourceType: "CUSTOMER_PROFILES_UPDATED", idempotencyKey: `customer:updated:${id}:${input.interaction ?? "PROFILE"}:${Date.now()}` })]);
+    await Promise.all([this.invalidate(input.organizationId, phone, email), this.customerMemory?.invalidateCustomer(input.organizationId, id), this.audit(input.organizationId, input.leadStatus && input.leadStatus !== current.leadStatus ? "customer.lead_status_changed" : "customer.updated", id), this.usage?.increment({ organizationId: input.organizationId, resourceType: "CUSTOMER_PROFILES_UPDATED", idempotencyKey: `customer:updated:${id}:${input.interaction ?? "PROFILE"}:${Date.now()}` })]);
     return updated;
   }
 

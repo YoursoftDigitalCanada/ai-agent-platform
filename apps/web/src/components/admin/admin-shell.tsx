@@ -30,6 +30,7 @@ const nav = [
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
   { href: "/admin/phone-numbers", label: "Numbers", icon: PhoneCall },
   { href: "/admin/external-numbers", label: "Forwarding", icon: PhoneForwarded },
+  { href: "/admin/port-requests", label: "Port Requests", icon: PhoneCall },
   { href: "/admin/subscriptions", label: "Subscriptions", icon: CreditCard },
   { href: "/admin/payments", label: "Payments", icon: Receipt },
   { href: "/admin/knowledge", label: "Knowledge", icon: FileText },

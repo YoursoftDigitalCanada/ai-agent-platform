@@ -37,6 +37,56 @@ export type WidgetPosition = "BOTTOM_RIGHT" | "BOTTOM_LEFT";
 export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
 export type PhoneNumberProvider = "TWILIO";
 export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
+export type PortRequestStatus =
+  | "PENDING"
+  | "DOCUMENT_REQUIRED"
+  | "SUBMITTED"
+  | "PROCESSING"
+  | "REJECTED"
+  | "APPROVED"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
+export interface PortRequest {
+  id: string;
+  organizationId: string;
+  phoneNumber: string;
+  countryCode: string;
+  currentCarrier: string;
+  businessName: string;
+  businessAddress: Record<string, string>;
+  authorizedContactName: string;
+  authorizedContactEmail: string;
+  authorizedContactPhone: string;
+  status: PortRequestStatus;
+  statusMessage: string | null;
+  twilioPortRequestId: string | null;
+  estimatedPortDate: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  activatedAt: string | null;
+  createdAt: string;
+  assignedAgent: { id: string; name: string; status: string } | null;
+  loaDocument: { id: string; originalFileName: string; fileType: string; fileSize: number; createdAt: string } | null;
+  phoneRecord: { id: string; phoneNumber: string; status: string; twilioSid: string | null } | null;
+  history: Array<{ id: string; status: PortRequestStatus; message: string | null; actorType: string; createdAt: string }>;
+}
+
+export interface CreatePortRequestInput {
+  phoneNumber: string;
+  countryCode: "CA" | "US" | "GB" | "AU";
+  currentCarrier: string;
+  accountNumber: string;
+  accountPin?: string;
+  businessName: string;
+  businessAddress: Record<string, string>;
+  authorizedContactName: string;
+  authorizedContactEmail: string;
+  authorizedContactPhone: string;
+  assignedAgentId?: string;
+}
 export type TwilioConnectionStatus = "CONNECTED" | "DISCONNECTED";
 export type CallDirection = "INBOUND" | "OUTBOUND";
 export type CallStatus = "RINGING" | "ROUTING" | "CONNECTED" | "COMPLETED" | "FAILED" | "MISSED";

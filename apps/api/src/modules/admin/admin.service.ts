@@ -12,6 +12,8 @@ import { PrismaService } from "../../database/prisma.service";
 import { PasswordService } from "../../security/password.service";
 import { BillingService } from "../billing/billing.service";
 import { ExternalNumberService } from "../external-number/external-number.service";
+import { PortRequestService } from "../port-request/port-request.service";
+import type { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
 import { AdminAuditService } from "./admin-audit.service";
 import type { AdminJwtPayload } from "./admin.types";
 import type {
@@ -39,7 +41,39 @@ export class AdminService {
     private readonly audit: AdminAuditService,
     private readonly billing: BillingService,
     private readonly externalNumbersService: ExternalNumberService,
+    private readonly portRequestsService: PortRequestService,
   ) {}
+
+  portRequests() {
+    return this.portRequestsService.adminList();
+  }
+
+  portRequest(id: string) {
+    return this.portRequestsService.adminGet(id);
+  }
+
+  async updatePortRequest(
+    admin: AdminJwtPayload,
+    id: string,
+    input: AdminUpdatePortRequestDto,
+    ipAddress?: string | null,
+  ) {
+    const result = await this.portRequestsService.adminUpdate(id, input, admin.adminUserId);
+    await this.audit.log({
+      admin,
+      action: "admin.port_request_updated",
+      resourceType: "PortRequest",
+      resourceId: id,
+      metadata: { status: input.status },
+      ipAddress,
+    });
+    return result;
+  }
+
+  async portRequestLoa(id: string) {
+    const request = await this.portRequestsService.adminGet(id);
+    return this.portRequestsService.loaDownload(request.organizationId, id);
+  }
 
   async login(input: AdminLoginDto, ipAddress?: string | null) {
     const email = input.email.trim().toLowerCase();

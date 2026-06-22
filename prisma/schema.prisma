@@ -73,6 +73,25 @@ enum UsageResource {
   PHONE_VERIFICATION_ATTEMPTS
   PHONE_FORWARDING_TESTS
   PHONE_FORWARDING_ACTIVATIONS
+  PORT_REQUESTS
+  COMPLETED_PORTS
+  FAILED_PORTS
+}
+
+enum PortRequestStatus {
+  PENDING
+  DOCUMENT_REQUIRED
+  SUBMITTED
+  PROCESSING
+  REJECTED
+  APPROVED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum PortDocumentType {
+  PORT_LOA
 }
 
 enum ExternalPhoneNumberStatus {
@@ -420,6 +439,8 @@ model Organization {
   widgetVisitors             WidgetVisitor[]
   phoneNumbers               PhoneNumber[]
   externalPhoneNumbers       ExternalPhoneNumber[]
+  portRequests               PortRequest[]
+  portDocuments              PortDocument[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -608,6 +629,7 @@ model User {
   deletedAt    DateTime?
 
   memberships         OrganizationMember[]
+  portDocuments       PortDocument[]           @relation("PortDocumentUploader")
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
   sentInvitations     OrganizationInvitation[] @relation("OrganizationInvitationInviter")
@@ -911,6 +933,7 @@ model Agent {
   widgets              Widget[]
   phoneNumbers         PhoneNumber[]
   externalPhoneNumbers ExternalPhoneNumber[]
+  portRequests         PortRequest[]
   calls                Call[]
   realtimeSessions     RealtimeSession[]
   toolExecutions       ToolExecution[]
@@ -955,6 +978,7 @@ model PhoneNumber {
   agent                     Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull)
   calls                     Call[]
   forwardingExternalNumbers ExternalPhoneNumber[]
+  portRequest               PortRequest?
 
   @@index([organizationId])
   @@index([agentId])
@@ -1007,6 +1031,88 @@ model ExternalPhoneNumber {
   @@index([organizationId, status])
   @@index([forwardingTargetPhoneNumberId, testExpiresAt])
   @@map("external_phone_numbers")
+}
+
+model PortDocument {
+  id               String           @id @default(uuid())
+  organizationId   String
+  type             PortDocumentType @default(PORT_LOA)
+  originalFileName String
+  fileType         String
+  fileSize         Int
+  storagePath      String
+  storageProvider  String
+  storageBucket    String
+  uploadedBy       String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploader     User?        @relation("PortDocumentUploader", fields: [uploadedBy], references: [id], onDelete: SetNull)
+  portRequest  PortRequest?
+
+  @@index([organizationId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("port_documents")
+}
+
+model PortRequest {
+  id                     String            @id @default(uuid())
+  organizationId         String
+  phoneNumber            String
+  countryCode            String
+  currentCarrier         String
+  encryptedAccountNumber String
+  encryptedAccountPin    String?
+  businessName           String
+  businessAddress        Json
+  authorizedContactName  String
+  authorizedContactEmail String
+  authorizedContactPhone String
+  loaDocumentId          String?           @unique
+  status                 PortRequestStatus @default(PENDING)
+  statusMessage          String?
+  twilioPortRequestId    String?           @unique
+  estimatedPortDate      DateTime?
+  submittedAt            DateTime?
+  completedAt            DateTime?
+  rejectedAt             DateTime?
+  cancelledAt            DateTime?
+  assignedAgentId        String?
+  activatedAt            DateTime?
+  phoneNumberId          String?           @unique
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  loaDocument   PortDocument?        @relation(fields: [loaDocumentId], references: [id], onDelete: SetNull)
+  assignedAgent Agent?               @relation(fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  phoneRecord   PhoneNumber?         @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
+  history       PortRequestHistory[]
+
+  @@unique([organizationId, phoneNumber])
+  @@index([organizationId])
+  @@index([phoneNumber])
+  @@index([status])
+  @@index([twilioPortRequestId])
+  @@index([estimatedPortDate])
+  @@map("port_requests")
+}
+
+model PortRequestHistory {
+  id            String            @id @default(uuid())
+  portRequestId String
+  status        PortRequestStatus
+  message       String?
+  actorType     String
+  actorId       String?
+  createdAt     DateTime          @default(now())
+
+  portRequest PortRequest @relation(fields: [portRequestId], references: [id], onDelete: Cascade)
+
+  @@index([portRequestId, createdAt])
+  @@map("port_request_history")
 }
 
 model Call {

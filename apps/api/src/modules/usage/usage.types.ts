@@ -21,6 +21,9 @@ export const USAGE_RESOURCES: UsageResource[] = [
   "PHONE_VERIFICATION_ATTEMPTS",
   "PHONE_FORWARDING_TESTS",
   "PHONE_FORWARDING_ACTIVATIONS",
+  "PORT_REQUESTS",
+  "COMPLETED_PORTS",
+  "FAILED_PORTS",
 ];
 
 export interface TrackUsageInput {

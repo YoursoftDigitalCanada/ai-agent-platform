@@ -81,6 +81,8 @@ import type {
   ExternalPhoneNumber,
   ExternalPhoneNumberListResponse,
   ExternalNumberVerificationMethod,
+  PortRequest,
+  CreatePortRequestInput,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -717,6 +719,32 @@ export const authApi = {
     return apiRequest<ExternalPhoneNumber>(`/voice/external-numbers/${id}/disable`, {
       method: "POST",
     });
+  },
+  portRequests() {
+    return apiRequest<{ total: number; data: PortRequest[] }>("/voice/port-requests");
+  },
+  portRequest(id: string) {
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}`);
+  },
+  createPortRequest(input: CreatePortRequestInput) {
+    return apiRequest<PortRequest>("/voice/port-requests", { method: "POST", body: JSON.stringify(input) });
+  },
+  uploadPortLoa(id: string, file: File) {
+    const body = new FormData();
+    body.set("file", file);
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}/loa`, { method: "POST", body });
+  },
+  submitPortRequest(id: string) {
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}/submit`, { method: "POST" });
+  },
+  cancelPortRequest(id: string) {
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}/cancel`, { method: "POST" });
+  },
+  assignPortRequest(id: string, agentId?: string) {
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}/assign-agent`, { method: "POST", body: JSON.stringify({ agentId: agentId || null }) });
+  },
+  portLoaDownload(id: string) {
+    return apiRequest<{ url: string; expiresInSeconds: number }>(`/voice/port-requests/${id}/loa/download`);
   },
   calls(query: CallListQuery = {}) {
     return apiRequest<CallListResponse>(`/voice/calls${toQuerySuffix(query)}`);

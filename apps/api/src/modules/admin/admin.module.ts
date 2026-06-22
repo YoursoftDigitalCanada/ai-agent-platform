@@ -8,9 +8,10 @@ import { AdminBootstrapService } from "./admin-bootstrap.service";
 import { AdminAuthController, AdminController } from "./admin.controller";
 import { AdminService } from "./admin.service";
 import { ExternalNumberModule } from "../external-number/external-number.module";
+import { PortRequestModule } from "../port-request/port-request.module";
 
 @Module({
-  imports: [JwtModule.register({}), SecurityModule, BillingModule, ExternalNumberModule],
+  imports: [JwtModule.register({}), SecurityModule, BillingModule, ExternalNumberModule, PortRequestModule],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],
   exports: [AdminAuditService],

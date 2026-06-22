@@ -26,6 +26,7 @@ describe("AdminService", () => {
     adminResume: jest.fn(),
   };
   const externalNumbers = { adminDisable: jest.fn(), adminAssign: jest.fn() };
+  const portRequests = { adminList: jest.fn(), adminGet: jest.fn(), adminUpdate: jest.fn(), loaDownload: jest.fn() };
   const service = new AdminService(
     prisma as never,
     passwords as never,
@@ -34,6 +35,7 @@ describe("AdminService", () => {
     audit as never,
     billing as never,
     externalNumbers as never,
+    portRequests as never,
   );
 
   beforeEach(() => {

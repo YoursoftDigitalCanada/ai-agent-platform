@@ -33,6 +33,7 @@ import {
   UpdateSupportTicketDto,
   UserStatusDto,
 } from "./dto/admin.dto";
+import { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -143,6 +144,31 @@ export class AdminController {
   @Get("external-numbers")
   externalNumbers(@Query() query: AdminListQueryDto) {
     return this.admin.externalNumbers(query);
+  }
+
+  @Get("port-requests")
+  portRequests() {
+    return this.admin.portRequests();
+  }
+
+  @Get("port-requests/:id")
+  portRequest(@Param("id", ParseUUIDPipe) id: string) {
+    return this.admin.portRequest(id);
+  }
+
+  @Get("port-requests/:id/loa/download")
+  portRequestLoa(@Param("id", ParseUUIDPipe) id: string) {
+    return this.admin.portRequestLoa(id);
+  }
+
+  @Patch("port-requests/:id")
+  updatePortRequest(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: AdminUpdatePortRequestDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.updatePortRequest(admin, id, body, request.ip);
   }
 
   @Post("external-numbers/:id/disable")

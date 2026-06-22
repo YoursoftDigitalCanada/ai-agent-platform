@@ -129,6 +129,7 @@ const navigation: NavSection[] = [
           { href: "/voice/transcripts", label: "Transcripts", icon: FileText },
           { href: "/voice/phone-numbers", label: "Phone Numbers", icon: Phone },
           { href: "/voice/existing-numbers", label: "Existing Numbers", icon: PhoneForwarded },
+          { href: "/voice/port-requests", label: "Port Requests", icon: Phone },
         ],
       },
       {
@@ -215,6 +216,7 @@ const pageTitles = new Map<string, string>([
   ["/voice/transcripts", "Transcripts"],
   ["/voice/phone-numbers", "Phone numbers"],
   ["/voice/existing-numbers", "Existing numbers"],
+  ["/voice/port-requests", "Port requests"],
   ["/tools", "Tools"],
   ["/leads", "Leads"],
   ["/contacts", "Contacts"],

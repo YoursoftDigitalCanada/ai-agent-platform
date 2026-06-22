@@ -72,8 +72,14 @@ export class AdminController {
   }
 
   @Get("customers/:id/timeline")
-  customerTimeline(@Param("id", ParseUUIDPipe) id: string) {
-    return this.admin.customerTimeline(id);
+  customerTimeline(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query() query: { cursor?: string; limit?: string },
+  ) {
+    return this.admin.customerTimeline(id, {
+      cursor: query.cursor,
+      limit: query.limit ? Number(query.limit) : undefined,
+    });
   }
 
   @Get("organizations/:id")

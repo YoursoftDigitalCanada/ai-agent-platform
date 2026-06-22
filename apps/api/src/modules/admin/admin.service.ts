@@ -218,18 +218,36 @@ export class AdminService {
     });
   }
 
-  async customerTimeline(customerProfileId: string) {
+  async customerTimeline(customerProfileId: string, input: { cursor?: string; limit?: number } = {}) {
     const customer = await this.prisma.customerProfile.findUnique({
       where: { id: customerProfileId },
       select: { id: true, organization: { select: { id: true, name: true } } },
     });
     if (!customer) throw new NotFoundException("Customer profile not found.");
+    const cursor = input.cursor ? decodeTimelineCursor(input.cursor) : null;
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
     const events = await this.prisma.customerTimelineEvent.findMany({
-      where: { customerProfileId },
+      where: {
+        customerProfileId,
+        ...(cursor
+          ? {
+              OR: [
+                { occurredAt: { lt: cursor.occurredAt } },
+                { occurredAt: cursor.occurredAt, id: { lt: cursor.id } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
-      take: 100,
+      take: limit + 1,
     });
-    return { customer, events };
+    const data = events.slice(0, limit);
+    const last = data.at(-1);
+    return {
+      customer,
+      data,
+      nextCursor: events.length > limit && last ? encodeTimelineCursor(last.occurredAt, last.id) : null,
+    };
   }
 
   async organizationDetails(id: string) {
@@ -942,5 +960,25 @@ export class AdminService {
       lastName: admin.lastName,
       role: admin.role,
     };
+  }
+}
+
+function encodeTimelineCursor(occurredAt: Date, id: string) {
+  return Buffer.from(JSON.stringify({ occurredAt: occurredAt.toISOString(), id })).toString(
+    "base64url",
+  );
+}
+
+function decodeTimelineCursor(value: string) {
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString()) as {
+      occurredAt?: string;
+      id?: string;
+    };
+    const occurredAt = new Date(parsed.occurredAt ?? "");
+    if (!parsed.id || Number.isNaN(occurredAt.getTime())) throw new Error();
+    return { occurredAt, id: parsed.id };
+  } catch {
+    throw new BadRequestException("Invalid timeline cursor.");
   }
 }

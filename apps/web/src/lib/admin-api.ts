@@ -52,8 +52,10 @@ export const adminApi = {
   list(resource: string, query = "") {
     return adminRequest<unknown[]>(`/admin/${resource}${query ? `?${query}` : ""}`);
   },
-  customerTimeline(customerId: string) {
-    return adminRequest<{ customer: unknown; events: unknown[] }>(`/admin/customers/${customerId}/timeline`);
+  customerTimeline(customerId: string, query = "") {
+    return adminRequest<{ customer: unknown; data: unknown[]; nextCursor: string | null }>(
+      `/admin/customers/${customerId}/timeline${query ? `?${query}` : ""}`,
+    );
   },
   search(q: string) {
     return adminRequest<Record<string, unknown[]>>(`/admin/search?q=${encodeURIComponent(q)}`);

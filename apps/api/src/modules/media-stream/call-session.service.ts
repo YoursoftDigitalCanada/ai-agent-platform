@@ -4,6 +4,7 @@ import type { TenantContext } from "../tenant/tenant.service";
 import { CallSessionRepository } from "./repositories/call-session.repository";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
+import { ForwardingTestService } from "../external-number/forwarding-test.service";
 
 @Injectable()
 export class CallSessionService implements OnModuleDestroy {
@@ -14,6 +15,7 @@ export class CallSessionService implements OnModuleDestroy {
     private readonly sessions: CallSessionRepository,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly forwardingTests?: ForwardingTestService,
   ) {}
 
   async listForCall(context: TenantContext, callId: string) {
@@ -46,6 +48,21 @@ export class CallSessionService implements OnModuleDestroy {
       }),
       this.audit(call.organizationId, "call_session.created", session.id, input.metadata),
     ]);
+
+    if (this.forwardingTests) {
+      setImmediate(() => {
+        void this.forwardingTests!.confirmForwardedCall({
+          organizationId: call.organizationId,
+          forwardingTargetPhoneNumberId: call.phoneNumberId,
+          assignedAgentId: call.agentId,
+          callId: call.id,
+        }).catch((error) => {
+          this.logger.warn(
+            `Forwarding test confirmation failed: ${error instanceof Error ? error.name : "UnknownError"}`,
+          );
+        });
+      });
+    }
 
     return session;
   }

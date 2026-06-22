@@ -22,6 +22,7 @@ const envSchema = z.object({
   TWILIO_API_KEY: z.string().optional().default(""),
   TWILIO_API_SECRET: z.string().optional().default(""),
   TWILIO_PHONE_NUMBER: z.string().optional().default(""),
+  EXTERNAL_NUMBER_OTP_SECRET: z.string().min(16).optional().or(z.literal("")).default(""),
   VOICE_WEBHOOK_BASE_URL: z
     .preprocess((value) => (value === "" ? undefined : value), z.string().url().optional())
     .default(undefined),
@@ -123,6 +124,9 @@ export const envConfig = () => {
       apiKey: env.TWILIO_API_KEY,
       apiSecret: env.TWILIO_API_SECRET,
       phoneNumber: env.TWILIO_PHONE_NUMBER,
+    },
+    externalNumber: {
+      otpSecret: env.EXTERNAL_NUMBER_OTP_SECRET || env.JWT_ACCESS_SECRET,
     },
     voice: {
       webhookBaseUrl: env.VOICE_WEBHOOK_BASE_URL || env.APP_URL,

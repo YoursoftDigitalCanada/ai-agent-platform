@@ -11,9 +11,17 @@ import { MediaStreamGateway } from "./media-stream.gateway";
 import { MediaStreamService } from "./media-stream.service";
 import { CallSessionRepository } from "./repositories/call-session.repository";
 import { StreamLifecycleService } from "./stream-lifecycle.service";
+import { ExternalNumberModule } from "../external-number/external-number.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, RealtimeModule, RecordingModule, TwilioModule],
+  imports: [
+    AuthModule,
+    TenantModule,
+    RealtimeModule,
+    RecordingModule,
+    TwilioModule,
+    ExternalNumberModule,
+  ],
   controllers: [CallSessionController],
   providers: [
     MediaStreamGateway,

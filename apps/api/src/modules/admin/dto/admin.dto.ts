@@ -184,3 +184,9 @@ export class UpdateSupportTicketDto {
   @MaxLength(500)
   reply?: string;
 }
+
+export class AdminAssignExternalNumberDto {
+  @IsOptional()
+  @IsUUID()
+  agentId?: string | null;
+}

@@ -28,6 +28,7 @@ import { BillingModule } from "../billing/billing.module";
 import { UsageModule } from "../usage/usage.module";
 import { PhoneNumberMarketplaceController } from "./phone-number-marketplace.controller";
 import { PhoneNumberMarketplaceService } from "./phone-number-marketplace.service";
+import { ExternalNumberModule } from "../external-number/external-number.module";
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { PhoneNumberMarketplaceService } from "./phone-number-marketplace.servic
     TranscriptionModule,
     BillingModule,
     UsageModule,
+    ExternalNumberModule,
   ],
   controllers: [
     VoiceController,

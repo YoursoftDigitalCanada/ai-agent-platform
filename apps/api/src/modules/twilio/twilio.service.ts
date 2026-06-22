@@ -52,6 +52,16 @@ interface TwilioAvailablePhoneNumber {
   };
 }
 
+interface TwilioMessageResponse {
+  sid: string;
+  status?: string;
+}
+
+interface TwilioCallResponse {
+  sid: string;
+  status?: string;
+}
+
 @Injectable()
 export class TwilioService implements TelephonyProvider {
   constructor(private readonly config: ConfigService) {}
@@ -192,14 +202,42 @@ export class TwilioService implements TelephonyProvider {
 
   async endCallWithMessage(callSid: string, message: string): Promise<void> {
     const body = new URLSearchParams();
-    body.set(
-      "Twiml",
-      `<Response><Say>${escapeXml(message)}</Say><Hangup/></Response>`,
-    );
+    body.set("Twiml", `<Response><Say>${escapeXml(message)}</Say><Hangup/></Response>`);
     await this.request(`/2010-04-01/Accounts/${this.accountSid}/Calls/${callSid}.json`, {
       method: "POST",
       body,
     });
+  }
+
+  async sendVerificationSms(input: { to: string; from: string; code: string }) {
+    const body = new URLSearchParams();
+    body.set("To", input.to);
+    body.set("From", input.from);
+    body.set(
+      "Body",
+      `Your Zodo phone verification code is ${input.code}. It expires in 10 minutes.`,
+    );
+    const result = await this.request<TwilioMessageResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Messages.json`,
+      { method: "POST", body },
+    );
+    return { providerMessageId: result.sid, status: result.status ?? "queued" };
+  }
+
+  async sendVerificationCall(input: { to: string; from: string; code: string }) {
+    const digits = input.code.split("").join(", ");
+    const body = new URLSearchParams();
+    body.set("To", input.to);
+    body.set("From", input.from);
+    body.set(
+      "Twiml",
+      `<Response><Say>Your Zodo verification code is ${escapeXml(digits)}. I repeat, ${escapeXml(digits)}.</Say></Response>`,
+    );
+    const result = await this.request<TwilioCallResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
+      { method: "POST", body },
+    );
+    return { providerCallId: result.sid, status: result.status ?? "queued" };
   }
 
   private async request<T = unknown>(
@@ -268,7 +306,9 @@ async function readTwilioError(response: Response): Promise<string> {
         ? String(payload.code)
         : null;
     if (!message) return fallback;
-    return code ? `Twilio request failed (${code}): ${message}` : `Twilio request failed: ${message}`;
+    return code
+      ? `Twilio request failed (${code}): ${message}`
+      : `Twilio request failed: ${message}`;
   } catch {
     return fallback;
   }

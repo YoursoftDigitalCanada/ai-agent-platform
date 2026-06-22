@@ -18,6 +18,7 @@ import { AdminService } from "./admin.service";
 import type { AdminJwtPayload } from "./admin.types";
 import {
   AdminFeatureOverrideDto,
+  AdminAssignExternalNumberDto,
   AdminCancelSubscriptionDto,
   AdminListQueryDto,
   AdminLoginDto,
@@ -137,6 +138,30 @@ export class AdminController {
   @Get("phone-numbers")
   phoneNumbers(@Query() query: AdminListQueryDto) {
     return this.admin.phoneNumbers(query);
+  }
+
+  @Get("external-numbers")
+  externalNumbers(@Query() query: AdminListQueryDto) {
+    return this.admin.externalNumbers(query);
+  }
+
+  @Post("external-numbers/:id/disable")
+  disableExternalNumber(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.disableExternalNumber(admin, id, request.ip);
+  }
+
+  @Post("external-numbers/:id/assign-agent")
+  assignExternalNumber(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: AdminAssignExternalNumberDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.assignExternalNumber(admin, id, body.agentId ?? null, request.ip);
   }
 
   @Get("subscriptions")

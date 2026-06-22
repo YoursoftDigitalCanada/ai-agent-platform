@@ -69,6 +69,23 @@ enum UsageResource {
   WIDGETS
   CALENDAR_CONNECTIONS
   TOOL_EXECUTIONS
+  EXTERNAL_PHONE_NUMBERS
+  PHONE_VERIFICATION_ATTEMPTS
+  PHONE_FORWARDING_TESTS
+  PHONE_FORWARDING_ACTIVATIONS
+}
+
+enum ExternalPhoneNumberStatus {
+  PENDING
+  VERIFIED
+  ACTIVE
+  FAILED
+  DISABLED
+}
+
+enum ExternalNumberVerificationMethod {
+  SMS
+  VOICE
 }
 
 enum OrganizationStatus {
@@ -402,6 +419,7 @@ model Organization {
   widgets                    Widget[]
   widgetVisitors             WidgetVisitor[]
   phoneNumbers               PhoneNumber[]
+  externalPhoneNumbers       ExternalPhoneNumber[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -886,18 +904,19 @@ model Agent {
   updatedAt      DateTime    @updatedAt
   deletedAt      DateTime?
 
-  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  knowledgeBases      KnowledgeBase[]
-  ragSearchEvents     RagSearchEvent[]
-  conversations       Conversation[]
-  widgets             Widget[]
-  phoneNumbers        PhoneNumber[]
-  calls               Call[]
-  realtimeSessions    RealtimeSession[]
-  toolExecutions      ToolExecution[]
-  appointmentRequests AppointmentRequest[]
-  appointments        Appointment[]
-  leads               Lead[]
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  knowledgeBases       KnowledgeBase[]
+  ragSearchEvents      RagSearchEvent[]
+  conversations        Conversation[]
+  widgets              Widget[]
+  phoneNumbers         PhoneNumber[]
+  externalPhoneNumbers ExternalPhoneNumber[]
+  calls                Call[]
+  realtimeSessions     RealtimeSession[]
+  toolExecutions       ToolExecution[]
+  appointmentRequests  AppointmentRequest[]
+  appointments         Appointment[]
+  leads                Lead[]
 
   @@index([organizationId])
   @@index([status])
@@ -932,9 +951,10 @@ model PhoneNumber {
   updatedAt       DateTime            @updatedAt
   deletedAt       DateTime?
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  agent        Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  calls        Call[]
+  organization              Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agent                     Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  calls                     Call[]
+  forwardingExternalNumbers ExternalPhoneNumber[]
 
   @@index([organizationId])
   @@index([agentId])
@@ -948,6 +968,45 @@ model PhoneNumber {
   @@index([createdAt])
   @@index([deletedAt])
   @@map("phone_numbers")
+}
+
+model ExternalPhoneNumber {
+  id                            String                           @id @default(uuid())
+  organizationId                String
+  phoneNumber                   String                           @unique
+  countryCode                   String
+  status                        ExternalPhoneNumberStatus        @default(PENDING)
+  assignedAgentId               String?
+  forwardingTargetPhoneNumberId String?
+  forwardingTargetNumber        String?
+  verificationMethod            ExternalNumberVerificationMethod @default(SMS)
+  verificationCodeHash          String?
+  verificationExpiresAt         DateTime?
+  verificationAttempts          Int                              @default(0)
+  verificationSendCount         Int                              @default(0)
+  verificationWindowStartedAt   DateTime?
+  lastVerificationSentAt        DateTime?
+  verifiedAt                    DateTime?
+  activatedAt                   DateTime?
+  lastTestCallAt                DateTime?
+  forwardingConfirmedAt         DateTime?
+  testSessionHash               String?
+  testStartedAt                 DateTime?
+  testExpiresAt                 DateTime?
+  disabledAt                    DateTime?
+  createdAt                     DateTime                         @default(now())
+  updatedAt                     DateTime                         @updatedAt
+
+  organization                Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedAgent               Agent?       @relation(fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  forwardingTargetPhoneNumber PhoneNumber? @relation(fields: [forwardingTargetPhoneNumberId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([phoneNumber])
+  @@index([status])
+  @@index([organizationId, status])
+  @@index([forwardingTargetPhoneNumberId, testExpiresAt])
+  @@map("external_phone_numbers")
 }
 
 model Call {

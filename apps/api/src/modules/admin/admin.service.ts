@@ -11,6 +11,7 @@ import type { Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { PasswordService } from "../../security/password.service";
 import { BillingService } from "../billing/billing.service";
+import { ExternalNumberService } from "../external-number/external-number.service";
 import { AdminAuditService } from "./admin-audit.service";
 import type { AdminJwtPayload } from "./admin.types";
 import type {
@@ -37,6 +38,7 @@ export class AdminService {
     private readonly config: ConfigService,
     private readonly audit: AdminAuditService,
     private readonly billing: BillingService,
+    private readonly externalNumbersService: ExternalNumberService,
   ) {}
 
   async login(input: AdminLoginDto, ipAddress?: string | null) {
@@ -458,6 +460,70 @@ export class AdminService {
         agent: { select: { id: true, name: true, status: true } },
       },
     });
+  }
+
+  externalNumbers(query: AdminListQueryDto) {
+    return this.prisma.externalPhoneNumber.findMany({
+      where: {
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q
+          ? {
+              OR: [
+                { phoneNumber: { contains: query.q, mode: "insensitive" as const } },
+                { forwardingTargetNumber: { contains: query.q, mode: "insensitive" as const } },
+                { organization: { name: { contains: query.q, mode: "insensitive" as const } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        organization: { select: { id: true, name: true } },
+        assignedAgent: { select: { id: true, name: true, status: true } },
+        forwardingTargetPhoneNumber: { select: { id: true, phoneNumber: true, status: true } },
+      },
+    });
+  }
+
+  async disableExternalNumber(admin: AdminJwtPayload, id: string, ipAddress?: string | null) {
+    const record = await this.prisma.externalPhoneNumber.findUnique({ where: { id } });
+    if (!record) throw new NotFoundException("Existing phone number not found.");
+    const result = await this.externalNumbersService.adminDisable(record.organizationId, id);
+    await this.audit.log({
+      admin,
+      action: "admin.external_number.disabled",
+      resourceType: "ExternalPhoneNumber",
+      resourceId: id,
+      metadata: { organizationId: record.organizationId },
+      ipAddress,
+    });
+    return result;
+  }
+
+  async assignExternalNumber(
+    admin: AdminJwtPayload,
+    id: string,
+    agentId: string | null,
+    ipAddress?: string | null,
+  ) {
+    const record = await this.prisma.externalPhoneNumber.findUnique({ where: { id } });
+    if (!record) throw new NotFoundException("Existing phone number not found.");
+    const result = await this.externalNumbersService.adminAssign(
+      record.organizationId,
+      id,
+      agentId,
+    );
+    await this.audit.log({
+      admin,
+      action: "admin.external_number.reassigned",
+      resourceType: "ExternalPhoneNumber",
+      resourceId: id,
+      metadata: { organizationId: record.organizationId, agentId },
+      ipAddress,
+    });
+    return result;
   }
 
   subscriptions(query: AdminListQueryDto) {

@@ -25,6 +25,7 @@ describe("AdminService", () => {
     adminCancel: jest.fn(),
     adminResume: jest.fn(),
   };
+  const externalNumbers = { adminDisable: jest.fn(), adminAssign: jest.fn() };
   const service = new AdminService(
     prisma as never,
     passwords as never,
@@ -32,6 +33,7 @@ describe("AdminService", () => {
     config as never,
     audit as never,
     billing as never,
+    externalNumbers as never,
   );
 
   beforeEach(() => {

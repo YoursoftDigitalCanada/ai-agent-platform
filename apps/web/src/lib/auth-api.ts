@@ -77,6 +77,10 @@ import type {
   PhoneNumberListResponse,
   PhoneNumberSyncResponse,
   PurchaseMarketplaceNumberInput,
+  CreateExternalPhoneNumberInput,
+  ExternalPhoneNumber,
+  ExternalPhoneNumberListResponse,
+  ExternalNumberVerificationMethod,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -664,6 +668,54 @@ export const authApi = {
     return apiRequest<PhoneNumberDetails>("/voice/marketplace/activate", {
       method: "POST",
       body: JSON.stringify({ phoneNumberId }),
+    });
+  },
+  externalNumbers() {
+    return apiRequest<ExternalPhoneNumberListResponse>("/voice/external-numbers");
+  },
+  externalNumber(id: string) {
+    return apiRequest<ExternalPhoneNumber>(`/voice/external-numbers/${id}`);
+  },
+  createExternalNumber(input: CreateExternalPhoneNumberInput) {
+    return apiRequest<ExternalPhoneNumber>("/voice/external-numbers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  verifyExternalNumber(id: string, code: string) {
+    return apiRequest<ExternalPhoneNumber>("/voice/external-numbers/verify", {
+      method: "POST",
+      body: JSON.stringify({ id, code }),
+    });
+  },
+  resendExternalNumberOtp(id: string, verificationMethod: ExternalNumberVerificationMethod) {
+    return apiRequest<{
+      sent: boolean;
+      method: ExternalNumberVerificationMethod;
+      expiresAt: string;
+    }>(`/voice/external-numbers/${id}/resend`, {
+      method: "POST",
+      body: JSON.stringify({ verificationMethod }),
+    });
+  },
+  assignExternalNumber(id: string, agentId?: string) {
+    return apiRequest<ExternalPhoneNumber>(`/voice/external-numbers/${id}/assign-agent`, {
+      method: "POST",
+      body: JSON.stringify({ agentId: agentId || null }),
+    });
+  },
+  startExternalNumberTest(id: string) {
+    return apiRequest<{
+      sessionId: string;
+      expiresAt: string;
+      status: "WAITING_FOR_CALL";
+      instruction: string;
+      externalNumber: ExternalPhoneNumber;
+    }>(`/voice/external-numbers/${id}/test-call`, { method: "POST" });
+  },
+  disableExternalNumber(id: string) {
+    return apiRequest<ExternalPhoneNumber>(`/voice/external-numbers/${id}/disable`, {
+      method: "POST",
     });
   },
   calls(query: CallListQuery = {}) {

@@ -21,9 +21,11 @@ describe("MediaStreamGateway security", () => {
       destroy: jest.fn(),
     };
 
-    await (gateway as unknown as {
-      handleUpgrade: (request: unknown, socket: unknown, head: Buffer) => Promise<void>;
-    }).handleUpgrade(
+    await (
+      gateway as unknown as {
+        handleUpgrade: (request: unknown, socket: unknown, head: Buffer) => Promise<void>;
+      }
+    ).handleUpgrade(
       {
         url: "/ws/twilio-media",
         headers: {
@@ -58,13 +60,15 @@ describe("MediaStreamGateway security", () => {
     );
     const socket = { writable: true, writableLength: 2048, write: jest.fn() };
 
-    const accepted = (gateway as unknown as {
-      writeOutboundEvent: (
-        connectionId: string,
-        socket: unknown,
-        event: Record<string, unknown>,
-      ) => boolean;
-    }).writeOutboundEvent("connection-1", socket, {
+    const accepted = (
+      gateway as unknown as {
+        writeOutboundEvent: (
+          connectionId: string,
+          socket: unknown,
+          event: Record<string, unknown>,
+        ) => boolean;
+      }
+    ).writeOutboundEvent("connection-1", socket, {
       event: "media",
       streamSid: "MZ123",
       media: { payload: "audio" },

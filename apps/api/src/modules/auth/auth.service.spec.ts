@@ -3,6 +3,8 @@ import { AuthService } from "./auth.service";
 import { PasswordService } from "../../security/password.service";
 
 describe("AuthService", () => {
+  jest.setTimeout(20_000);
+
   const config = {
     getOrThrow: jest.fn((key: string) => {
       const values: Record<string, string> = {

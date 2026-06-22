@@ -150,7 +150,11 @@ export type UsageResource =
   | "PHONE_NUMBERS"
   | "WIDGETS"
   | "CALENDAR_CONNECTIONS"
-  | "TOOL_EXECUTIONS";
+  | "TOOL_EXECUTIONS"
+  | "EXTERNAL_PHONE_NUMBERS"
+  | "PHONE_VERIFICATION_ATTEMPTS"
+  | "PHONE_FORWARDING_TESTS"
+  | "PHONE_FORWARDING_ACTIVATIONS";
 
 export interface UsageResourceSummary {
   used: number;
@@ -603,6 +607,60 @@ export interface PurchaseMarketplaceNumberInput {
   country: "CA" | "US" | "GB" | "AU";
   areaCode?: string;
   agentId?: string;
+}
+
+export type ExternalPhoneNumberStatus = "PENDING" | "VERIFIED" | "ACTIVE" | "FAILED" | "DISABLED";
+export type ExternalNumberVerificationMethod = "SMS" | "VOICE";
+export type ExternalNumberTestStatus = "NOT_STARTED" | "WAITING_FOR_CALL" | "EXPIRED" | "PASSED";
+
+export interface ExternalPhoneNumber {
+  id: string;
+  organizationId: string;
+  phoneNumber: string;
+  countryCode: "CA" | "US" | "GB" | "AU";
+  status: ExternalPhoneNumberStatus;
+  assignedAgentId: string | null;
+  assignedAgent: { id: string; name: string; status: AgentStatus } | null;
+  forwardingTargetPhoneNumberId: string | null;
+  forwardingTargetNumber: string | null;
+  verificationMethod: ExternalNumberVerificationMethod;
+  verificationExpiresAt: string | null;
+  verifiedAt: string | null;
+  activatedAt: string | null;
+  lastTestCallAt: string | null;
+  forwardingConfirmedAt: string | null;
+  testStartedAt: string | null;
+  testExpiresAt: string | null;
+  testStatus: ExternalNumberTestStatus;
+  disabledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  forwardingInstructions: {
+    target: string;
+    enableCode: string;
+    disableCode: string;
+    notes: string[];
+    steps: string[];
+  } | null;
+  verificationDelivery?: {
+    sent: boolean;
+    method?: ExternalNumberVerificationMethod;
+    expiresAt?: string;
+    error?: string;
+  };
+}
+
+export interface ExternalPhoneNumberListResponse {
+  total: number;
+  data: ExternalPhoneNumber[];
+}
+
+export interface CreateExternalPhoneNumberInput {
+  phoneNumber: string;
+  countryCode: "CA" | "US" | "GB" | "AU";
+  assignedAgentId?: string;
+  forwardingTargetPhoneNumberId?: string;
+  verificationMethod?: ExternalNumberVerificationMethod;
 }
 
 export interface TwilioConnectionResponse {

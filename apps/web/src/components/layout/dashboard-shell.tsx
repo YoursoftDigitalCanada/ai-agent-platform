@@ -26,6 +26,7 @@ import {
   Moon,
   Phone,
   PhoneCall,
+  PhoneForwarded,
   MessageCircle,
   MessageSquareText,
   Search,
@@ -127,6 +128,7 @@ const navigation: NavSection[] = [
           { href: "/voice/recordings", label: "Recordings", icon: FileAudio },
           { href: "/voice/transcripts", label: "Transcripts", icon: FileText },
           { href: "/voice/phone-numbers", label: "Phone Numbers", icon: Phone },
+          { href: "/voice/existing-numbers", label: "Existing Numbers", icon: PhoneForwarded },
         ],
       },
       {
@@ -212,6 +214,7 @@ const pageTitles = new Map<string, string>([
   ["/voice/recordings", "Recordings"],
   ["/voice/transcripts", "Transcripts"],
   ["/voice/phone-numbers", "Phone numbers"],
+  ["/voice/existing-numbers", "Existing numbers"],
   ["/tools", "Tools"],
   ["/leads", "Leads"],
   ["/contacts", "Contacts"],

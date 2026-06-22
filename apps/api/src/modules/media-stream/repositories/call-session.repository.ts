@@ -13,6 +13,8 @@ export class CallSessionRepository {
         id: true,
         organizationId: true,
         twilioCallSid: true,
+        agentId: true,
+        phoneNumberId: true,
       },
     });
   }

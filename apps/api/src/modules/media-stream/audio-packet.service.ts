@@ -24,9 +24,5 @@ export class AudioPacketService {
 }
 
 function isBase64Audio(payload: string): boolean {
-  return (
-    payload.length > 0 &&
-    payload.length % 4 === 0 &&
-    /^[A-Za-z0-9+/]+={0,2}$/.test(payload)
-  );
+  return payload.length > 0 && payload.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(payload);
 }

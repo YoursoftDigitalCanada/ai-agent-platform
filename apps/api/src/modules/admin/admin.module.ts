@@ -7,9 +7,10 @@ import { AdminAuthGuard } from "./admin-auth.guard";
 import { AdminBootstrapService } from "./admin-bootstrap.service";
 import { AdminAuthController, AdminController } from "./admin.controller";
 import { AdminService } from "./admin.service";
+import { ExternalNumberModule } from "../external-number/external-number.module";
 
 @Module({
-  imports: [JwtModule.register({}), SecurityModule, BillingModule],
+  imports: [JwtModule.register({}), SecurityModule, BillingModule, ExternalNumberModule],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],
   exports: [AdminAuditService],

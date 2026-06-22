@@ -176,8 +176,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
 
     const isAudio = event.event === "media";
     const pending = this.pendingAudioPackets.get(connectionId) ?? 0;
-    const maxPackets =
-      this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
+    const maxPackets = this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
     const maxBytes = this.config.get<number>("openai.realtimeMaxBufferedAudioBytes") ?? 65_536;
     if (isAudio && (pending >= maxPackets || socket.writableLength >= maxBytes)) {
       this.logger.warn("Dropping stale OpenAI audio due to Twilio backpressure.");

@@ -13,6 +13,7 @@ import { LeadTimelineService } from "./lead-timeline.service";
 import { LeadRepository } from "./repositories/lead.repository";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { Optional } from "@nestjs/common";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 
 export interface CaptureLeadInput {
   conversationId?: string;
@@ -34,6 +35,7 @@ export class LeadService {
     private readonly timeline: LeadTimelineService,
     private readonly communicationThreads: CommunicationThreadService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
   ) {}
 
   async capture(context: TenantContext, input: CaptureLeadInput) {
@@ -90,6 +92,7 @@ export class LeadService {
       agentId: input.agentId,
       metadata: { source, agentName: undefined },
     });
+    await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: contact.id, eventType: "LEAD_CREATED", sourceEntityType: "Lead", sourceEntityId: lead.id, idempotencyKey: `lead:created:${lead.id}`, description: input.notes ?? `${input.name} became a lead.` });
 
     return { contact, lead, timelineEvent: event };
   }

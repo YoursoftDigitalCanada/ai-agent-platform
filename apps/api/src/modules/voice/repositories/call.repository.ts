@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import {
   Prisma,
   type CallDirection,
@@ -7,6 +7,7 @@ import {
   type CallStatus,
 } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
+import { CustomerTimelineService } from "../../customer-timeline/customer-timeline.service";
 
 export interface CallListOptions {
   organizationId: string;
@@ -35,7 +36,10 @@ interface CallCursor {
 
 @Injectable()
 export class CallRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
+  ) {}
 
   createInbound(input: {
     organizationId: string;
@@ -61,9 +65,9 @@ export class CallRepository {
     });
   }
 
-  updateStatus(organizationId: string, callId: string, status: CallStatus) {
+  async updateStatus(organizationId: string, callId: string, status: CallStatus) {
     const terminal = ["COMPLETED", "FAILED", "MISSED"].includes(status);
-    return this.prisma.call.updateMany({
+    const result = await this.prisma.call.updateMany({
       where: { id: callId, organizationId },
       data: {
         status,
@@ -71,6 +75,34 @@ export class CallRepository {
         ...(terminal ? { endedAt: new Date() } : {}),
       },
     });
+    if (status === "COMPLETED") {
+      const call = await this.prisma.call.findFirst({
+        where: { id: callId, organizationId },
+        select: {
+          id: true,
+          callerNumber: true,
+          direction: true,
+          endedAt: true,
+          durationSeconds: true,
+        },
+      });
+      if (call?.callerNumber) {
+        await this.customerTimeline?.recordEvent({
+          organizationId,
+          phone: call.callerNumber,
+          eventType: "CALL_COMPLETED",
+          sourceEntityType: "Call",
+          sourceEntityId: call.id,
+          idempotencyKey: `call:completed:${call.id}`,
+          metadata: {
+            direction: call.direction,
+            durationSeconds: call.durationSeconds,
+          },
+          occurredAt: call.endedAt ?? new Date(),
+        });
+      }
+    }
+    return result;
   }
 
   async list(options: CallListOptions) {

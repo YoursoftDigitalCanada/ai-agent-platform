@@ -1,10 +1,12 @@
-import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { CommunicationStatus } from "../../../generated/prisma";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
 import { normalizeE164 } from "../voice/e164";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { MessageRepository } from "./repositories/message.repository";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 
 @Injectable()
 export class DeliveryWebhookService {
@@ -13,6 +15,8 @@ export class DeliveryWebhookService {
     private readonly config: ConfigService,
     private readonly messages: MessageRepository,
     private readonly threads: CommunicationThreadService,
+    @Optional() private readonly customers?: CustomerResolverService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
   ) {}
 
   async status(params: Record<string, string>, signature?: string) {
@@ -59,7 +63,7 @@ export class DeliveryWebhookService {
       channel: "SMS",
       direction: "INBOUND",
     });
-    return this.messages.create({
+    const message = await this.messages.create({
       organizationId: sender.organizationId,
       threadId: thread.id,
       direction: "INBOUND",
@@ -69,6 +73,20 @@ export class DeliveryWebhookService {
       providerMessageId: params.MessageSid,
       metadata: { providerStatus: "received" },
     });
+    await this.customers?.resolveCustomer({ organizationId: sender.organizationId, contactId: contact.id, phone: from, interaction: "MESSAGE" });
+    await this.customerTimeline?.recordEvent({
+      organizationId: sender.organizationId,
+      contactId: contact.id,
+      phone: from,
+      eventType: "SMS_RECEIVED",
+      description: body.slice(0, 160),
+      sourceEntityType: "CommunicationMessage",
+      sourceEntityId: message.id,
+      idempotencyKey: `sms:received:${message.id}`,
+      metadata: { providerMessageId: params.MessageSid ?? null },
+      occurredAt: message.createdAt,
+    });
+    return message;
   }
 
   private assertSignature(kind: string, params: Record<string, string>, signature?: string) {

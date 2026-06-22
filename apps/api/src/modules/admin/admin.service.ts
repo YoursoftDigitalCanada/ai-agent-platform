@@ -218,6 +218,20 @@ export class AdminService {
     });
   }
 
+  async customerTimeline(customerProfileId: string) {
+    const customer = await this.prisma.customerProfile.findUnique({
+      where: { id: customerProfileId },
+      select: { id: true, organization: { select: { id: true, name: true } } },
+    });
+    if (!customer) throw new NotFoundException("Customer profile not found.");
+    const events = await this.prisma.customerTimelineEvent.findMany({
+      where: { customerProfileId },
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+    return { customer, events };
+  }
+
   async organizationDetails(id: string) {
     const organization = await this.prisma.organization.findUnique({
       where: { id },

@@ -37,6 +37,7 @@ import { SecurityModule } from "./security/security.module";
 import { LatencyMetricsModule } from "./common/metrics/latency-metrics.module";
 import { PortRequestModule } from "./modules/port-request/port-request.module";
 import { CustomerModule } from "./modules/customer/customer.module";
+import { CustomerTimelineModule } from "./modules/customer-timeline/customer-timeline.module";
 
 @Module({
   imports: [
@@ -115,6 +116,7 @@ import { CustomerModule } from "./modules/customer/customer.module";
     AppointmentModule,
     PortRequestModule,
     CustomerModule,
+    CustomerTimelineModule,
     HealthModule,
   ],
 })

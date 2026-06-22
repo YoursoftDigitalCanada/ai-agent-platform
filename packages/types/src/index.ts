@@ -38,6 +38,52 @@ export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
 export type PhoneNumberProvider = "TWILIO";
 export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
 export type CustomerLeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "BOOKED" | "CUSTOMER" | "LOST";
+export type CustomerTimelineEventType =
+  | "CUSTOMER_CREATED"
+  | "CALL_RECEIVED"
+  | "CALL_COMPLETED"
+  | "CONVERSATION_STARTED"
+  | "CONVERSATION_COMPLETED"
+  | "LEAD_CREATED"
+  | "LEAD_STATUS_CHANGED"
+  | "APPOINTMENT_BOOKED"
+  | "APPOINTMENT_RESCHEDULED"
+  | "APPOINTMENT_CANCELLED"
+  | "SMS_SENT"
+  | "SMS_RECEIVED"
+  | "EMAIL_SENT"
+  | "EMAIL_RECEIVED"
+  | "FOLLOW_UP_SENT"
+  | "NOTE_ADDED"
+  | "AI_SUMMARY_GENERATED"
+  | "OUTBOUND_CALL_COMPLETED";
+export type CustomerTimelineCategory =
+  | "CUSTOMER"
+  | "VOICE"
+  | "SMS"
+  | "EMAIL"
+  | "LEAD"
+  | "APPOINTMENT"
+  | "AI"
+  | "SYSTEM";
+export interface CustomerTimelineEvent {
+  id: string;
+  organizationId: string;
+  customerProfileId: string;
+  eventType: CustomerTimelineEventType;
+  eventCategory: CustomerTimelineCategory;
+  title: string;
+  description: string | null;
+  sourceEntityType: string | null;
+  sourceEntityId: string | null;
+  metadata: unknown;
+  occurredAt: string;
+  createdAt: string;
+}
+export interface CustomerTimelineResponse {
+  data: CustomerTimelineEvent[];
+  nextCursor: string | null;
+}
 export interface CustomerProfile {
   id: string; organizationId: string; contactId: string; name: string; phone: string | null; email: string | null; company: string | null; address: Record<string, string> | null; leadStatus: CustomerLeadStatus; notes: string | null; totalCalls: number; totalAppointments: number; totalConversations: number; totalMessages: number; totalAiInteractions: number; firstSeenAt: string; lastSeenAt: string; lastContactAt: string | null; createdAt: string; updatedAt: string;
   contact?: { leads: unknown[]; appointments: Array<{ id: string; title: string; status: string; startTime: string }>; communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }> };
@@ -209,7 +255,14 @@ export type UsageResource =
   | "EXTERNAL_PHONE_NUMBERS"
   | "PHONE_VERIFICATION_ATTEMPTS"
   | "PHONE_FORWARDING_TESTS"
-  | "PHONE_FORWARDING_ACTIVATIONS";
+  | "PHONE_FORWARDING_ACTIVATIONS"
+  | "PORT_REQUESTS"
+  | "COMPLETED_PORTS"
+  | "FAILED_PORTS"
+  | "CUSTOMER_PROFILES_CREATED"
+  | "CUSTOMER_PROFILES_UPDATED"
+  | "TIMELINE_WRITES"
+  | "TIMELINE_READS";
 
 export interface UsageResourceSummary {
   used: number;

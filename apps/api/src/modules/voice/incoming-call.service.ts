@@ -10,6 +10,7 @@ import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -23,6 +24,7 @@ export class IncomingCallService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customers?: CustomerResolverService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -117,7 +119,22 @@ export class IncomingCallService {
           }),
         );
       if (this.customers && callerNumber.startsWith("+"))
-        tasks.push(this.customers.resolveCustomer({ organizationId: route.organizationId, phone: callerNumber, name: callerNumber, interaction: "CALL" }));
+        tasks.push(
+          this.customers
+            .resolveCustomer({ organizationId: route.organizationId, phone: callerNumber, name: callerNumber, interaction: "CALL" })
+            .then((customer) =>
+              this.customerTimeline?.recordEvent({
+                organizationId: route.organizationId,
+                customerProfileId: customer.id,
+                eventType: "CALL_RECEIVED",
+                sourceEntityType: "Call",
+                sourceEntityId: call.id,
+                idempotencyKey: `call:received:${call.id}`,
+                metadata: { direction: "INBOUND", agentId: route.agentId },
+                occurredAt: call.createdAt,
+              }),
+            ),
+        );
       return Promise.all(tasks);
     });
 

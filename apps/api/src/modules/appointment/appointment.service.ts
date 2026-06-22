@@ -22,6 +22,7 @@ import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 
 @Injectable()
 export class AppointmentService {
@@ -36,6 +37,7 @@ export class AppointmentService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customers?: CustomerResolverService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
   ) {}
 
   async list(context: TenantContext, query: ListAppointmentsQueryDto) {
@@ -92,6 +94,7 @@ export class AppointmentService {
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
     if (appointment.contactId) await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: appointment.contactId, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
+    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_BOOKED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:booked:${appointment.id}`, description: appointment.title, occurredAt: appointment.createdAt });
     return toAppointmentResponse(appointment);
   }
 
@@ -145,6 +148,7 @@ export class AppointmentService {
       confirmationNumber: appointment.confirmationNumber,
       status: appointment.status,
     });
+    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_RESCHEDULED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:rescheduled:${appointment.id}:${appointment.updatedAt.toISOString()}`, description: appointment.title });
     return toAppointmentResponse(appointment);
   }
 
@@ -155,6 +159,7 @@ export class AppointmentService {
     await this.audit(context, "appointment.cancelled", appointment.id, {
       confirmationNumber: appointment.confirmationNumber,
     });
+    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_CANCELLED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:cancelled:${appointment.id}`, description: appointment.title });
     return toAppointmentResponse(appointment);
   }
 
@@ -222,6 +227,7 @@ export class AppointmentService {
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
     await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: contact.id, name: input.customerName, phone: input.phone, email: input.email, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
+    await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: contact.id, eventType: "APPOINTMENT_BOOKED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:booked:${appointment.id}`, description: appointment.title, occurredAt: appointment.createdAt });
     return {
       appointment,
       message: appointmentSuccessMessage(appointment),

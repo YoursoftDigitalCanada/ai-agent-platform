@@ -5,6 +5,7 @@ import { MessageRepository } from "./repositories/message.repository";
 import { SMS_PROVIDER, type SMSProvider } from "./sms-provider";
 import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 
 @Injectable()
 export class MessageDeliveryService {
@@ -14,13 +15,14 @@ export class MessageDeliveryService {
     @Inject(SMS_PROVIDER) private readonly provider: SMSProvider,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly customerTimeline?: CustomerTimelineService,
   ) {}
 
   async deliver(organizationId: string, messageId: string, retryAttempt = 0) {
     const message = await this.messages.findScoped(organizationId, messageId);
     if (!message) throw new Error("SMS message was not found for this tenant.");
     if (["SENT", "DELIVERED", "READ"].includes(message.status)) {
-      await this.trackSent(organizationId, messageId, message.provider);
+      await this.trackSent(organizationId, messageId, message.provider, message);
       return message;
     }
     const configuredNumber = await this.messages.sendingNumber(organizationId);
@@ -47,7 +49,7 @@ export class MessageDeliveryService {
         provider: result.provider,
         providerMessageId: result.providerMessageId,
       });
-      await this.trackSent(organizationId, messageId, result.provider);
+      await this.trackSent(organizationId, messageId, result.provider, message);
       return sent;
     } catch (error) {
       const reason = error instanceof Error ? error.message : "SMS provider failed.";
@@ -66,7 +68,12 @@ export class MessageDeliveryService {
     return this.messages.audit({ organizationId, action, entityId, metadata });
   }
 
-  private trackSent(organizationId: string, messageId: string, provider: string) {
+  private trackSent(
+    organizationId: string,
+    messageId: string,
+    provider: string,
+    message: Awaited<ReturnType<MessageRepository["findScoped"]>>,
+  ) {
     const tasks: Promise<unknown>[] = [];
     if (this.usage)
       tasks.push(
@@ -76,6 +83,21 @@ export class MessageDeliveryService {
           idempotencyKey: `sms:sent:${messageId}`,
           metadata: { provider },
         }),
+      );
+    if (message?.thread?.contactId)
+      tasks.push(
+        this.customerTimeline?.recordEvent({
+          organizationId,
+          contactId: message.thread.contactId,
+          phone: message.phone,
+          eventType: "SMS_SENT",
+          description: message.body.slice(0, 160),
+          sourceEntityType: "CommunicationMessage",
+          sourceEntityId: messageId,
+          idempotencyKey: `sms:sent:${messageId}`,
+          metadata: { provider },
+          occurredAt: message.sentAt ?? new Date(),
+        }) ?? Promise.resolve(),
       );
     if (this.analytics)
       tasks.push(

@@ -84,6 +84,9 @@ import type {
   PortRequest,
   CreatePortRequestInput,
   CustomerProfile,
+  CustomerTimelineCategory,
+  CustomerTimelineEventType,
+  CustomerTimelineResponse,
   OrganizationInvitationSummary,
   OrganizationMemberSummary,
   RegisterInput,
@@ -751,6 +754,9 @@ export const authApi = {
     return apiRequest<CustomerProfile[]>(`/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`);
   },
   customer(id: string) { return apiRequest<CustomerProfile>(`/customers/${id}`); },
+  customerTimeline(id: string, query: { cursor?: string; limit?: number; category?: CustomerTimelineCategory; eventType?: CustomerTimelineEventType } = {}) {
+    return apiRequest<CustomerTimelineResponse>(`/customers/${id}/timeline${toQuerySuffix(query)}`);
+  },
   createCustomer(input: Partial<CustomerProfile> & { name: string }) { return apiRequest<CustomerProfile>("/customers", { method: "POST", body: JSON.stringify(input) }); },
   updateCustomer(id: string, input: Partial<CustomerProfile>) { return apiRequest<CustomerProfile>(`/customers/${id}`, { method: "PATCH", body: JSON.stringify(input) }); },
   calls(query: CallListQuery = {}) {

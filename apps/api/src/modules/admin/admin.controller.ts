@@ -71,6 +71,11 @@ export class AdminController {
     return this.admin.customers(query);
   }
 
+  @Get("customers/:id/timeline")
+  customerTimeline(@Param("id", ParseUUIDPipe) id: string) {
+    return this.admin.customerTimeline(id);
+  }
+
   @Get("organizations/:id")
   organization(@Param("id", ParseUUIDPipe) id: string) {
     return this.admin.organizationDetails(id);

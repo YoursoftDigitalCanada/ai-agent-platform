@@ -52,6 +52,9 @@ export const adminApi = {
   list(resource: string, query = "") {
     return adminRequest<unknown[]>(`/admin/${resource}${query ? `?${query}` : ""}`);
   },
+  customerTimeline(customerId: string) {
+    return adminRequest<{ customer: unknown; events: unknown[] }>(`/admin/customers/${customerId}/timeline`);
+  },
   search(q: string) {
     return adminRequest<Record<string, unknown[]>>(`/admin/search?q=${encodeURIComponent(q)}`);
   },

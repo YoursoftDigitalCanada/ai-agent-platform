@@ -78,6 +78,8 @@ enum UsageResource {
   FAILED_PORTS
   CUSTOMER_PROFILES_CREATED
   CUSTOMER_PROFILES_UPDATED
+  TIMELINE_WRITES
+  TIMELINE_READS
 }
 
 enum CustomerLeadStatus {
@@ -87,6 +89,38 @@ enum CustomerLeadStatus {
   BOOKED
   CUSTOMER
   LOST
+}
+
+enum CustomerTimelineEventType {
+  CUSTOMER_CREATED
+  CALL_RECEIVED
+  CALL_COMPLETED
+  CONVERSATION_STARTED
+  CONVERSATION_COMPLETED
+  LEAD_CREATED
+  LEAD_STATUS_CHANGED
+  APPOINTMENT_BOOKED
+  APPOINTMENT_RESCHEDULED
+  APPOINTMENT_CANCELLED
+  SMS_SENT
+  SMS_RECEIVED
+  EMAIL_SENT
+  EMAIL_RECEIVED
+  FOLLOW_UP_SENT
+  NOTE_ADDED
+  AI_SUMMARY_GENERATED
+  OUTBOUND_CALL_COMPLETED
+}
+
+enum CustomerTimelineCategory {
+  CUSTOMER
+  VOICE
+  SMS
+  EMAIL
+  LEAD
+  APPOINTMENT
+  AI
+  SYSTEM
 }
 
 enum PortRequestStatus {
@@ -453,6 +487,7 @@ model Organization {
   portRequests               PortRequest[]
   portDocuments              PortDocument[]
   customerProfiles           CustomerProfile[]
+  customerTimelineEvents     CustomerTimelineEvent[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -1869,8 +1904,9 @@ model CustomerProfile {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact        Contact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  timelineEvents CustomerTimelineEvent[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -1880,6 +1916,33 @@ model CustomerProfile {
   @@index([email])
   @@index([leadStatus])
   @@map("customer_profiles")
+}
+
+model CustomerTimelineEvent {
+  id                String                    @id @default(uuid())
+  organizationId    String
+  customerProfileId String
+  eventType         CustomerTimelineEventType
+  eventCategory     CustomerTimelineCategory
+  title             String
+  description       String?                   @db.Text
+  sourceEntityType  String?
+  sourceEntityId    String?
+  idempotencyKey    String
+  metadata          Json                      @default("{}")
+  occurredAt        DateTime                  @default(now())
+  createdAt         DateTime                  @default(now())
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId])
+  @@index([customerProfileId])
+  @@index([eventType])
+  @@index([occurredAt])
+  @@index([organizationId, customerProfileId, occurredAt, id])
+  @@map("customer_timeline_events")
 }
 
 model CommunicationThread {

@@ -3,6 +3,7 @@ import type { CustomerLeadStatus } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { RedisService } from "../../redis/redis.service";
 import { UsageService } from "../usage/usage.service";
+import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { normalizeE164 } from "../voice/e164";
 import type { CreateCustomerDto, UpdateCustomerDto } from "./dto/customer.dto";
 
@@ -10,7 +11,7 @@ type Interaction = "CALL" | "APPOINTMENT" | "CONVERSATION" | "MESSAGE" | "AI" | 
 
 @Injectable()
 export class CustomerResolverService {
-  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, @Optional() private readonly usage?: UsageService) {}
+  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, @Optional() private readonly usage?: UsageService, @Optional() private readonly timeline?: CustomerTimelineService) {}
 
   async findByPhone(organizationId: string, value: string) {
     const phone = normalizePhone(value);
@@ -40,6 +41,7 @@ export class CustomerResolverService {
     try {
       const created = await this.prisma.customerProfile.create({ data: { organizationId: input.organizationId, contactId: contact.id, name: input.name?.trim() || contact.name, phone: phone ?? contact.phone, email: email ?? contact.email, company: input.company?.trim() || contact.company, notes: input.notes?.trim() || contact.notes, leadStatus: input.leadStatus ?? (input.interaction === "APPOINTMENT" ? "BOOKED" : "NEW"), lastContactAt: new Date(), ...initialMetrics(input.interaction) }, include: { contact: true } });
       await Promise.all([this.invalidate(input.organizationId, phone, email), this.audit(input.organizationId, "customer.created", created.id), this.usage?.increment({ organizationId: input.organizationId, resourceType: "CUSTOMER_PROFILES_CREATED", idempotencyKey: `customer:created:${created.id}` })]);
+      await this.timeline?.recordEvent({ organizationId: input.organizationId, customerProfileId: created.id, eventType: "CUSTOMER_CREATED", sourceEntityType: "Contact", sourceEntityId: contact.id, idempotencyKey: `customer:created:${created.id}`, description: "Customer profile created." });
       return created;
     } catch (error) {
       if ((error as { code?: string }).code !== "P2002") throw error;

@@ -82,7 +82,9 @@ export class CommunicationService {
       input.delayMs ?? 0,
     );
     const contactId = existingThread?.contactId ?? (await this.messages.findThread(context.organizationId, threadId))?.contactId;
-    if (contactId) await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId, phone, interaction: "MESSAGE" });
+    if (contactId) {
+      await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId, phone, interaction: "MESSAGE" });
+    }
     return {
       messageId: message.id,
       threadId,

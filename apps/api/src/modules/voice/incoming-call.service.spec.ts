@@ -26,7 +26,12 @@ describe("IncomingCallService", () => {
         agentId: "agent-1",
         phoneNumberId: "phone-1",
         twilioCallSid: "CA123",
+        callerNumber: "+14155551234",
         calledNumber: "+15551234567",
+        metadata: expect.objectContaining({
+          rawFrom: "+14155551234",
+          callerIdSource: "twilio_from",
+        }),
       }),
     );
     expect(deps.calls.createAuditEvent).toHaveBeenCalledWith(
@@ -57,6 +62,81 @@ describe("IncomingCallService", () => {
     expect(deps.calls.createAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({ action: "call.routing_failed", organizationId: "org-1" }),
     );
+    expect(result).toBe("<unavailable/>");
+  });
+
+  it("preserves the original caller ID for forwarded calls", async () => {
+    const deps = createDependencies();
+    deps.routing.resolve.mockResolvedValue(routeFixture());
+    deps.calls.createInbound.mockResolvedValue(callFixture());
+    const service = createService(deps);
+
+    await service.handle({
+      CallSid: "CA_FORWARD",
+      From: "+14165550100",
+      To: "+15551234567",
+      Direction: "inbound",
+    });
+
+    expect(deps.calls.createInbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        callerNumber: "+14165550100",
+        calledNumber: "+15551234567",
+        metadata: expect.objectContaining({
+          rawFrom: "+14165550100",
+          callerIdSource: "twilio_from",
+        }),
+      }),
+    );
+  });
+
+  it("blocks carrier forwarding loops before call persistence", async () => {
+    const deps = createDependencies();
+    deps.routing.resolve.mockResolvedValue(routeFixture());
+    deps.phoneNumbers.findForwardingLoopSource.mockResolvedValue({
+      id: "external-1",
+      phoneNumber: "+14165550123",
+      status: "ACTIVE",
+    });
+    const service = createService(deps);
+
+    const result = await service.handle({
+      CallSid: "CA_LOOP",
+      From: "+14165550123",
+      To: "+15551234567",
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(deps.calls.createInbound).not.toHaveBeenCalled();
+    expect(deps.calls.createAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "call.forwarding_loop_blocked",
+        organizationId: "org-1",
+        metadata: expect.objectContaining({
+          externalPhoneNumberId: "external-1",
+          callerNumber: "+14165550123",
+          calledNumber: "+15551234567",
+        }),
+      }),
+    );
+    expect(result).toBe("<unavailable/>");
+  });
+
+  it("blocks self-forwarding loops when caller and Twilio target are the same", async () => {
+    const deps = createDependencies();
+    deps.routing.resolve.mockResolvedValue(routeFixture());
+    const service = createService(deps);
+
+    const result = await service.handle({
+      CallSid: "CA_SELF_LOOP",
+      From: "+15551234567",
+      To: "+15551234567",
+    });
+
+    expect(deps.phoneNumbers.findForwardingLoopSource).toHaveBeenCalledWith(
+      expect.objectContaining({ callerNumber: "+15551234567" }),
+    );
+    expect(deps.calls.createInbound).not.toHaveBeenCalled();
     expect(result).toBe("<unavailable/>");
   });
 
@@ -91,7 +171,10 @@ function createService(deps: ReturnType<typeof createDependencies>) {
 function createDependencies() {
   return {
     routing: { resolve: jest.fn() },
-    phoneNumbers: { findByPhoneNumber: jest.fn() },
+    phoneNumbers: {
+      findByPhoneNumber: jest.fn(),
+      findForwardingLoopSource: jest.fn().mockResolvedValue(null),
+    },
     calls: {
       createInbound: jest.fn(),
       updateStatus: jest.fn().mockResolvedValue({ count: 1 }),

@@ -1,10 +1,7 @@
 import { BadRequestException, ConflictException, UnauthorizedException } from "@nestjs/common";
 import { AuthService } from "./auth.service";
-import { PasswordService } from "../../security/password.service";
 
 describe("AuthService", () => {
-  jest.setTimeout(20_000);
-
   const config = {
     getOrThrow: jest.fn((key: string) => {
       const values: Record<string, string> = {
@@ -36,17 +33,26 @@ describe("AuthService", () => {
   const mail = {
     sendPasswordResetEmail: jest.fn(),
   };
-  const passwords = new PasswordService();
+  const passwords = {
+    hash: jest.fn(async (value: string) => `hashed:${value}`),
+    verify: jest.fn(async (value: string, hash: string) => hash === `hashed:${value}`),
+    generateSecureToken: jest.fn(() => "secure-token"),
+  };
   let service: AuthService;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    passwords.hash.mockImplementation(async (value: string) => `hashed:${value}`);
+    passwords.verify.mockImplementation(
+      async (value: string, hash: string) => hash === `hashed:${value}`,
+    );
+    passwords.generateSecureToken.mockReturnValue("secure-token");
     service = new AuthService(
       jwt as never,
       config as never,
       users as never,
       tokens as never,
-      passwords,
+      passwords as never,
       mail as never,
     );
   });

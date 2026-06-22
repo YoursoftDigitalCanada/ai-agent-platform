@@ -100,6 +100,27 @@ export class PhoneNumberRepository {
     });
   }
 
+  findForwardingLoopSource(input: {
+    organizationId: string;
+    forwardingTargetPhoneNumberId: string;
+    callerNumber: string;
+  }) {
+    return this.prisma.externalPhoneNumber.findFirst({
+      where: {
+        organizationId: input.organizationId,
+        phoneNumber: input.callerNumber,
+        forwardingTargetPhoneNumberId: input.forwardingTargetPhoneNumberId,
+        status: { in: ["VERIFIED", "ACTIVE"] },
+        disabledAt: null,
+      },
+      select: {
+        id: true,
+        phoneNumber: true,
+        status: true,
+      },
+    });
+  }
+
   upsertFromProvider(input: SyncedPhoneNumberInput) {
     return this.prisma.phoneNumber.upsert({
       where: {

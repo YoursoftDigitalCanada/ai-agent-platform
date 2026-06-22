@@ -27,11 +27,32 @@ export class IncomingCallService {
     const webhookStartedAt = this.metrics.now();
     const input = parseWebhook(payload);
     const calledNumber = normalizeE164(input.To);
+    const callerNumber = normalizeCallerNumber(input.From);
     const lookupStartedAt = this.metrics.now();
     const route = await this.routing.resolve(calledNumber);
     this.metrics.observe("db_lookup_ms", lookupStartedAt, Boolean(route));
     if (!route || !route.agentId || !route.agent) {
       this.defer(() => this.auditRoutingFailure(calledNumber, input.CallSid));
+      this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
+      return this.twiml.unavailable();
+    }
+    const forwardingLoop = callerNumber.startsWith("+")
+      ? await this.phoneNumbers.findForwardingLoopSource({
+          organizationId: route.organizationId,
+          forwardingTargetPhoneNumberId: route.id,
+          callerNumber,
+        })
+      : null;
+    if (callerNumber === calledNumber || forwardingLoop) {
+      this.defer(() =>
+        this.audit(route.organizationId, "call.forwarding_loop_blocked", undefined, {
+          twilioCallSid: input.CallSid,
+          callerNumber,
+          calledNumber,
+          externalPhoneNumberId: forwardingLoop?.id ?? null,
+        }),
+      );
+      this.metrics.increment("forwarding_loop_blocks");
       this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
       return this.twiml.unavailable();
     }
@@ -49,11 +70,13 @@ export class IncomingCallService {
       agentId: route.agentId,
       phoneNumberId: route.id,
       twilioCallSid: input.CallSid,
-      callerNumber: input.From,
+      callerNumber,
       calledNumber,
       metadata: {
         twilioDirection: input.Direction ?? "inbound",
         timestamp: input.Timestamp ?? null,
+        rawFrom: input.From,
+        callerIdSource: "twilio_from",
       } satisfies Prisma.InputJsonObject,
     });
 
@@ -61,7 +84,7 @@ export class IncomingCallService {
       const tasks: Promise<unknown>[] = [
         this.audit(route.organizationId, "call.incoming_received", call.id, {
           twilioCallSid: input.CallSid,
-          callerNumber: input.From,
+          callerNumber,
           calledNumber,
         }),
         this.audit(route.organizationId, "call.record_created", call.id, {
@@ -155,4 +178,12 @@ function requiredString(value: unknown, field: string): string {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function normalizeCallerNumber(value: string) {
+  try {
+    return normalizeE164(value);
+  } catch {
+    return value.trim();
+  }
 }

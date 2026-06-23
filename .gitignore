@@ -10,3 +10,4 @@ generated
 *.tsbuildinfo
 .turbo
 .DS_Store
+apps/api/.runtime/

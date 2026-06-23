@@ -6,6 +6,7 @@ import type {
   Prisma,
 } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
+import { Prisma as PrismaRuntime } from "../../../generated/prisma";
 
 @Injectable()
 export class AutomationRepository {
@@ -76,20 +77,30 @@ export class AutomationRepository {
     triggerType: AutomationTriggerType;
     actionType: AutomationActionType;
     followUpReason: string;
+    triggerId: string;
     idempotencyKey: string;
     scheduledFor: Date;
     metadata?: Prisma.InputJsonValue;
   }) {
-    return this.prisma.automationExecution.upsert({
-      where: {
-        organizationId_idempotencyKey: {
-          organizationId: input.organizationId,
-          idempotencyKey: input.idempotencyKey,
-        },
-      },
-      create: { ...input, status: "SCHEDULED" },
-      update: {},
-    });
+    return this.prisma.automationExecution
+      .create({ data: { ...input, status: "SCHEDULED" } })
+      .then((row) => ({ row, created: true as const }))
+      .catch(async (error: unknown) => {
+        if (
+          !(error instanceof PrismaRuntime.PrismaClientKnownRequestError) ||
+          error.code !== "P2002"
+        )
+          throw error;
+        const row = await this.prisma.automationExecution.findFirstOrThrow({
+          where: {
+            organizationId: input.organizationId,
+            triggerId: input.triggerId,
+            workflowId: input.workflowId,
+            customerProfileId: input.customerProfileId,
+          },
+        });
+        return { row, created: false as const };
+      });
   }
 
   async claim(organizationId: string, id: string) {

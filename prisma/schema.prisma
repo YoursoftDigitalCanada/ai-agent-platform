@@ -2099,6 +2099,7 @@ model AutomationExecution {
   actionType        AutomationActionType
   status            AutomationExecutionStatus @default(PENDING)
   followUpReason    String                    @db.Text
+  triggerId         String
   idempotencyKey    String
   scheduledFor      DateTime
   startedAt         DateTime?
@@ -2117,6 +2118,7 @@ model AutomationExecution {
   customerProfile CustomerProfile    @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, triggerId, workflowId, customerProfileId])
   @@index([organizationId])
   @@index([workflowId])
   @@index([ruleId])

@@ -12,7 +12,11 @@ import { CustomerTimelineService } from "../customer-timeline/customer-timeline.
 import { UsageService } from "../usage/usage.service";
 import { AutomationActionService } from "./automation-action.service";
 import { AutomationRepository } from "./automation-repository";
-import type { AutomationConditions, AutomationTrigger } from "./automation.types";
+import {
+  automationTriggerId,
+  type AutomationConditions,
+  type AutomationTrigger,
+} from "./automation.types";
 
 @Injectable()
 export class AutomationEngineService {
@@ -44,19 +48,14 @@ export class AutomationEngineService {
     const workflows = await this.enabledWorkflows(input.organizationId, input.triggerType);
     const executions = [];
     for (const workflow of workflows) {
-      for (const rule of workflow.rules.filter(
-        (item) => item.enabled && item.template?.enabled !== false,
-      )) {
+      const rule = workflow.rules.find((item) => item.enabled && item.template?.enabled !== false);
+      if (rule) {
         const scheduledFor = new Date(
           (input.occurredAt ?? new Date()).getTime() + rule.delayMinutes * 60_000,
         );
-        const idempotencyKey = [
-          input.triggerType,
-          input.sourceEntityType,
-          input.sourceEntityId,
-          rule.id,
-        ].join(":");
-        const execution = await this.repository.createExecution({
+        const triggerId = automationTriggerId(input);
+        const idempotencyKey = [triggerId, workflow.id, customer.id].join(":");
+        const result = await this.repository.createExecution({
           organizationId: input.organizationId,
           workflowId: workflow.id,
           ruleId: rule.id,
@@ -64,6 +63,7 @@ export class AutomationEngineService {
           triggerType: input.triggerType,
           actionType: rule.actionType,
           followUpReason: input.followUpReason.trim().slice(0, 2000),
+          triggerId,
           idempotencyKey,
           scheduledFor,
           metadata: {
@@ -72,6 +72,8 @@ export class AutomationEngineService {
             triggerMetadata: input.metadata ?? {},
           },
         });
+        const execution = result.row;
+        if (!result.created) continue;
         executions.push(execution);
         await Promise.all([
           this.scheduler?.schedule(input.organizationId, execution.id, execution.scheduledFor),
@@ -462,7 +464,11 @@ export class AutomationEngineService {
   private async conditionsPass(
     execution: NonNullable<Awaited<ReturnType<AutomationRepository["execution"]>>>,
   ) {
-    if (!execution.workflow.enabled || !execution.rule.enabled || execution.rule.template?.enabled === false)
+    if (
+      !execution.workflow.enabled ||
+      !execution.rule.enabled ||
+      execution.rule.template?.enabled === false
+    )
       return false;
     const conditions = (execution.rule.conditions ?? {}) as AutomationConditions;
     if (

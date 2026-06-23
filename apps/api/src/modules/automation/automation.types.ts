@@ -12,6 +12,12 @@ export interface AutomationTrigger {
   metadata?: Prisma.InputJsonValue;
 }
 
+export function automationTriggerId(
+  input: Pick<AutomationTrigger, "triggerType" | "sourceEntityType" | "sourceEntityId">,
+) {
+  return `${input.triggerType}:${input.sourceEntityType}:${input.sourceEntityId}`;
+}
+
 export interface AutomationJobData {
   organizationId: string;
   executionId: string;

@@ -210,6 +210,7 @@ export interface AutomationExecution {
   actionType: AutomationActionType;
   status: AutomationExecutionStatus;
   followUpReason: string;
+  triggerId: string;
   scheduledFor: string;
   startedAt: string | null;
   completedAt: string | null;

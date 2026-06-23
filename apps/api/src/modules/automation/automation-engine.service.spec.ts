@@ -63,8 +63,8 @@ describe("AutomationEngineService", () => {
       },
     ] as never);
     repository.createExecution.mockImplementation(async (input) => ({
-      id: "execution-1",
-      ...input,
+      row: { id: "execution-1", ...input },
+      created: true,
     }));
     const scheduler = { schedule: jest.fn() };
     service.attachScheduler(scheduler);
@@ -84,7 +84,8 @@ describe("AutomationEngineService", () => {
         organizationId: "org-a",
         customerProfileId: "customer-1",
         followUpReason: "Customer missed the inspection scheduled June 28.",
-        idempotencyKey: "MISSED_APPOINTMENT:Appointment:appointment-1:rule-1",
+        triggerId: "MISSED_APPOINTMENT:Appointment:appointment-1",
+        idempotencyKey: "MISSED_APPOINTMENT:Appointment:appointment-1:workflow-1:customer-1",
       }),
     );
     expect(scheduler.schedule).toHaveBeenCalledWith("org-a", "execution-1", expect.any(Date));
@@ -94,6 +95,52 @@ describe("AutomationEngineService", () => {
         customerProfileId: "customer-1",
       }),
     );
+  });
+
+  it("does not schedule duplicate side effects when the same trigger is retried", async () => {
+    prisma.customerProfile.findFirst.mockResolvedValue({ id: "customer-1" });
+    jest.spyOn(service as never, "enabledWorkflows").mockResolvedValue([
+      {
+        id: "workflow-1",
+        rules: [
+          {
+            id: "rule-1",
+            enabled: true,
+            delayMinutes: 15,
+            actionType: "SMS",
+            template: { enabled: true },
+          },
+        ],
+      },
+    ] as never);
+    const row = {
+      id: "execution-1",
+      scheduledFor: new Date(Date.now() + 15 * 60_000),
+    };
+    repository.createExecution
+      .mockResolvedValueOnce({ row, created: true })
+      .mockResolvedValueOnce({ row, created: false });
+    const scheduler = { schedule: jest.fn() };
+    service.attachScheduler(scheduler);
+    const trigger = {
+      organizationId: "org-a",
+      triggerType: "NEW_LEAD" as const,
+      contactId: "contact-1",
+      sourceEntityType: "Lead" as const,
+      sourceEntityId: "lead-1",
+      followUpReason: "New lead requested a quote.",
+    };
+
+    const first = await service.trigger(trigger);
+    const retry = await service.trigger(trigger);
+
+    expect(first.scheduled).toBe(1);
+    expect(retry.scheduled).toBe(0);
+    expect(repository.createExecution).toHaveBeenCalledTimes(2);
+    expect(scheduler.schedule).toHaveBeenCalledTimes(1);
+    expect(timeline.recordEvent).toHaveBeenCalledTimes(1);
+    expect(usage.increment).toHaveBeenCalledTimes(1);
+    expect(analytics.record).toHaveBeenCalledTimes(1);
   });
 
   it("executes through the action abstraction and records completion", async () => {
@@ -116,6 +163,20 @@ describe("AutomationEngineService", () => {
     repository.claim.mockResolvedValue(false);
     await expect(service.execute("org-b", "execution-1")).resolves.toEqual({ skipped: true });
     expect(actions.execute).not.toHaveBeenCalled();
+  });
+
+  it("executes a retried worker job at most once", async () => {
+    const execution = loadedExecution();
+    repository.claim.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    repository.execution.mockResolvedValue(execution);
+    jest.spyOn(service as never, "conditionsPass").mockResolvedValue(true as never);
+    actions.execute.mockResolvedValue({ communicationMessageId: "message-1" });
+
+    await service.execute("org-a", "execution-1");
+    await service.execute("org-a", "execution-1");
+
+    expect(actions.execute).toHaveBeenCalledTimes(1);
+    expect(repository.complete).toHaveBeenCalledTimes(1);
   });
 
   it("cancels a claimed execution when business conditions changed", async () => {
@@ -160,7 +221,11 @@ describe("AutomationEngineService", () => {
   it("blocks queued work when its workflow is disabled before execution", async () => {
     const execution = loadedExecution();
     execution.workflow.enabled = false;
-    await expect((service as unknown as { conditionsPass(value: unknown): Promise<boolean> }).conditionsPass(execution)).resolves.toBe(false);
+    await expect(
+      (service as unknown as { conditionsPass(value: unknown): Promise<boolean> }).conditionsPass(
+        execution,
+      ),
+    ).resolves.toBe(false);
   });
 });
 
@@ -187,7 +252,12 @@ function loadedExecution() {
     createdAt: new Date(),
     updatedAt: new Date(),
     workflow: { id: "workflow-1", enabled: true },
-    rule: { id: "rule-1", enabled: true, conditions: {}, template: { body: "Hi {{firstName}}", subject: null, enabled: true } },
+    rule: {
+      id: "rule-1",
+      enabled: true,
+      conditions: {},
+      template: { body: "Hi {{firstName}}", subject: null, enabled: true },
+    },
     customerProfile: {
       id: "customer-1",
       contactId: "contact-1",

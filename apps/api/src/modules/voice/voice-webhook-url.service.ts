@@ -14,7 +14,7 @@ export class VoiceWebhookUrlService {
   }
 
   outboundStatusUrl(): string {
-    return `${this.baseUrl}/api/v1/webhooks/twilio/outbound/status`;
+    return `${this.baseUrl}/api/v1/webhooks/twilio/outbound-status`;
   }
 
   mediaStreamUrl(): string {

@@ -77,7 +77,11 @@ export class RecordingRepository {
         where: { id: recording.callId, organizationId },
         data: { callRecordingId: recording.id },
       });
-      return recording;
+      const outbound = await tx.outboundCall.updateMany({
+        where: { callId: recording.callId, organizationId },
+        data: { recordingId: recording.id },
+      });
+      return { ...recording, isOutbound: outbound.count > 0 };
     });
   }
 

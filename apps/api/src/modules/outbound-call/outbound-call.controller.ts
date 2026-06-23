@@ -20,7 +20,7 @@ import type { OutboundCallStatus } from "../../../generated/prisma";
 import type { JwtPayload } from "../auth/auth.types";
 import { TenantService } from "../tenant/tenant.service";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
-import { ListOutboundCallsDto } from "./dto/outbound-call.dto";
+import { CreateOutboundCallDto, ListOutboundCallsDto } from "./dto/outbound-call.dto";
 import { OutboundCallService } from "./outbound-call.service";
 
 @Controller()
@@ -31,6 +31,12 @@ export class OutboundCallController {
     private readonly signatures: TwilioSignatureService,
     private readonly config: ConfigService,
   ) {}
+
+  @UseGuards(JwtAuthGuard)
+  @Post("outbound-calls")
+  create(@CurrentUser() user: JwtPayload, @Body() body: CreateOutboundCallDto) {
+    return this.outboundCalls.create(this.tenant.fromUser(user), body);
+  }
 
   @UseGuards(JwtAuthGuard)
   @Get("outbound-calls")
@@ -47,12 +53,18 @@ export class OutboundCallController {
     return this.outboundCalls.get(this.tenant.fromUser(user), id);
   }
 
-  @Post("webhooks/twilio/outbound/status")
+  @UseGuards(JwtAuthGuard)
+  @Post("outbound-calls/:id/cancel")
+  cancel(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string) {
+    return this.outboundCalls.cancel(this.tenant.fromUser(user), id);
+  }
+
+  @Post(["webhooks/twilio/outbound-status", "webhooks/twilio/outbound/status"])
   @HttpCode(200)
   async status(@Body() body: Record<string, unknown>, @Req() request: FastifyRequest) {
     const params = normalizeParams(body);
     const valid = this.signatures.validateRequest({
-      url: `${this.baseUrl}/api/v1/webhooks/twilio/outbound/status`,
+      url: `${this.baseUrl}${request.url.split("?")[0]}`,
       params,
       signature: signatureHeader(request),
     });

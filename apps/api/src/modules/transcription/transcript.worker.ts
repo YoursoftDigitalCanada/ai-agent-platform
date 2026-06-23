@@ -11,6 +11,7 @@ import { StorageService } from "../storage/storage.service";
 import { TranscriptRepository } from "./repositories/transcript.repository";
 import { SpeakerSegmentationService } from "./speaker-segmentation.service";
 import { TranscriptSummaryService } from "./transcript-summary.service";
+import { UsageService } from "../usage/usage.service";
 import {
   TRANSCRIPTION_DEAD_LETTER_QUEUE_NAME,
   TRANSCRIPTION_QUEUE_NAME,
@@ -33,6 +34,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
     private readonly ai: OpenAiProvider,
     private readonly segmentation: SpeakerSegmentationService,
     private readonly summaries: TranscriptSummaryService,
+    private readonly usage: UsageService,
     @Optional() private readonly callSummaries?: SummaryGenerationWorker,
   ) {}
 
@@ -138,7 +140,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
           : transcription.text.trim();
       const summary = await this.summaries.generate(fullText, job.organizationId);
       const confidence = averageConfidence(segments);
-      await this.transcripts.complete(job.organizationId, job.transcriptId, {
+      const completed = await this.transcripts.complete(job.organizationId, job.transcriptId, {
         language: transcription.language,
         provider: `openai:${transcription.model}`,
         durationSeconds:
@@ -150,6 +152,17 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
         processingTimeMs: Date.now() - started,
         segments,
       });
+      if (completed.isOutbound) {
+        await this.usage
+          .increment({
+            organizationId: job.organizationId,
+            resourceType: "OUTBOUND_TRANSCRIPTS",
+            idempotencyKey: `outbound:transcript:${job.transcriptId}`,
+          })
+          .catch((error) =>
+            this.logger.warn(`Unable to track outbound transcript usage: ${readError(error)}`),
+          );
+      }
       await this.transcripts.createAuditEvent({
         organizationId: job.organizationId,
         action: "transcript.completed",

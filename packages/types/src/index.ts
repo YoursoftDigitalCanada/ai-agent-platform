@@ -188,9 +188,13 @@ export type OutboundCallReasonType =
   | "MISSED_APPOINTMENT"
   | "REVIEW_REQUEST"
   | "MANUAL_CALL"
+  | "AUTOMATION_CALL"
+  | "FOLLOW_UP"
+  | "SYSTEM_TRIGGER"
   | "REACTIVATION";
 export type OutboundCallStatus =
   | "PENDING"
+  | "SCHEDULED"
   | "DIALING"
   | "RINGING"
   | "IN_PROGRESS"
@@ -303,6 +307,8 @@ export interface OutboundCall {
   appointmentBooked: boolean;
   qualified: boolean;
   summaryId: string | null;
+  recordingId: string | null;
+  transcriptId: string | null;
   provider: string;
   providerCallSid: string | null;
   lastError: string | null;
@@ -311,6 +317,8 @@ export interface OutboundCall {
   agent: { id: string; name: string; status: string };
   call: { id: string; status: string; durationSeconds: number | null; callTranscriptId: string | null } | null;
   summary: { id: string; outcome: string; sentiment: string; summary: string } | null;
+  recording: { id: string; status: string } | null;
+  transcript: { id: string; status: string } | null;
   createdAt: string;
   updatedAt: string;
 }

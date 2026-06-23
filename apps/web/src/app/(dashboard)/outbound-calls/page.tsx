@@ -2,7 +2,7 @@
 
 import type { OutboundCall, OutboundCallStatus } from "@ai-agent-platform/types";
 import { Button, cn } from "@ai-agent-platform/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CheckCircle2, PhoneCall, Timer, Voicemail } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -13,6 +13,7 @@ import { authApi } from "@/lib/auth-api";
 const statuses: Array<"ALL" | OutboundCallStatus> = [
   "ALL",
   "PENDING",
+  "SCHEDULED",
   "DIALING",
   "RINGING",
   "IN_PROGRESS",
@@ -25,12 +26,42 @@ const statuses: Array<"ALL" | OutboundCallStatus> = [
 ];
 
 export default function OutboundCallsPage() {
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<"ALL" | OutboundCallStatus>("ALL");
+  const [showCreate, setShowCreate] = useState(false);
+  const [customerProfileId, setCustomerProfileId] = useState("");
+  const [agentId, setAgentId] = useState("");
+  const [reasonDescription, setReasonDescription] = useState("Customer follow-up call.");
   const query = useQuery({
     queryKey: ["outbound-calls", status],
     queryFn: () => authApi.outboundCalls({ status: status === "ALL" ? undefined : status, limit: 100 }),
   });
   const calls = query.data ?? [];
+  const customers = useQuery({
+    queryKey: ["customers", "outbound-call-options"],
+    queryFn: () => authApi.customers(),
+    enabled: showCreate,
+  });
+  const agents = useQuery({
+    queryKey: ["agents", "outbound-call-options"],
+    queryFn: () => authApi.agents({ status: "ACTIVE", limit: 100 }),
+    enabled: showCreate,
+  });
+  const createCall = useMutation({
+    mutationFn: () =>
+      authApi.createOutboundCall({
+        customerProfileId,
+        agentId,
+        reasonType: "MANUAL_CALL",
+        reasonDescription,
+      }),
+    onSuccess: async () => {
+      setShowCreate(false);
+      setCustomerProfileId("");
+      setAgentId("");
+      await queryClient.invalidateQueries({ queryKey: ["outbound-calls"] });
+    },
+  });
   const connected = calls.filter((call) => ["IN_PROGRESS", "COMPLETED"].includes(call.status)).length;
   const qualified = calls.filter((call) => call.qualified).length;
   const booked = calls.filter((call) => call.appointmentBooked).length;
@@ -40,8 +71,59 @@ export default function OutboundCallsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Outbound AI calls"
-        description="One-to-one AI lead qualification calls triggered by workflow CALL actions."
+        description="Create and monitor one-to-one AI calls, including workflow follow-ups."
+        action={<Button onClick={() => setShowCreate((value) => !value)}>New outbound call</Button>}
       />
+
+      {showCreate ? (
+        <section className="grid gap-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950 md:grid-cols-3">
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">Customer</span>
+            <select
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              value={customerProfileId}
+              onChange={(event) => setCustomerProfileId(event.target.value)}
+            >
+              <option value="">Select customer</option>
+              {(customers.data ?? []).filter((customer) => customer.phone).map((customer) => (
+                <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone}</option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">AI agent</span>
+            <select
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              value={agentId}
+              onChange={(event) => setAgentId(event.target.value)}
+            >
+              <option value="">Select agent</option>
+              {(agents.data?.data ?? []).map((agent) => (
+                <option key={agent.id} value={agent.id}>{agent.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">Call reason</span>
+            <input
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              value={reasonDescription}
+              maxLength={500}
+              onChange={(event) => setReasonDescription(event.target.value)}
+            />
+          </label>
+          <div className="flex items-center gap-2 md:col-span-3">
+            <Button
+              disabled={!customerProfileId || !agentId || !reasonDescription.trim() || createCall.isPending}
+              onClick={() => createCall.mutate()}
+            >
+              {createCall.isPending ? "Starting…" : "Start AI call"}
+            </Button>
+            <Button variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
+            {createCall.error ? <p className="text-sm text-red-600">{createCall.error.message}</p> : null}
+          </div>
+        </section>
+      ) : null}
 
       <section className="grid gap-4 md:grid-cols-4">
         <Metric icon={PhoneCall} label="Attempts" value={calls.length} />
@@ -97,6 +179,12 @@ export default function OutboundCallsPage() {
 }
 
 function OutboundCallRow({ call }: { call: OutboundCall }) {
+  const queryClient = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => authApi.cancelOutboundCall(call.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["outbound-calls"] }),
+  });
+  const canCancel = ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"].includes(call.status);
   return (
     <div className="grid grid-cols-[1.2fr_140px_1fr_1fr_120px_160px] items-center gap-3 border-b border-zinc-100 px-4 py-4 text-sm last:border-0 dark:border-zinc-900">
       <div>
@@ -120,6 +208,11 @@ function OutboundCallRow({ call }: { call: OutboundCall }) {
         {call.callId ? (
           <Button asChild variant="ghost" size="sm">
             <Link href={`/voice/calls/${call.callId}`}>Call</Link>
+          </Button>
+        ) : null}
+        {canCancel ? (
+          <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+            Cancel
           </Button>
         ) : null}
       </div>
@@ -165,7 +258,7 @@ function Pill({ children, tone }: { children: ReactNode; tone: "success" | "warn
 
 function statusTone(status: OutboundCallStatus): "success" | "warning" | "danger" | "neutral" {
   if (status === "COMPLETED") return "success";
-  if (["DIALING", "RINGING", "IN_PROGRESS", "PENDING"].includes(status)) return "warning";
+  if (["DIALING", "RINGING", "IN_PROGRESS", "PENDING", "SCHEDULED"].includes(status)) return "warning";
   if (["FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"].includes(status)) return "danger";
   return "neutral";
 }

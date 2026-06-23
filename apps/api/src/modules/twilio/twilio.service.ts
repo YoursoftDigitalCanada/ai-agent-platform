@@ -260,6 +260,19 @@ export class TwilioService implements TelephonyProvider {
     return { providerCallSid: result.sid, status: result.status ?? "queued" };
   }
 
+  async cancelOutboundCall(callSid: string): Promise<void> {
+    const path = `/2010-04-01/Accounts/${this.accountSid}/Calls/${encodeURIComponent(callSid)}.json`;
+    const cancel = new URLSearchParams();
+    cancel.set("Status", "canceled");
+    try {
+      await this.request<TwilioCallResponse>(path, { method: "POST", body: cancel });
+    } catch {
+      const complete = new URLSearchParams();
+      complete.set("Status", "completed");
+      await this.request<TwilioCallResponse>(path, { method: "POST", body: complete });
+    }
+  }
+
   private async request<T = unknown>(
     path: string,
     options: { method?: string; body?: URLSearchParams } = {},

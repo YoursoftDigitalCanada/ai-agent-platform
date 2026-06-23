@@ -10,6 +10,7 @@ export interface StartOutboundCallResult {
 
 export abstract class OutboundCallProvider {
   abstract startCall(input: StartOutboundCallInput): Promise<StartOutboundCallResult>;
+  abstract cancelCall(providerCallSid: string): Promise<void>;
   abstract leaveVoicemailOrHangUp(input: {
     providerCallSid: string;
     mode: "LEAVE_MESSAGE" | "HANG_UP";

@@ -164,7 +164,11 @@ export class TranscriptRepository {
           ...(transcript.conversationId ? { conversationId: transcript.conversationId } : {}),
         },
       });
-      return transcript;
+      const outbound = await tx.outboundCall.updateMany({
+        where: { callId: transcript.callId, organizationId },
+        data: { transcriptId: transcript.id },
+      });
+      return { ...transcript, isOutbound: outbound.count > 0 };
     });
   }
 

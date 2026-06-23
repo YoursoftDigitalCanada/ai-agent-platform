@@ -5,7 +5,7 @@ describe("TranscriptWorker", () => {
   const transcripts = {
     markProcessing: jest.fn().mockResolvedValue({ count: 1 }),
     processingContext: jest.fn(),
-    complete: jest.fn().mockResolvedValue({ id: "transcript-1" }),
+    complete: jest.fn().mockResolvedValue({ id: "transcript-1", isOutbound: false }),
     markFailed: jest.fn().mockResolvedValue({ count: 1 }),
     createAuditEvent: jest.fn().mockResolvedValue(undefined),
     upsertPendingForRecording: jest.fn(),
@@ -33,6 +33,7 @@ describe("TranscriptWorker", () => {
   };
   const summaries = { generate: jest.fn().mockResolvedValue("Caller greeted the agent.") };
   const callSummaries = { enqueueForTranscript: jest.fn().mockResolvedValue(true) };
+  const usage = { increment: jest.fn().mockResolvedValue(undefined) };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -67,6 +68,7 @@ describe("TranscriptWorker", () => {
       ai as never,
       segmentation as never,
       summaries as never,
+      usage as never,
       callSummaries as never,
     );
 
@@ -99,6 +101,7 @@ describe("TranscriptWorker", () => {
       ai as never,
       segmentation as never,
       summaries as never,
+      usage as never,
     );
 
     await worker.process({
@@ -120,6 +123,7 @@ describe("TranscriptWorker", () => {
       ai as never,
       segmentation as never,
       summaries as never,
+      usage as never,
     );
 
     await expect(

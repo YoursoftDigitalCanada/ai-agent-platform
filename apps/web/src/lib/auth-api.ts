@@ -900,6 +900,21 @@ export const authApi = {
   outboundCalls(query: { status?: OutboundCallStatus; limit?: number; cursor?: string } = {}) {
     return apiRequest<OutboundCall[]>(`/outbound-calls${toQuerySuffix(query)}`);
   },
+  createOutboundCall(input: {
+    customerProfileId: string;
+    agentId: string;
+    phoneNumberId?: string;
+    reasonType?: OutboundCall["reasonType"];
+    reasonDescription: string;
+  }) {
+    return apiRequest<OutboundCall>("/outbound-calls", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  cancelOutboundCall(id: string) {
+    return apiRequest<OutboundCall>(`/outbound-calls/${id}/cancel`, { method: "POST" });
+  },
   call(callId: string) {
     return apiRequest<CallDetails>(`/voice/calls/${callId}`);
   },

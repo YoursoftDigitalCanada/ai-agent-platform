@@ -16,6 +16,9 @@ describe("OutboundCallService", () => {
     agent: {
       findFirst: jest.fn(),
     },
+    customerProfile: {
+      findFirst: jest.fn(),
+    },
     phoneNumber: {
       findFirst: jest.fn(),
     },
@@ -35,6 +38,7 @@ describe("OutboundCallService", () => {
   };
   const provider = {
     startCall: jest.fn(),
+    cancelCall: jest.fn(),
     leaveVoicemailOrHangUp: jest.fn(),
   };
   const customers = { resolveCustomer: jest.fn() };
@@ -98,6 +102,52 @@ describe("OutboundCallService", () => {
       expect.objectContaining({ resourceType: "OUTBOUND_CALLS" }),
     );
     expect(result.providerCallSid).toBe("CA_OUT");
+  });
+
+  it("creates a tenant-scoped manual outbound call", async () => {
+    prisma.customerProfile.findFirst.mockResolvedValue({ id: "customer-1", phone: "+14165550100" });
+    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1" });
+    prisma.phoneNumber.findFirst.mockResolvedValue({ id: "phone-1", phoneNumber: "+15551234567" });
+    prisma.outboundCall.count.mockResolvedValue(0);
+    prisma.outboundCall.create.mockResolvedValue(outbound({ leadId: null, automationExecutionId: null }));
+    provider.startCall.mockResolvedValue({ providerCallSid: "CA_MANUAL", status: "queued" });
+    prisma.call.upsert.mockResolvedValue({ id: "call-manual" });
+    prisma.outboundCall.update.mockResolvedValue(
+      outbound({ leadId: null, automationExecutionId: null, callId: "call-manual", providerCallSid: "CA_MANUAL", status: "DIALING" }),
+    );
+
+    const result = await service.create(
+      { organizationId: "org-1" } as never,
+      {
+        customerProfileId: "customer-1",
+        agentId: "agent-1",
+        reasonType: "MANUAL_CALL",
+        reasonDescription: "Manual customer follow-up.",
+      },
+    );
+
+    expect(prisma.customerProfile.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "customer-1", organizationId: "org-1" } }),
+    );
+    expect(provider.startCall).toHaveBeenCalledWith({ to: "+14165550100", from: "+15551234567" });
+    expect(result.providerCallSid).toBe("CA_MANUAL");
+  });
+
+  it("cancels a non-terminal provider call idempotently", async () => {
+    prisma.outboundCall.findFirst.mockResolvedValue(
+      outbound({ status: "RINGING", providerCallSid: "CA_OUT", callId: "call-1" }),
+    );
+    prisma.outboundCall.update.mockResolvedValue(
+      outbound({ status: "CANCELLED", providerCallSid: "CA_OUT", callId: "call-1", endedAt: new Date() }),
+    );
+
+    const result = await service.cancel({ organizationId: "org-1" } as never, "outbound-1");
+
+    expect(provider.cancelCall).toHaveBeenCalledWith("CA_OUT");
+    expect(prisma.call.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "call-1", organizationId: "org-1" } }),
+    );
+    expect(result.status).toBe("CANCELLED");
   });
 
   it("marks voicemail and asks the provider to hang up by default", async () => {
@@ -167,6 +217,8 @@ function outbound(overrides: Record<string, unknown> = {}) {
     appointmentBooked: false,
     qualified: false,
     summaryId: null,
+    recordingId: null,
+    transcriptId: null,
     provider: "TWILIO",
     providerCallSid: null,
     lastError: null,
@@ -178,6 +230,8 @@ function outbound(overrides: Record<string, unknown> = {}) {
     agent: { id: "agent-1", name: "Reception", status: "ACTIVE" },
     call: null,
     summary: null,
+    recording: null,
+    transcript: null,
     ...overrides,
   };
 }

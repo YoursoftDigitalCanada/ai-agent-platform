@@ -75,4 +75,5 @@ export interface TelephonyProvider {
   releaseNumber(phoneNumberSid: string): Promise<void>;
   endCallWithMessage(callSid: string, message: string): Promise<void>;
   startOutboundCall(input: OutboundCallInput): Promise<OutboundCallResult>;
+  cancelOutboundCall(callSid: string): Promise<void>;
 }

@@ -6,6 +6,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import type {
+  OutboundCallReasonType,
   OutboundCallStatus,
   Prisma,
 } from "../../../generated/prisma";
@@ -34,6 +35,157 @@ export class OutboundCallService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
+
+  async create(
+    context: TenantContext,
+    input: {
+      customerProfileId: string;
+      agentId: string;
+      phoneNumberId?: string;
+      reasonType?: OutboundCallReasonType;
+      reasonDescription: string;
+    },
+  ) {
+    const [customer, agent] = await Promise.all([
+      this.prisma.customerProfile.findFirst({
+        where: { id: input.customerProfileId, organizationId: context.organizationId },
+        select: { id: true, phone: true },
+      }),
+      this.prisma.agent.findFirst({
+        where: {
+          id: input.agentId,
+          organizationId: context.organizationId,
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!customer) throw new NotFoundException("Customer profile not found.");
+    if (!customer.phone) throw new BadRequestException("Customer does not have a callable phone number.");
+    if (!agent) throw new NotFoundException("Active AI agent not found.");
+
+    const phoneNumber = input.phoneNumberId
+      ? await this.prisma.phoneNumber.findFirst({
+          where: {
+            id: input.phoneNumberId,
+            organizationId: context.organizationId,
+            status: "ACTIVE",
+            deletedAt: null,
+            provider: "TWILIO",
+            OR: [{ agentId: input.agentId }, { agentId: null }],
+          },
+          select: { id: true, phoneNumber: true },
+        })
+      : await this.selectOutboundNumber(context.organizationId, input.agentId);
+    if (!phoneNumber) {
+      throw new BadRequestException("No active Twilio phone number is available for this agent.");
+    }
+
+    const reasonType = input.reasonType ?? "MANUAL_CALL";
+    const attemptNumber = await this.nextAttemptNumber(context.organizationId, null, customer.id);
+    const outbound = await this.prisma.outboundCall.create({
+      data: {
+        organizationId: context.organizationId,
+        customerProfileId: customer.id,
+        agentId: agent.id,
+        phoneNumberId: phoneNumber.id,
+        reasonType,
+        reasonDescription: input.reasonDescription,
+        attemptNumber,
+        scheduledAt: new Date(),
+        metadata: { source: "MANUAL", voicemailMode: "HANG_UP" },
+      },
+      include: outboundInclude,
+    });
+
+    await Promise.all([
+      this.timeline?.recordEvent({
+        organizationId: outbound.organizationId,
+        customerProfileId: outbound.customerProfileId,
+        eventType: "OUTBOUND_CALL_CREATED",
+        sourceEntityType: "OutboundCall",
+        sourceEntityId: outbound.id,
+        idempotencyKey: `outbound-call:created:${outbound.id}`,
+        description: outbound.reasonDescription,
+        metadata: { reasonType, attemptNumber, source: "MANUAL" },
+        occurredAt: outbound.createdAt,
+      }),
+      this.audit(outbound.organizationId, "outbound_call.created", outbound.id, {
+        reasonType,
+        attemptNumber,
+        source: "MANUAL",
+      }),
+    ]);
+
+    try {
+      await this.prisma.outboundCall.update({
+        where: { id: outbound.id },
+        data: { status: "DIALING" },
+      });
+      const started = await this.provider.startCall({
+        to: customer.phone,
+        from: phoneNumber.phoneNumber,
+      });
+      const call = await this.prisma.call.upsert({
+        where: { twilioCallSid: started.providerCallSid },
+        create: {
+          organizationId: outbound.organizationId,
+          agentId: agent.id,
+          phoneNumberId: phoneNumber.id,
+          twilioCallSid: started.providerCallSid,
+          callerNumber: customer.phone,
+          calledNumber: phoneNumber.phoneNumber,
+          direction: "OUTBOUND",
+          status: "RINGING",
+          source: "VOICE",
+          metadata: {
+            outboundCallId: outbound.id,
+            reasonType,
+            reasonDescription: outbound.reasonDescription,
+            source: "MANUAL",
+            twilioInitialStatus: started.status,
+          },
+        },
+        update: {
+          metadata: {
+            outboundCallId: outbound.id,
+            reasonType,
+            reasonDescription: outbound.reasonDescription,
+            source: "MANUAL",
+            twilioInitialStatus: started.status,
+          },
+        },
+      });
+      const updated = await this.prisma.outboundCall.update({
+        where: { id: outbound.id },
+        data: {
+          callId: call.id,
+          providerCallSid: started.providerCallSid,
+          status: mapProviderStatus(started.status),
+        },
+        include: outboundInclude,
+      });
+      await Promise.all([
+        this.usage?.increment({
+          organizationId: outbound.organizationId,
+          resourceType: "OUTBOUND_CALLS",
+          idempotencyKey: `outbound:call:${outbound.id}`,
+        }),
+        this.analytics?.record({
+          organizationId: outbound.organizationId,
+          eventType: "OUTBOUND_CALL_STARTED",
+          idempotencyKey: `analytics:outbound-started:${outbound.id}`,
+          agentId: agent.id,
+          metadata: { reasonType, source: "MANUAL" },
+        }),
+      ]);
+      return toOutboundCallResponse(updated);
+    } catch (error) {
+      await this.markFailed(outbound.id, outbound.organizationId, readError(error));
+      throw error;
+    }
+  }
 
   async startFromAutomation(execution: AutomationExecutionForOutbound) {
     if (execution.actionType !== "CALL") {
@@ -234,6 +386,42 @@ export class OutboundCallService {
     });
     if (!outbound) throw new NotFoundException("Outbound call not found.");
     return toOutboundCallResponse(outbound);
+  }
+
+  async cancel(context: TenantContext, id: string) {
+    const outbound = await this.prisma.outboundCall.findFirst({
+      where: { id, organizationId: context.organizationId },
+      include: outboundInclude,
+    });
+    if (!outbound) throw new NotFoundException("Outbound call not found.");
+    if (outbound.status === "CANCELLED") return toOutboundCallResponse(outbound);
+    if (isTerminalOutboundStatus(outbound.status)) {
+      throw new BadRequestException(`A ${outbound.status.toLowerCase()} call cannot be cancelled.`);
+    }
+
+    if (outbound.providerCallSid) await this.provider.cancelCall(outbound.providerCallSid);
+    const cancelled = await this.prisma.outboundCall.update({
+      where: { id: outbound.id },
+      data: { status: "CANCELLED", endedAt: new Date() },
+      include: outboundInclude,
+    });
+    await Promise.all([
+      this.updateCallFromOutboundStatus(cancelled, "CANCELLED", cancelled.durationSeconds),
+      this.timeline?.recordEvent({
+        organizationId: cancelled.organizationId,
+        customerProfileId: cancelled.customerProfileId,
+        eventType: "OUTBOUND_CALL_FAILED",
+        sourceEntityType: "OutboundCall",
+        sourceEntityId: cancelled.id,
+        idempotencyKey: `outbound-call:cancelled:${cancelled.id}`,
+        description: "Outbound call cancelled.",
+        metadata: { status: "CANCELLED", reasonType: cancelled.reasonType },
+      }),
+      this.audit(cancelled.organizationId, "outbound_call.cancelled", cancelled.id, {
+        providerCallSid: cancelled.providerCallSid,
+      }),
+    ]);
+    return toOutboundCallResponse(cancelled);
   }
 
   private async findLead(execution: AutomationExecutionForOutbound) {
@@ -477,6 +665,8 @@ const outboundInclude = {
   agent: { select: { id: true, name: true, status: true } },
   call: { select: { id: true, status: true, durationSeconds: true, callTranscriptId: true } },
   summary: { select: { id: true, outcome: true, sentiment: true, summary: true } },
+  recording: { select: { id: true, status: true } },
+  transcript: { select: { id: true, status: true } },
 } satisfies Prisma.OutboundCallInclude;
 
 type LoadedOutboundCall = Prisma.OutboundCallGetPayload<{ include: typeof outboundInclude }>;
@@ -536,6 +726,8 @@ export function toOutboundCallResponse(outbound: LoadedOutboundCall) {
     appointmentBooked: outbound.appointmentBooked,
     qualified: outbound.qualified,
     summaryId: outbound.summaryId,
+    recordingId: outbound.recordingId,
+    transcriptId: outbound.transcriptId,
     provider: outbound.provider,
     providerCallSid: outbound.providerCallSid,
     lastError: outbound.lastError,
@@ -544,6 +736,8 @@ export function toOutboundCallResponse(outbound: LoadedOutboundCall) {
     agent: outbound.agent,
     call: outbound.call,
     summary: outbound.summary,
+    recording: outbound.recording,
+    transcript: outbound.transcript,
     createdAt: outbound.createdAt,
     updatedAt: outbound.updatedAt,
   };

@@ -8,6 +8,7 @@ import {
 import { RecordingRepository } from "./repositories/recording.repository";
 import { RecordingStorageService } from "./recording-storage.service";
 import { TranscriptWorker } from "../transcription/transcript.worker";
+import { UsageService } from "../usage/usage.service";
 
 const QUEUE_NAME = "call-recordings";
 
@@ -24,6 +25,7 @@ export class RecordingUploadWorker implements OnModuleInit, OnModuleDestroy {
     private readonly recordings: RecordingRepository,
     private readonly storage: RecordingStorageService,
     private readonly transcription: TranscriptWorker,
+    private readonly usage: UsageService,
   ) {}
 
   onModuleInit() {
@@ -114,6 +116,17 @@ export class RecordingUploadWorker implements OnModuleInit, OnModuleDestroy {
           fileSizeBytes: recording.fileSizeBytes,
         },
       });
+      if (recording.isOutbound) {
+        await this.usage
+          .increment({
+            organizationId: job.organizationId,
+            resourceType: "OUTBOUND_RECORDINGS",
+            idempotencyKey: `outbound:recording:${job.recordingId}`,
+          })
+          .catch((error) =>
+            this.logger.warn(`Unable to track outbound recording usage: ${readError(error)}`),
+          );
+      }
       void this.transcription
         .enqueueForRecording(job.organizationId, job.recordingId)
         .catch((error) =>

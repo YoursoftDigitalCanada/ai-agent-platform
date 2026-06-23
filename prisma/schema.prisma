@@ -95,6 +95,8 @@ enum UsageResource {
   WORKFLOW_TEMPLATE_ACTIVATIONS
   OUTBOUND_CALLS
   OUTBOUND_MINUTES
+  OUTBOUND_RECORDINGS
+  OUTBOUND_TRANSCRIPTS
   QUALIFICATION_ATTEMPTS
 }
 
@@ -129,11 +131,15 @@ enum OutboundCallReasonType {
   MISSED_APPOINTMENT
   REVIEW_REQUEST
   MANUAL_CALL
+  AUTOMATION_CALL
+  FOLLOW_UP
+  SYSTEM_TRIGGER
   REACTIVATION
 }
 
 enum OutboundCallStatus {
   PENDING
+  SCHEDULED
   DIALING
   RINGING
   IN_PROGRESS
@@ -1354,6 +1360,8 @@ model OutboundCall {
   agentId               String
   phoneNumberId         String?
   automationExecutionId String?
+  recordingId           String?                @unique
+  transcriptId          String?                @unique
   reasonType            OutboundCallReasonType
   reasonDescription     String                 @db.Text
   status                OutboundCallStatus     @default(PENDING)
@@ -1379,6 +1387,8 @@ model OutboundCall {
   agent               Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
   phoneNumber         PhoneNumber?         @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
   automationExecution AutomationExecution? @relation(fields: [automationExecutionId], references: [id], onDelete: SetNull)
+  recording           CallRecording?       @relation(fields: [recordingId], references: [id], onDelete: SetNull)
+  transcript          CallTranscript?      @relation(fields: [transcriptId], references: [id], onDelete: SetNull)
   summary             CallSummary?         @relation(fields: [summaryId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
@@ -1386,6 +1396,8 @@ model OutboundCall {
   @@index([leadId])
   @@index([callId])
   @@index([agentId])
+  @@index([recordingId])
+  @@index([transcriptId])
   @@index([status])
   @@index([reasonType])
   @@index([scheduledAt])
@@ -1442,6 +1454,7 @@ model CallRecording {
   call         Call            @relation(fields: [callId], references: [id], onDelete: Cascade)
   callSession  CallSession     @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
   transcript   CallTranscript?
+  outboundCall OutboundCall?
   callLogs     Call[]          @relation("CallLatestRecording")
 
   @@unique([callSessionId])
@@ -1479,6 +1492,7 @@ model CallTranscript {
   call          Call                    @relation(fields: [callId], references: [id], onDelete: Cascade)
   callRecording CallRecording           @relation(fields: [callRecordingId], references: [id], onDelete: Cascade)
   conversation  Conversation?           @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  outboundCall  OutboundCall?
   segments      CallTranscriptSegment[]
   callLogs      Call[]                  @relation("CallLatestTranscript")
   summaries     CallSummary[]

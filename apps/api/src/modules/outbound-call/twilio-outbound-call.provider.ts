@@ -21,6 +21,10 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
     });
   }
 
+  cancelCall(providerCallSid: string) {
+    return this.twilio.cancelOutboundCall(providerCallSid);
+  }
+
   leaveVoicemailOrHangUp(input: {
     providerCallSid: string;
     mode: "LEAVE_MESSAGE" | "HANG_UP";
@@ -34,7 +38,7 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
   }
 
   private get statusCallbackUrl() {
-    return `${this.baseUrl}/api/v1/webhooks/twilio/outbound/status`;
+    return `${this.baseUrl}/api/v1/webhooks/twilio/outbound-status`;
   }
 
   private get baseUrl() {

@@ -6,7 +6,7 @@ describe("RecordingUploadWorker", () => {
   };
   const recordings = {
     markProcessing: jest.fn().mockResolvedValue({ count: 1 }),
-    markAvailable: jest.fn().mockResolvedValue({ fileSizeBytes: 364 }),
+    markAvailable: jest.fn().mockResolvedValue({ fileSizeBytes: 364, isOutbound: false }),
     markFailed: jest.fn().mockResolvedValue(undefined),
     createAuditEvent: jest.fn().mockResolvedValue(undefined),
   };
@@ -16,6 +16,7 @@ describe("RecordingUploadWorker", () => {
   const transcription = {
     enqueueForRecording: jest.fn().mockResolvedValue(true),
   };
+  const usage = { increment: jest.fn().mockResolvedValue(undefined) };
   const job = {
     recordingId: "recording-1",
     organizationId: "org-1",
@@ -52,6 +53,7 @@ describe("RecordingUploadWorker", () => {
       recordings as never,
       storage as never,
       transcription as never,
+      usage as never,
     );
     worker.onModuleInit();
 

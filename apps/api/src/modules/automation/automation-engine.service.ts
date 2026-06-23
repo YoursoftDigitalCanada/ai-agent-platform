@@ -14,6 +14,7 @@ import { AutomationActionService } from "./automation-action.service";
 import { AutomationRepository } from "./automation-repository";
 import {
   automationTriggerId,
+  outboundReasonForTrigger,
   type AutomationConditions,
   type AutomationTrigger,
 } from "./automation.types";
@@ -55,6 +56,9 @@ export class AutomationEngineService {
         const scheduledFor = scheduleFor(input, rule);
         const triggerId = automationTriggerId(input);
         const idempotencyKey = [triggerId, workflow.id, customer.id].join(":");
+        const reasonDescription = (input.reasonDescription ?? input.followUpReason)
+          .trim()
+          .slice(0, 2000);
         const result = await this.repository.createExecution({
           organizationId: input.organizationId,
           workflowId: workflow.id,
@@ -62,7 +66,9 @@ export class AutomationEngineService {
           customerProfileId: customer.id,
           triggerType: input.triggerType,
           actionType: rule.actionType,
-          followUpReason: input.followUpReason.trim().slice(0, 2000),
+          reasonType: input.reasonType ?? outboundReasonForTrigger(input.triggerType),
+          reasonDescription,
+          followUpReason: reasonDescription,
           triggerId,
           idempotencyKey,
           scheduledFor,
@@ -84,9 +90,13 @@ export class AutomationEngineService {
             sourceEntityType: "AutomationExecution",
             sourceEntityId: execution.id,
             idempotencyKey: `automation:scheduled:${execution.id}`,
-            description: input.followUpReason,
+            description: reasonDescription,
             occurredAt: new Date(),
-            metadata: { actionType: rule.actionType, scheduledFor: scheduledFor.toISOString() },
+            metadata: {
+              actionType: rule.actionType,
+              reasonType: execution.reasonType,
+              scheduledFor: scheduledFor.toISOString(),
+            },
           }),
           this.timeline.recordEvent({
             organizationId: input.organizationId,
@@ -95,13 +105,18 @@ export class AutomationEngineService {
             sourceEntityType: "AutomationExecution",
             sourceEntityId: execution.id,
             idempotencyKey: `workflow:triggered:${execution.id}`,
-            description: input.followUpReason,
+            description: reasonDescription,
             occurredAt: new Date(),
-            metadata: { workflowId: workflow.id, templateId: workflow.sourceTemplateId },
+            metadata: {
+              workflowId: workflow.id,
+              templateId: workflow.sourceTemplateId,
+              reasonType: execution.reasonType,
+            },
           }),
           this.audit(input.organizationId, "automation.execution_scheduled", execution.id, {
             triggerType: input.triggerType,
             actionType: rule.actionType,
+            reasonType: execution.reasonType,
           }),
           this.usage.increment({
             organizationId: input.organizationId,
@@ -112,7 +127,11 @@ export class AutomationEngineService {
             organizationId: input.organizationId,
             eventType: "AUTOMATION_TRIGGERED",
             idempotencyKey: `automation:triggered:${execution.id}`,
-            metadata: { triggerType: input.triggerType, actionType: rule.actionType },
+            metadata: {
+              triggerType: input.triggerType,
+              actionType: rule.actionType,
+              reasonType: execution.reasonType,
+            },
           }),
         ]);
       }
@@ -158,16 +177,21 @@ export class AutomationEngineService {
           sourceEntityType: "AutomationExecution",
           sourceEntityId: execution.id,
           idempotencyKey: `workflow:completed:${execution.id}`,
-          description: execution.followUpReason,
+          description: execution.reasonDescription,
         }),
         this.audit(organizationId, "automation.execution_completed", execution.id, {
           actionType: execution.actionType,
+          reasonType: execution.reasonType,
         }),
         this.analytics.record({
           organizationId,
           eventType: "AUTOMATION_COMPLETED",
           idempotencyKey: `automation:completed:${execution.id}`,
-          metadata: { triggerType: execution.triggerType, actionType: execution.actionType },
+          metadata: {
+            triggerType: execution.triggerType,
+            actionType: execution.actionType,
+            reasonType: execution.reasonType,
+          },
         }),
       ]);
       return { completed: true, result };
@@ -192,7 +216,11 @@ export class AutomationEngineService {
           organizationId,
           eventType: "AUTOMATION_FAILED",
           idempotencyKey: `automation:failed:${execution.id}`,
-          metadata: { triggerType: execution.triggerType, actionType: execution.actionType },
+          metadata: {
+            triggerType: execution.triggerType,
+            actionType: execution.actionType,
+            reasonType: execution.reasonType,
+          },
         }),
       ]);
       throw error;

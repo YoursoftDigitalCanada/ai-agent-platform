@@ -26,7 +26,11 @@ describe("AutomationActionService", () => {
       expect.objectContaining({ organizationId: "org-a" }),
       expect.objectContaining({
         phone: "+14165550100",
-        metadata: expect.objectContaining({ followUpReason: "Customer missed appointment." }),
+        metadata: expect.objectContaining({
+          reasonType: "MISSED_APPOINTMENT",
+          reasonDescription: "Customer missed appointment.",
+          followUpReason: "Customer missed appointment.",
+        }),
       }),
     );
   });
@@ -44,8 +48,17 @@ describe("AutomationActionService", () => {
     expect(result).toEqual(
       expect.objectContaining({
         outboundCallTask: expect.objectContaining({
+          reasonType: "MISSED_APPOINTMENT",
+          reasonDescription: "Customer missed appointment.",
           reason: "Customer missed appointment.",
           status: "QUEUED_FOR_OUTBOUND_CALL_ENGINE",
+          nextEngineContract: expect.objectContaining({
+            humanPickup: "START_AI_CONVERSATION",
+            voicemail: "LEAVE_SHORT_MESSAGE_OR_HANG_UP_PER_TENANT_SETTINGS",
+            busy: "APPLY_RETRY_POLICY",
+            noAnswer: "RECORD_TIMELINE_AND_UPDATE_WORKFLOW",
+            summary: "USE_TRANSCRIPT_SUMMARY_TIMELINE_PIPELINE",
+          }),
         }),
       }),
     );
@@ -59,6 +72,8 @@ function execution(actionType: "SMS" | "EMAIL" | "CALL") {
     customerProfileId: "customer-1",
     workflowId: "workflow-1",
     actionType,
+    reasonType: "MISSED_APPOINTMENT",
+    reasonDescription: "Customer missed appointment.",
     followUpReason: "Customer missed appointment.",
     rule: {
       template: {

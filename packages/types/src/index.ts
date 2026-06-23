@@ -174,6 +174,14 @@ export type AutomationTriggerType =
   | "UPCOMING_APPOINTMENT"
   | "QUOTE_SENT";
 export type AutomationActionType = "CALL" | "SMS" | "EMAIL";
+export type OutboundCallReason =
+  | "LEAD_FOLLOW_UP"
+  | "MISSED_APPOINTMENT"
+  | "QUOTE_FOLLOW_UP"
+  | "REVIEW_REQUEST"
+  | "MANUAL_CALL"
+  | "REACTIVATION"
+  | "APPOINTMENT_REMINDER";
 export type AutomationExecutionStatus =
   | "PENDING"
   | "SCHEDULED"
@@ -216,6 +224,8 @@ export interface AutomationExecution {
   triggerType: AutomationTriggerType;
   actionType: AutomationActionType;
   status: AutomationExecutionStatus;
+  reasonType: OutboundCallReason;
+  reasonDescription: string;
   followUpReason: string;
   triggerId: string;
   scheduledFor: string;

@@ -215,7 +215,9 @@ export class AppointmentService {
         contactId: appointment.contactId,
         sourceEntityType: "Appointment",
         sourceEntityId: appointment.id,
+        reasonType: "MISSED_APPOINTMENT",
         followUpReason: `Customer missed ${appointment.title} scheduled for ${appointment.startTime.toISOString()}.`,
+        reasonDescription: `Customer missed ${appointment.title} scheduled for ${appointment.startTime.toISOString()}.`,
       });
     if (appointment.contactId && status === "COMPLETED" && existing.status !== "COMPLETED")
       await this.automations?.trigger({
@@ -224,7 +226,9 @@ export class AppointmentService {
         contactId: appointment.contactId,
         sourceEntityType: "Appointment",
         sourceEntityId: appointment.id,
+        reasonType: "REVIEW_REQUEST",
         followUpReason: `${appointment.title} was completed on ${appointment.endTime.toISOString()}; request customer feedback.`,
+        reasonDescription: `${appointment.title} was completed on ${appointment.endTime.toISOString()}; request customer feedback.`,
       });
     return toAppointmentResponse(appointment);
   }
@@ -455,7 +459,9 @@ export class AppointmentService {
         triggerId: triggerVersion
           ? `UPCOMING_APPOINTMENT:Appointment:${appointment.id}:${triggerVersion}`
           : undefined,
+        reasonType: "APPOINTMENT_REMINDER",
         followUpReason: `${appointment.title} is scheduled for ${appointment.startTime.toISOString()} in ${appointment.timezone}.`,
+        reasonDescription: `${appointment.title} is scheduled for ${appointment.startTime.toISOString()} in ${appointment.timezone}.`,
         metadata: {
           eventAt: appointment.startTime.toISOString(),
           agentId: appointment.agentId,

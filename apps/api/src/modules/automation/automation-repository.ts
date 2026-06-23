@@ -3,6 +3,7 @@ import type {
   AutomationActionType,
   AutomationExecutionStatus,
   AutomationTriggerType,
+  OutboundCallReason,
   Prisma,
 } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
@@ -76,6 +77,8 @@ export class AutomationRepository {
     customerProfileId: string;
     triggerType: AutomationTriggerType;
     actionType: AutomationActionType;
+    reasonType: OutboundCallReason;
+    reasonDescription: string;
     followUpReason: string;
     triggerId: string;
     idempotencyKey: string;

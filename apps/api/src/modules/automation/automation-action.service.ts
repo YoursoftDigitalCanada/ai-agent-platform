@@ -27,7 +27,12 @@ export class AutomationActionService {
       const result = await this.communications.send(systemContext(execution.organizationId), {
         phone: execution.customerProfile.phone,
         message: body,
-        metadata: { automationExecutionId: execution.id, followUpReason: execution.followUpReason },
+        metadata: {
+          automationExecutionId: execution.id,
+          reasonType: execution.reasonType,
+          reasonDescription: execution.reasonDescription,
+          followUpReason: execution.reasonDescription,
+        },
       });
       return {
         communicationMessageId: result.messageId,
@@ -61,8 +66,17 @@ export class AutomationActionService {
       outboundCallTask: {
         customerProfileId: execution.customerProfileId,
         phone: execution.customerProfile.phone,
-        reason: execution.followUpReason,
+        reasonType: execution.reasonType,
+        reasonDescription: execution.reasonDescription,
+        reason: execution.reasonDescription,
         status: "QUEUED_FOR_OUTBOUND_CALL_ENGINE",
+        nextEngineContract: {
+          humanPickup: "START_AI_CONVERSATION",
+          voicemail: "LEAVE_SHORT_MESSAGE_OR_HANG_UP_PER_TENANT_SETTINGS",
+          busy: "APPLY_RETRY_POLICY",
+          noAnswer: "RECORD_TIMELINE_AND_UPDATE_WORKFLOW",
+          summary: "USE_TRANSCRIPT_SUMMARY_TIMELINE_PIPELINE",
+        },
       },
     } satisfies Prisma.InputJsonValue;
   }
@@ -78,8 +92,12 @@ export class AutomationActionService {
       sourceEntityType: "AutomationExecution",
       sourceEntityId: execution.id,
       idempotencyKey: `automation:${eventType.toLowerCase()}:${execution.id}`,
-      description: execution.followUpReason,
-      metadata: { actionType: execution.actionType, workflowId: execution.workflowId },
+      description: execution.reasonDescription,
+      metadata: {
+        actionType: execution.actionType,
+        workflowId: execution.workflowId,
+        reasonType: execution.reasonType,
+      },
     });
   }
 }
@@ -97,7 +115,7 @@ function render(value: string, execution: LoadedExecution) {
   const replacements: Record<string, string> = {
     firstName: execution.customerProfile.name.split(/\s+/)[0] ?? "there",
     customerName: execution.customerProfile.name,
-    followUpReason: execution.followUpReason,
+    followUpReason: execution.reasonDescription,
   };
   return value
     .replace(

@@ -110,6 +110,16 @@ enum AutomationActionType {
   EMAIL
 }
 
+enum OutboundCallReason {
+  LEAD_FOLLOW_UP
+  MISSED_APPOINTMENT
+  QUOTE_FOLLOW_UP
+  REVIEW_REQUEST
+  MANUAL_CALL
+  REACTIVATION
+  APPOINTMENT_REMINDER
+}
+
 enum AutomationExecutionStatus {
   PENDING
   SCHEDULED
@@ -2156,6 +2166,8 @@ model AutomationExecution {
   triggerType       AutomationTriggerType
   actionType        AutomationActionType
   status            AutomationExecutionStatus @default(PENDING)
+  reasonType        OutboundCallReason        @default(MANUAL_CALL)
+  reasonDescription String                    @db.Text
   followUpReason    String                    @db.Text
   triggerId         String
   idempotencyKey    String

@@ -83,6 +83,8 @@ describe("AutomationEngineService", () => {
       expect.objectContaining({
         organizationId: "org-a",
         customerProfileId: "customer-1",
+        reasonType: "MISSED_APPOINTMENT",
+        reasonDescription: "Customer missed the inspection scheduled June 28.",
         followUpReason: "Customer missed the inspection scheduled June 28.",
         triggerId: "MISSED_APPOINTMENT:Appointment:appointment-1",
         idempotencyKey: "MISSED_APPOINTMENT:Appointment:appointment-1:workflow-1:customer-1",
@@ -128,6 +130,8 @@ describe("AutomationEngineService", () => {
       contactId: "contact-1",
       sourceEntityType: "Lead" as const,
       sourceEntityId: "lead-1",
+      reasonType: "LEAD_FOLLOW_UP" as const,
+      reasonDescription: "New lead requested a quote.",
       followUpReason: "New lead requested a quote.",
     };
 
@@ -178,7 +182,9 @@ describe("AutomationEngineService", () => {
       contactId: "contact-1",
       sourceEntityType: "Appointment",
       sourceEntityId: "appointment-1",
+      reasonType: "APPOINTMENT_REMINDER",
       followUpReason: "Appointment reminder.",
+      reasonDescription: "Appointment reminder.",
       metadata: { eventAt: eventAt.toISOString(), agentId: "agent-1" },
     });
     const scheduledFor = repository.createExecution.mock.calls[0][0].scheduledFor as Date;
@@ -283,6 +289,8 @@ function loadedExecution() {
     triggerType: "NEW_LEAD",
     actionType: "SMS",
     status: "RUNNING",
+    reasonType: "LEAD_FOLLOW_UP",
+    reasonDescription: "New lead requested a quote.",
     followUpReason: "New lead requested a quote.",
     idempotencyKey: "key",
     scheduledFor: new Date(),

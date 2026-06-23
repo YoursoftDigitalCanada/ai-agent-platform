@@ -97,8 +97,8 @@ export class LeadService {
     await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: contact.id, eventType: "LEAD_CREATED", sourceEntityType: "Lead", sourceEntityId: lead.id, idempotencyKey: `lead:created:${lead.id}`, description: input.notes ?? `${input.name} became a lead.` });
     const reason = input.notes?.trim() || `New lead ${contact.name} requested information through ${source.toLowerCase().replaceAll("_", " ")}.`;
     await Promise.all([
-      this.automations?.trigger({ organizationId: context.organizationId, triggerType: "NEW_LEAD", contactId: contact.id, sourceEntityType: "Lead", sourceEntityId: lead.id, followUpReason: reason, metadata: { source } }),
-      this.automations?.trigger({ organizationId: context.organizationId, triggerType: "NO_RESPONSE", contactId: contact.id, sourceEntityType: "Lead", sourceEntityId: lead.id, followUpReason: `No response received after lead capture. ${reason}`, metadata: { source } }),
+      this.automations?.trigger({ organizationId: context.organizationId, triggerType: "NEW_LEAD", contactId: contact.id, sourceEntityType: "Lead", sourceEntityId: lead.id, reasonType: "LEAD_FOLLOW_UP", followUpReason: reason, reasonDescription: reason, metadata: { source } }),
+      this.automations?.trigger({ organizationId: context.organizationId, triggerType: "NO_RESPONSE", contactId: contact.id, sourceEntityType: "Lead", sourceEntityId: lead.id, reasonType: "REACTIVATION", followUpReason: `No response received after lead capture. ${reason}`, reasonDescription: `No response received after lead capture. ${reason}`, metadata: { source } }),
     ]);
 
     return { contact, lead, timelineEvent: event };

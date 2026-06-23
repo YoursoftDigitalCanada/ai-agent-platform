@@ -105,6 +105,23 @@ export class CallSummaryRepository {
     });
   }
 
+  linkOutboundSummary(input: {
+    organizationId: string;
+    callId: string;
+    summaryId: string;
+    qualified: boolean;
+    appointmentBooked: boolean;
+  }) {
+    return this.prisma.outboundCall.updateMany({
+      where: { organizationId: input.organizationId, callId: input.callId },
+      data: {
+        summaryId: input.summaryId,
+        ...(input.qualified ? { qualified: true } : {}),
+        ...(input.appointmentBooked ? { appointmentBooked: true } : {}),
+      },
+    });
+  }
+
   async findByCustomer(organizationId: string, customerProfileId: string, limit = 25) {
     return this.prisma.callSummary.findMany({
       where: { organizationId, customerProfileId },

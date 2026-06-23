@@ -510,6 +510,35 @@ export class AdminService {
     });
   }
 
+  outboundCalls(query: AdminListQueryDto) {
+    return this.prisma.outboundCall.findMany({
+      where: {
+        ...(query.organizationId ? { organizationId: query.organizationId } : {}),
+        ...(query.status ? { status: query.status as never } : {}),
+        ...(query.q
+          ? {
+              OR: [
+                { providerCallSid: { contains: query.q, mode: "insensitive" } },
+                { reasonDescription: { contains: query.q, mode: "insensitive" } },
+                { customerProfile: { name: { contains: query.q, mode: "insensitive" } } },
+                { customerProfile: { phone: { contains: query.q } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { scheduledAt: "desc" },
+      take: 100,
+      include: {
+        organization: { select: { id: true, name: true } },
+        customerProfile: { select: { id: true, name: true, phone: true, email: true } },
+        lead: { select: { id: true, status: true, score: true } },
+        agent: { select: { id: true, name: true } },
+        call: { select: { id: true, status: true, durationSeconds: true } },
+        summary: { select: { id: true, outcome: true, sentiment: true } },
+      },
+    });
+  }
+
   callSummaries(query: AdminListQueryDto & { sentiment?: string; outcome?: string }) {
     return this.prisma.callSummary.findMany({
       where: {

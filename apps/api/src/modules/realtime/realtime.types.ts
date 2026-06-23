@@ -5,6 +5,9 @@ export interface RealtimeAgentContext {
   callId: string;
   callSessionId: string;
   callerNumber?: string;
+  callDirection?: "INBOUND" | "OUTBOUND";
+  outboundReasonType?: string | null;
+  outboundReasonDescription?: string | null;
   agentId: string;
   agentName: string;
   agentUpdatedAt?: string;

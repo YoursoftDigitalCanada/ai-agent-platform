@@ -9,6 +9,7 @@ describe("CallSummaryService", () => {
     findById: jest.fn(),
     findByCallId: jest.fn(),
     findByCustomer: jest.fn(),
+    linkOutboundSummary: jest.fn().mockResolvedValue({ count: 0 }),
     list: jest.fn(),
   };
   const ai = { generateResponse: jest.fn() };
@@ -86,6 +87,15 @@ describe("CallSummaryService", () => {
         eventType: "AI_SUMMARY_GENERATED",
         customerProfileId: "customer-1",
         idempotencyKey: "ai-summary:call-1",
+      }),
+    );
+    expect(repository.linkOutboundSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: "org-1",
+        callId: "call-1",
+        summaryId: "summary-1",
+        qualified: true,
+        appointmentBooked: true,
       }),
     );
     expect(usage.increment).toHaveBeenCalledWith(

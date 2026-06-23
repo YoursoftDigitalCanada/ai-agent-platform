@@ -32,6 +32,8 @@ export class RealtimeSessionRepository {
           select: {
             organizationId: true,
             callerNumber: true,
+            direction: true,
+            metadata: true,
             agent: {
               select: {
                 id: true,

@@ -34,6 +34,9 @@ export class RealtimeAgentContextService {
       callId: callSession.callId,
       callSessionId: callSession.id,
       callerNumber: callSession.call.callerNumber,
+      callDirection: callSession.call.direction,
+      outboundReasonType: jsonString(callSession.call.metadata, "reasonType"),
+      outboundReasonDescription: jsonString(callSession.call.metadata, "reasonDescription"),
       agentId: agent.id,
       agentName: agent.name,
       agentUpdatedAt: agent.updatedAt?.toISOString(),
@@ -134,6 +137,12 @@ export class RealtimeAgentContextService {
       personalizedGreeting,
     });
   }
+}
+
+function jsonString(value: unknown, key: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result = (value as Record<string, unknown>)[key];
+  return typeof result === "string" ? result : null;
 }
 
 export function mapRealtimeVoice(voice: string): RealtimeVoice {

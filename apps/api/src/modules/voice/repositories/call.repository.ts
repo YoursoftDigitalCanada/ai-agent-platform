@@ -65,6 +65,30 @@ export class CallRepository {
     });
   }
 
+  createOutbound(input: {
+    organizationId: string;
+    agentId: string;
+    phoneNumberId: string;
+    twilioCallSid: string;
+    callerNumber: string;
+    calledNumber: string;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    return this.prisma.call.upsert({
+      where: { twilioCallSid: input.twilioCallSid },
+      create: {
+        ...input,
+        direction: "OUTBOUND",
+        status: "RINGING",
+        source: "VOICE",
+      },
+      update: {
+        status: "RINGING",
+      },
+      include: this.defaultInclude(),
+    });
+  }
+
   async updateStatus(organizationId: string, callId: string, status: CallStatus) {
     const terminal = ["COMPLETED", "FAILED", "MISSED"].includes(status);
     const result = await this.prisma.call.updateMany({

@@ -126,6 +126,7 @@ export class CallSummaryService {
         },
         occurredAt: generatedAt,
       }),
+      this.linkOutboundSummary(input.organizationId, context.callId, summary.id, structured.outcome),
       this.analytics?.record({
         organizationId: input.organizationId,
         eventType: "AI_SUMMARY_GENERATED",
@@ -143,6 +144,19 @@ export class CallSummaryService {
       this.trackUsage(input.organizationId, summary.id, response.tokenUsage, estimatedCostMicros),
     ]);
     return summary;
+  }
+
+  private async linkOutboundSummary(
+    organizationId: string,
+    callId: string,
+    summaryId: string,
+    outcome: Outcome,
+  ) {
+    const appointmentBooked = outcome === "BOOKED_APPOINTMENT";
+    const qualified = appointmentBooked || outcome === "QUALIFIED_LEAD";
+    await this.summaries
+      .linkOutboundSummary({ organizationId, callId, summaryId, qualified, appointmentBooked })
+      .catch(() => undefined);
   }
 
   async list(context: TenantContext, query: ListCallSummariesQueryDto) {

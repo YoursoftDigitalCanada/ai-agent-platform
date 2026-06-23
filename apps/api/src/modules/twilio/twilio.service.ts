@@ -3,6 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import type {
   AvailablePhoneNumber,
   AvailablePhoneNumberSearchInput,
+  OutboundCallInput,
+  OutboundCallResult,
   PurchasedPhoneNumber,
   TelephonyAccount,
   TelephonyPhoneNumber,
@@ -238,6 +240,24 @@ export class TwilioService implements TelephonyProvider {
       { method: "POST", body },
     );
     return { providerCallId: result.sid, status: result.status ?? "queued" };
+  }
+
+  async startOutboundCall(input: OutboundCallInput): Promise<OutboundCallResult> {
+    const body = new URLSearchParams();
+    body.set("To", input.to);
+    body.set("From", input.from);
+    body.set("Url", input.voiceUrl);
+    body.set("Method", "POST");
+    body.set("StatusCallback", input.statusCallbackUrl);
+    body.set("StatusCallbackMethod", "POST");
+    body.set("StatusCallbackEvent", "initiated ringing answered completed");
+    body.set("MachineDetection", "Enable");
+    body.set("MachineDetectionTimeout", "5");
+    const result = await this.request<TwilioCallResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
+      { method: "POST", body },
+    );
+    return { providerCallSid: result.sid, status: result.status ?? "queued" };
   }
 
   private async request<T = unknown>(

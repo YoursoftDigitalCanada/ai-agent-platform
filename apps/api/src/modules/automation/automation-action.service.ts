@@ -1,8 +1,9 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { CommunicationService } from "../communication/communication.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import { UsageService } from "../usage/usage.service";
 
 type LoadedExecution = Prisma.AutomationExecutionGetPayload<{
@@ -16,6 +17,7 @@ export class AutomationActionService {
     private readonly communications: CommunicationService,
     private readonly timeline: CustomerTimelineService,
     private readonly usage: UsageService,
+    @Optional() private readonly outboundCalls?: OutboundCallService,
   ) {}
 
   async execute(execution: LoadedExecution) {
@@ -62,6 +64,18 @@ export class AutomationActionService {
       resourceType: "AUTOMATION_CALLS_SCHEDULED",
       idempotencyKey: `automation:call:${execution.id}`,
     });
+    if (this.outboundCalls) {
+      const outbound = await this.outboundCalls.startFromAutomation(execution);
+      return {
+        outboundCallId: outbound.id,
+        callId: outbound.callId,
+        status: outbound.status,
+        providerCallSid: outbound.providerCallSid,
+        reasonType: outbound.reasonType,
+        reasonDescription: outbound.reasonDescription,
+        nextEngineContract: outboundEngineContract(),
+      } satisfies Prisma.InputJsonValue;
+    }
     return {
       outboundCallTask: {
         customerProfileId: execution.customerProfileId,
@@ -70,13 +84,7 @@ export class AutomationActionService {
         reasonDescription: execution.reasonDescription,
         reason: execution.reasonDescription,
         status: "QUEUED_FOR_OUTBOUND_CALL_ENGINE",
-        nextEngineContract: {
-          humanPickup: "START_AI_CONVERSATION",
-          voicemail: "LEAVE_SHORT_MESSAGE_OR_HANG_UP_PER_TENANT_SETTINGS",
-          busy: "APPLY_RETRY_POLICY",
-          noAnswer: "RECORD_TIMELINE_AND_UPDATE_WORKFLOW",
-          summary: "USE_TRANSCRIPT_SUMMARY_TIMELINE_PIPELINE",
-        },
+        nextEngineContract: outboundEngineContract(),
       },
     } satisfies Prisma.InputJsonValue;
   }
@@ -131,4 +139,14 @@ function fallbackBody(action: string) {
   if (action === "EMAIL")
     return "Hi {{firstName}},\n\nWe're following up regarding: {{followUpReason}}";
   return "Outbound follow-up: {{followUpReason}}";
+}
+
+function outboundEngineContract() {
+  return {
+    humanPickup: "START_AI_CONVERSATION",
+    voicemail: "LEAVE_SHORT_MESSAGE_OR_HANG_UP_PER_TENANT_SETTINGS",
+    busy: "APPLY_RETRY_POLICY",
+    noAnswer: "RECORD_TIMELINE_AND_UPDATE_WORKFLOW",
+    summary: "USE_TRANSCRIPT_SUMMARY_TIMELINE_PIPELINE",
+  };
 }

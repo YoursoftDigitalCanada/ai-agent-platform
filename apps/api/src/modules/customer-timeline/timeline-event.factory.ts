@@ -9,7 +9,7 @@ export class TimelineEventFactory {
   }
 }
 function categoryFor(type: CustomerTimelineEventType): CustomerTimelineCategory {
-  if (type.startsWith("CALL") || type === "OUTBOUND_CALL_COMPLETED") return "VOICE";
+  if (type.startsWith("CALL") || type.startsWith("OUTBOUND_CALL")) return "VOICE";
   if (type.startsWith("SMS") || type === "FOLLOW_UP_SENT") return "SMS";
   if (type.startsWith("EMAIL")) return "EMAIL";
   if (type.startsWith("LEAD")) return "LEAD";
@@ -18,4 +18,3 @@ function categoryFor(type: CustomerTimelineEventType): CustomerTimelineCategory 
   return type === "CUSTOMER_CREATED" || type === "NOTE_ADDED" ? "CUSTOMER" : "SYSTEM";
 }
 function titleFor(type: CustomerTimelineEventType) { return type.toLowerCase().split("_").map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" "); }
-

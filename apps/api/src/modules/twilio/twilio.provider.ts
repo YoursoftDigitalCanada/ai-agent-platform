@@ -46,6 +46,18 @@ export interface PurchasedPhoneNumber extends TelephonyPhoneNumber {
   dateCreated?: string | null;
 }
 
+export interface OutboundCallInput {
+  to: string;
+  from: string;
+  voiceUrl: string;
+  statusCallbackUrl: string;
+}
+
+export interface OutboundCallResult {
+  providerCallSid: string;
+  status: string;
+}
+
 export interface TelephonyProvider {
   isConfigured(): boolean;
   validateConnection(): Promise<TelephonyAccount>;
@@ -62,4 +74,5 @@ export interface TelephonyProvider {
   removeNumber(phoneNumberSid: string): Promise<void>;
   releaseNumber(phoneNumberSid: string): Promise<void>;
   endCallWithMessage(callSid: string, message: string): Promise<void>;
+  startOutboundCall(input: OutboundCallInput): Promise<OutboundCallResult>;
 }

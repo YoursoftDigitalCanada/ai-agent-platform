@@ -32,8 +32,9 @@ export class IncomingCallService {
   async handle(payload: Record<string, unknown>): Promise<string> {
     const webhookStartedAt = this.metrics.now();
     const input = parseWebhook(payload);
-    const calledNumber = normalizeE164(input.To);
-    const callerNumber = normalizeCallerNumber(input.From);
+    const outbound = isOutboundDirection(input.Direction);
+    const calledNumber = normalizeE164(outbound ? input.From : input.To);
+    const callerNumber = normalizeCallerNumber(outbound ? input.To : input.From);
     const lookupStartedAt = this.metrics.now();
     const route = await this.routing.resolve(calledNumber);
     this.metrics.observe("db_lookup_ms", lookupStartedAt, Boolean(route));
@@ -71,7 +72,7 @@ export class IncomingCallService {
       return this.twiml.unavailable();
     }
 
-    const call = await this.calls.createInbound({
+    const callInput = {
       organizationId: route.organizationId,
       agentId: route.agentId,
       phoneNumberId: route.id,
@@ -79,12 +80,17 @@ export class IncomingCallService {
       callerNumber,
       calledNumber,
       metadata: {
-        twilioDirection: input.Direction ?? "inbound",
+        twilioDirection: input.Direction ?? (outbound ? "outbound-api" : "inbound"),
         timestamp: input.Timestamp ?? null,
         rawFrom: input.From,
-        callerIdSource: "twilio_from",
+        rawTo: input.To,
+        callerIdSource: outbound ? "twilio_to_outbound_customer" : "twilio_from",
+        ...(outbound ? { outbound: true } : {}),
       } satisfies Prisma.InputJsonObject,
-    });
+    };
+    const call = outbound
+      ? await this.calls.createOutbound(callInput)
+      : await this.calls.createInbound(callInput);
 
     this.defer(() => {
       const tasks: Promise<unknown>[] = [
@@ -117,7 +123,7 @@ export class IncomingCallService {
             eventType: "CALL_STARTED",
             idempotencyKey: `call:started:${call.id}`,
             agentId: route.agentId ?? undefined,
-            metadata: { direction: "INBOUND", agentName: route.agent?.name ?? "Agent" },
+          metadata: { direction: outbound ? "OUTBOUND" : "INBOUND", agentName: route.agent?.name ?? "Agent" },
           }),
         );
       if (this.customers && callerNumber.startsWith("+"))
@@ -138,7 +144,7 @@ export class IncomingCallService {
                   sourceEntityType: "Call",
                   sourceEntityId: call.id,
                   idempotencyKey: `call:received:${call.id}`,
-                  metadata: { direction: "INBOUND", agentId: route.agentId },
+                  metadata: { direction: outbound ? "OUTBOUND" : "INBOUND", agentId: route.agentId },
                   occurredAt: call.createdAt,
                 }),
                 this.automations?.cancelForCustomer(
@@ -214,6 +220,10 @@ function requiredString(value: unknown, field: string): string {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function isOutboundDirection(value?: string) {
+  return value?.toLowerCase().startsWith("outbound") ?? false;
 }
 
 function normalizeCallerNumber(value: string) {

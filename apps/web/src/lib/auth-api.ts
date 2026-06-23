@@ -133,6 +133,8 @@ import type {
   AutomationDashboard,
   AutomationExecution,
   AutomationWorkflow,
+  OutboundCall,
+  OutboundCallStatus,
   WorkflowBuilderConfiguration,
   WorkflowTemplateSummary,
 } from "@ai-agent-platform/types";
@@ -894,6 +896,9 @@ export const authApi = {
   },
   calls(query: CallListQuery = {}) {
     return apiRequest<CallListResponse>(`/voice/calls${toQuerySuffix(query)}`);
+  },
+  outboundCalls(query: { status?: OutboundCallStatus; limit?: number; cursor?: string } = {}) {
+    return apiRequest<OutboundCall[]>(`/outbound-calls${toQuerySuffix(query)}`);
   },
   call(callId: string) {
     return apiRequest<CallDetails>(`/voice/calls/${callId}`);

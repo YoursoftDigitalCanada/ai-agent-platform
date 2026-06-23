@@ -1,0 +1,109 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import type { FastifyRequest } from "fastify";
+import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import type { OutboundCallStatus } from "../../../generated/prisma";
+import type { JwtPayload } from "../auth/auth.types";
+import { TenantService } from "../tenant/tenant.service";
+import { TwilioSignatureService } from "../twilio/twilio-signature.service";
+import { ListOutboundCallsDto } from "./dto/outbound-call.dto";
+import { OutboundCallService } from "./outbound-call.service";
+
+@Controller()
+export class OutboundCallController {
+  constructor(
+    private readonly outboundCalls: OutboundCallService,
+    private readonly tenant: TenantService,
+    private readonly signatures: TwilioSignatureService,
+    private readonly config: ConfigService,
+  ) {}
+
+  @UseGuards(JwtAuthGuard)
+  @Get("outbound-calls")
+  list(@CurrentUser() user: JwtPayload, @Query() query: ListOutboundCallsDto) {
+    return this.outboundCalls.list(this.tenant.fromUser(user), {
+      ...query,
+      status: query.status as OutboundCallStatus | undefined,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get("outbound-calls/:id")
+  get(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string) {
+    return this.outboundCalls.get(this.tenant.fromUser(user), id);
+  }
+
+  @Post("webhooks/twilio/outbound/status")
+  @HttpCode(200)
+  async status(@Body() body: Record<string, unknown>, @Req() request: FastifyRequest) {
+    const params = normalizeParams(body);
+    const valid = this.signatures.validateRequest({
+      url: `${this.baseUrl}/api/v1/webhooks/twilio/outbound/status`,
+      params,
+      signature: signatureHeader(request),
+    });
+    if (!valid) throw new ForbiddenException("Invalid Twilio signature.");
+    await this.outboundCalls.handleStatusCallback({
+      providerCallSid: requiredString(body.CallSid, "CallSid"),
+      callStatus: optionalString(body.CallStatus),
+      answeredBy: optionalString(body.AnsweredBy),
+      durationSeconds: optionalNumber(body.CallDuration),
+    });
+    return { ok: true };
+  }
+
+  private get baseUrl() {
+    return (
+      this.config.get<string>("voice.webhookBaseUrl") ??
+      this.config.get<string>("api.appUrl") ??
+      "http://localhost:4000"
+    ).replace(/\/$/, "");
+  }
+}
+
+function signatureHeader(request: FastifyRequest) {
+  const header = request.headers["x-twilio-signature"];
+  return Array.isArray(header) ? header[0] : header;
+}
+
+function normalizeParams(value: unknown): Record<string, string | string[] | undefined> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      Array.isArray(entry)
+        ? entry.map((item) => String(item))
+        : entry === undefined
+          ? undefined
+          : String(entry),
+    ]),
+  );
+}
+
+function requiredString(value: unknown, field: string) {
+  if (typeof value !== "string" || !value.trim()) throw new BadRequestException(`${field} is required.`);
+  return value.trim();
+}
+
+function optionalString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function optionalNumber(value: unknown) {
+  const parsed = typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+}

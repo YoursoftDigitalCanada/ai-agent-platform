@@ -13,6 +13,10 @@ export class VoiceWebhookUrlService {
     return `${this.baseUrl}/api/v1/webhooks/twilio/sms/inbound`;
   }
 
+  outboundStatusUrl(): string {
+    return `${this.baseUrl}/api/v1/webhooks/twilio/outbound/status`;
+  }
+
   mediaStreamUrl(): string {
     return `${this.websocketBaseUrl}/ws/twilio-media`;
   }

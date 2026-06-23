@@ -265,6 +265,11 @@ export class AdminController {
     return this.admin.calls(query);
   }
 
+  @Get("outbound-calls")
+  outboundCalls(@Query() query: AdminListQueryDto) {
+    return this.admin.outboundCalls(query);
+  }
+
   @Get("call-summaries")
   callSummaries(@Query() query: AdminListQueryDto & { sentiment?: string; outcome?: string }) {
     return this.admin.callSummaries(query);

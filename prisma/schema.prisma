@@ -93,6 +93,9 @@ enum UsageResource {
   AUTOMATION_EMAILS_SENT
   AUTOMATION_CALLS_SCHEDULED
   WORKFLOW_TEMPLATE_ACTIVATIONS
+  OUTBOUND_CALLS
+  OUTBOUND_MINUTES
+  QUALIFICATION_ATTEMPTS
 }
 
 enum AutomationTriggerType {
@@ -118,6 +121,28 @@ enum OutboundCallReason {
   MANUAL_CALL
   REACTIVATION
   APPOINTMENT_REMINDER
+}
+
+enum OutboundCallReasonType {
+  LEAD_FOLLOW_UP
+  QUOTE_FOLLOW_UP
+  MISSED_APPOINTMENT
+  REVIEW_REQUEST
+  MANUAL_CALL
+  REACTIVATION
+}
+
+enum OutboundCallStatus {
+  PENDING
+  DIALING
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  BUSY
+  NO_ANSWER
+  VOICEMAIL
+  CANCELLED
 }
 
 enum AutomationExecutionStatus {
@@ -186,6 +211,10 @@ enum CustomerTimelineEventType {
   WORKFLOW_TRIGGERED
   WORKFLOW_COMPLETED
   WORKFLOW_CANCELLED
+  OUTBOUND_CALL_CREATED
+  OUTBOUND_CALL_STARTED
+  OUTBOUND_CALL_FAILED
+  LEAD_QUALIFIED
   NOTE_ADDED
   AI_SUMMARY_GENERATED
   OUTBOUND_CALL_COMPLETED
@@ -571,6 +600,7 @@ model Organization {
   customerProfiles           CustomerProfile[]
   customerTimelineEvents     CustomerTimelineEvent[]
   callSummaries              CallSummary[]
+  outboundCalls              OutboundCall[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -1076,6 +1106,7 @@ model Agent {
   externalPhoneNumbers ExternalPhoneNumber[]
   portRequests         PortRequest[]
   calls                Call[]
+  outboundCalls        OutboundCall[]
   realtimeSessions     RealtimeSession[]
   toolExecutions       ToolExecution[]
   appointmentRequests  AppointmentRequest[]
@@ -1118,6 +1149,7 @@ model PhoneNumber {
   organization              Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   agent                     Agent?                @relation(fields: [agentId], references: [id], onDelete: SetNull)
   calls                     Call[]
+  outboundCalls             OutboundCall[]
   forwardingExternalNumbers ExternalPhoneNumber[]
   portRequest               PortRequest?
 
@@ -1290,6 +1322,7 @@ model Call {
   recordings          CallRecording[]
   transcripts         CallTranscript[]
   summary             CallSummary?
+  outboundCall        OutboundCall?
   toolExecutions      ToolExecution[]
   appointmentRequests AppointmentRequest[]
   appointments        Appointment[]
@@ -1310,6 +1343,55 @@ model Call {
   @@index([organizationId, startedAt, id])
   @@index([organizationId, status, startedAt])
   @@map("calls")
+}
+
+model OutboundCall {
+  id                    String                 @id @default(uuid())
+  organizationId        String
+  customerProfileId     String
+  leadId                String?
+  callId                String?                @unique
+  agentId               String
+  phoneNumberId         String?
+  automationExecutionId String?
+  reasonType            OutboundCallReasonType
+  reasonDescription     String                 @db.Text
+  status                OutboundCallStatus     @default(PENDING)
+  attemptNumber         Int                    @default(1)
+  scheduledAt           DateTime
+  startedAt             DateTime?
+  endedAt               DateTime?
+  durationSeconds       Int?
+  appointmentBooked     Boolean                @default(false)
+  qualified             Boolean                @default(false)
+  summaryId             String?                @unique
+  provider              CommunicationProvider  @default(TWILIO)
+  providerCallSid       String?                @unique
+  lastError             String?                @db.Text
+  metadata              Json                   @default("{}")
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customerProfile     CustomerProfile      @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  lead                Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  call                Call?                @relation(fields: [callId], references: [id], onDelete: SetNull)
+  agent               Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  phoneNumber         PhoneNumber?         @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
+  automationExecution AutomationExecution? @relation(fields: [automationExecutionId], references: [id], onDelete: SetNull)
+  summary             CallSummary?         @relation(fields: [summaryId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([customerProfileId])
+  @@index([leadId])
+  @@index([callId])
+  @@index([agentId])
+  @@index([status])
+  @@index([reasonType])
+  @@index([scheduledAt])
+  @@index([providerCallSid])
+  @@index([organizationId, status, scheduledAt])
+  @@map("outbound_calls")
 }
 
 model CallSession {
@@ -1439,6 +1521,7 @@ model CallSummary {
   call            Call            @relation(fields: [callId], references: [id], onDelete: Cascade)
   conversation    Conversation?   @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   transcript      CallTranscript? @relation(fields: [transcriptId], references: [id], onDelete: SetNull)
+  outboundCall    OutboundCall?
 
   @@index([organizationId])
   @@index([customerProfileId])
@@ -2045,6 +2128,7 @@ model CustomerProfile {
   timelineEvents       CustomerTimelineEvent[]
   callSummaries        CallSummary[]
   automationExecutions AutomationExecution[]
+  outboundCalls        OutboundCall[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -2186,6 +2270,7 @@ model AutomationExecution {
   workflow        AutomationWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
   rule            AutomationRule     @relation(fields: [ruleId], references: [id], onDelete: Cascade)
   customerProfile CustomerProfile    @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  outboundCalls   OutboundCall[]
 
   @@unique([organizationId, idempotencyKey])
   @@unique([organizationId, triggerId, workflowId, customerProfileId])
@@ -2301,6 +2386,7 @@ model Lead {
   call           Call?               @relation(fields: [callId], references: [id], onDelete: SetNull)
   agent          Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
   timelineEvents LeadTimelineEvent[]
+  outboundCalls  OutboundCall[]
 
   @@unique([organizationId, contactId])
   @@unique([organizationId, contactId, source])

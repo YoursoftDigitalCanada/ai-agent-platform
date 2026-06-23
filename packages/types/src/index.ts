@@ -182,6 +182,24 @@ export type OutboundCallReason =
   | "MANUAL_CALL"
   | "REACTIVATION"
   | "APPOINTMENT_REMINDER";
+export type OutboundCallReasonType =
+  | "LEAD_FOLLOW_UP"
+  | "QUOTE_FOLLOW_UP"
+  | "MISSED_APPOINTMENT"
+  | "REVIEW_REQUEST"
+  | "MANUAL_CALL"
+  | "REACTIVATION";
+export type OutboundCallStatus =
+  | "PENDING"
+  | "DIALING"
+  | "RINGING"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "FAILED"
+  | "BUSY"
+  | "NO_ANSWER"
+  | "VOICEMAIL"
+  | "CANCELLED";
 export type AutomationExecutionStatus =
   | "PENDING"
   | "SCHEDULED"
@@ -265,6 +283,36 @@ export interface AutomationDashboard {
     executions: number;
     successRate: number;
   } | null;
+}
+
+export interface OutboundCall {
+  id: string;
+  organizationId: string;
+  customerProfileId: string;
+  leadId: string | null;
+  callId: string | null;
+  agentId: string;
+  reasonType: OutboundCallReasonType;
+  reasonDescription: string;
+  status: OutboundCallStatus;
+  attemptNumber: number;
+  scheduledAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  durationSeconds: number | null;
+  appointmentBooked: boolean;
+  qualified: boolean;
+  summaryId: string | null;
+  provider: string;
+  providerCallSid: string | null;
+  lastError: string | null;
+  customer: { id: string; name: string; phone: string | null; email: string | null };
+  lead: { id: string; status: string; score: number; metadata: unknown } | null;
+  agent: { id: string; name: string; status: string };
+  call: { id: string; status: string; durationSeconds: number | null; callTranscriptId: string | null } | null;
+  summary: { id: string; outcome: string; sentiment: string; summary: string } | null;
+  createdAt: string;
+  updatedAt: string;
 }
 export type WorkflowTemplateCategory = "LEAD" | "APPOINTMENT" | "REVIEW" | "QUOTE" | "CUSTOM";
 export interface WorkflowBuilderConfiguration {

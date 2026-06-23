@@ -90,6 +90,38 @@ describe("IncomingCallService", () => {
     );
   });
 
+  it("routes outbound answered calls by the platform From number and preserves customer as caller", async () => {
+    const deps = createDependencies();
+    deps.routing.resolve.mockResolvedValue(routeFixture());
+    deps.calls.createOutbound.mockResolvedValue({ ...callFixture(), direction: "OUTBOUND" });
+    const service = createService(deps);
+
+    const result = await service.handle({
+      CallSid: "CA_OUTBOUND",
+      From: "+15551234567",
+      To: "+14165550100",
+      Direction: "outbound-api",
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(deps.routing.resolve).toHaveBeenCalledWith("+15551234567");
+    expect(deps.calls.createOutbound).toHaveBeenCalledWith(
+      expect.objectContaining({
+        twilioCallSid: "CA_OUTBOUND",
+        callerNumber: "+14165550100",
+        calledNumber: "+15551234567",
+        metadata: expect.objectContaining({
+          outbound: true,
+          rawFrom: "+15551234567",
+          rawTo: "+14165550100",
+          callerIdSource: "twilio_to_outbound_customer",
+        }),
+      }),
+    );
+    expect(deps.calls.createInbound).not.toHaveBeenCalled();
+    expect(result).toBe("<routing/>");
+  });
+
   it("blocks carrier forwarding loops before call persistence", async () => {
     const deps = createDependencies();
     deps.routing.resolve.mockResolvedValue(routeFixture());
@@ -177,6 +209,7 @@ function createDependencies() {
     },
     calls: {
       createInbound: jest.fn(),
+      createOutbound: jest.fn(),
       updateStatus: jest.fn().mockResolvedValue({ count: 1 }),
       createAuditEvent: jest.fn().mockResolvedValue({}),
     },

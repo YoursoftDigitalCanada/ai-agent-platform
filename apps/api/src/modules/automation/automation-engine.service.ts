@@ -48,11 +48,11 @@ export class AutomationEngineService {
     const workflows = await this.enabledWorkflows(input.organizationId, input.triggerType);
     const executions = [];
     for (const workflow of workflows) {
+      const triggerAgentId = jsonString(input.metadata ?? {}, "agentId");
+      if (workflow.assignedAgentId && workflow.assignedAgentId !== triggerAgentId) continue;
       const rule = workflow.rules.find((item) => item.enabled && item.template?.enabled !== false);
       if (rule) {
-        const scheduledFor = new Date(
-          (input.occurredAt ?? new Date()).getTime() + rule.delayMinutes * 60_000,
-        );
+        const scheduledFor = scheduleFor(input, rule);
         const triggerId = automationTriggerId(input);
         const idempotencyKey = [triggerId, workflow.id, customer.id].join(":");
         const result = await this.repository.createExecution({
@@ -87,6 +87,17 @@ export class AutomationEngineService {
             description: input.followUpReason,
             occurredAt: new Date(),
             metadata: { actionType: rule.actionType, scheduledFor: scheduledFor.toISOString() },
+          }),
+          this.timeline.recordEvent({
+            organizationId: input.organizationId,
+            customerProfileId: customer.id,
+            eventType: "WORKFLOW_TRIGGERED",
+            sourceEntityType: "AutomationExecution",
+            sourceEntityId: execution.id,
+            idempotencyKey: `workflow:triggered:${execution.id}`,
+            description: input.followUpReason,
+            occurredAt: new Date(),
+            metadata: { workflowId: workflow.id, templateId: workflow.sourceTemplateId },
           }),
           this.audit(input.organizationId, "automation.execution_scheduled", execution.id, {
             triggerType: input.triggerType,
@@ -140,6 +151,15 @@ export class AutomationEngineService {
       );
       this.metrics?.increment(`automation_completed_${execution.actionType.toLowerCase()}`);
       await Promise.all([
+        this.timeline.recordEvent({
+          organizationId,
+          customerProfileId: execution.customerProfileId,
+          eventType: "WORKFLOW_COMPLETED",
+          sourceEntityType: "AutomationExecution",
+          sourceEntityId: execution.id,
+          idempotencyKey: `workflow:completed:${execution.id}`,
+          description: execution.followUpReason,
+        }),
         this.audit(organizationId, "automation.execution_completed", execution.id, {
           actionType: execution.actionType,
         }),
@@ -227,6 +247,15 @@ export class AutomationEngineService {
           idempotencyKey: `automation:cancelled:${execution.id}`,
           description: reason,
         }),
+        this.timeline.recordEvent({
+          organizationId,
+          customerProfileId: execution.customerProfileId,
+          eventType: "WORKFLOW_CANCELLED",
+          sourceEntityType: "AutomationExecution",
+          sourceEntityId: execution.id,
+          idempotencyKey: `workflow:cancelled:${execution.id}`,
+          description: reason,
+        }),
         this.audit(organizationId, "automation.execution_cancelled", execution.id, {
           reason: safeReason(reason),
         }),
@@ -237,7 +266,7 @@ export class AutomationEngineService {
 
   async dashboard(organizationId: string) {
     await this.ensureDefaults(organizationId);
-    const [workflows, recent, grouped] = await Promise.all([
+    const [workflows, recent, grouped, workflowStatuses] = await Promise.all([
       this.repository.workflows(organizationId),
       this.repository.executions(organizationId, { limit: 50 }),
       this.prisma.automationExecution.groupBy({
@@ -245,10 +274,30 @@ export class AutomationEngineService {
         where: { organizationId },
         _count: { _all: true },
       }),
+      this.prisma.automationExecution.groupBy({
+        by: ["workflowId", "status"],
+        where: { organizationId },
+        _count: { _all: true },
+      }),
     ]);
     const counts = Object.fromEntries(grouped.map((row) => [row.status, row._count._all]));
     const completed = counts.COMPLETED ?? 0;
     const failed = counts.FAILED ?? 0;
+    const templatePerformance = workflows
+      .filter((workflow) => workflow.sourceTemplateId)
+      .map((workflow) => {
+        const rows = workflowStatuses.filter((row) => row.workflowId === workflow.id);
+        const successful = rows.find((row) => row.status === "COMPLETED")?._count._all ?? 0;
+        const unsuccessful = rows.find((row) => row.status === "FAILED")?._count._all ?? 0;
+        return {
+          templateId: workflow.sourceTemplateId!,
+          workflowId: workflow.id,
+          workflowName: workflow.name,
+          executions: rows.reduce((sum, row) => sum + row._count._all, 0),
+          successRate:
+            successful + unsuccessful ? (successful / (successful + unsuccessful)) * 100 : 0,
+        };
+      });
     return {
       workflows,
       executions: recent,
@@ -259,6 +308,9 @@ export class AutomationEngineService {
         cancelled: counts.CANCELLED ?? 0,
         successRate: completed + failed ? (completed / (completed + failed)) * 100 : 0,
       },
+      templatePerformance,
+      mostEffectiveTemplate:
+        templatePerformance.slice().sort((a, b) => b.successRate - a.successRate)[0] ?? null,
     };
   }
 
@@ -365,63 +417,6 @@ export class AutomationEngineService {
 
   async ensureDefaults(organizationId: string) {
     if (this.defaultsReady.has(organizationId)) return;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`automation:${organizationId}`}))`;
-      for (const definition of DEFAULTS) {
-        const template = await tx.automationTemplate.upsert({
-          where: {
-            organizationId_name_actionType: {
-              organizationId,
-              name: definition.templateName,
-              actionType: definition.actionType,
-            },
-          },
-          create: {
-            organizationId,
-            name: definition.templateName,
-            actionType: definition.actionType,
-            subject: definition.subject,
-            body: definition.body,
-          },
-          update: {},
-        });
-        const workflow = await tx.automationWorkflow.upsert({
-          where: {
-            organizationId_triggerType_name: {
-              organizationId,
-              triggerType: definition.triggerType,
-              name: definition.name,
-            },
-          },
-          create: {
-            organizationId,
-            name: definition.name,
-            description: definition.description,
-            triggerType: definition.triggerType,
-            isDefault: true,
-          },
-          update: {},
-        });
-        const exists = await tx.automationRule.findFirst({
-          where: {
-            workflowId: workflow.id,
-            actionType: definition.actionType,
-            templateId: template.id,
-          },
-        });
-        if (!exists)
-          await tx.automationRule.create({
-            data: {
-              workflowId: workflow.id,
-              actionType: definition.actionType,
-              templateId: template.id,
-              delayMinutes: definition.delayMinutes,
-              conditions: definition.conditions,
-            },
-          });
-      }
-    });
-    await this.invalidate(organizationId);
     this.defaultsReady.add(organizationId);
   }
 
@@ -443,7 +438,14 @@ export class AutomationEngineService {
   private async invalidate(organizationId: string) {
     if (!this.redis.isAvailable) return;
     await Promise.all(
-      ["NEW_LEAD", "MISSED_APPOINTMENT", "APPOINTMENT_COMPLETED", "NO_RESPONSE"].map((type) =>
+      [
+        "NEW_LEAD",
+        "MISSED_APPOINTMENT",
+        "APPOINTMENT_COMPLETED",
+        "NO_RESPONSE",
+        "UPCOMING_APPOINTMENT",
+        "QUOTE_SENT",
+      ].map((type) =>
         this.redis.cache.del(`automation:workflows:v1:${organizationId}:${type}`).catch(() => 0),
       ),
     );
@@ -541,60 +543,29 @@ export class AutomationEngineService {
   }
 }
 
-const DEFAULTS = [
-  {
-    name: "New Lead Follow-Up",
-    description: "Follow up when a new lead has not booked an appointment.",
-    triggerType: "NEW_LEAD",
-    delayMinutes: 1440,
-    actionType: "SMS",
-    templateName: "New lead follow-up",
-    subject: null,
-    body: "Hi {{firstName}}, thanks for your interest. Would you like help booking an appointment?",
-    conditions: { noAppointmentBooked: true, leadStatuses: ["NEW", "CONTACTED"] },
-  },
-  {
-    name: "Missed Appointment",
-    description: "Contact a customer shortly after a missed appointment.",
-    triggerType: "MISSED_APPOINTMENT",
-    delayMinutes: 15,
-    actionType: "SMS",
-    templateName: "Missed appointment",
-    subject: null,
-    body: "Hi {{firstName}}, we missed you at your appointment. Reply here and we'll help you reschedule.",
-    conditions: { appointmentStatuses: ["NO_SHOW"] },
-  },
-  {
-    name: "Appointment Review Request",
-    description: "Request feedback three days after a completed appointment.",
-    triggerType: "APPOINTMENT_COMPLETED",
-    delayMinutes: 4320,
-    actionType: "SMS",
-    templateName: "Review request",
-    subject: null,
-    body: "Hi {{firstName}}, thank you for choosing us. We'd appreciate hearing how your appointment went.",
-    conditions: { appointmentStatuses: ["COMPLETED"] },
-  },
-  {
-    name: "No Response",
-    description: "Create an outbound call task when a new lead has not responded.",
-    triggerType: "NO_RESPONSE",
-    delayMinutes: 4320,
-    actionType: "CALL",
-    templateName: "No response call",
-    subject: null,
-    body: "Follow up because: {{followUpReason}}",
-    conditions: { noAppointmentBooked: true, maxPreviousFollowUps: 3 },
-  },
-] as const;
-
-function jsonString(value: Prisma.JsonValue, key: string) {
+function jsonString(value: unknown, key: string) {
   return value &&
     typeof value === "object" &&
     !Array.isArray(value) &&
-    typeof value[key] === "string"
-    ? value[key]
+    typeof (value as Record<string, unknown>)[key] === "string"
+    ? ((value as Record<string, unknown>)[key] as string)
     : null;
+}
+function scheduleFor(
+  input: AutomationTrigger,
+  rule: { delayMinutes: number; conditions: Prisma.JsonValue },
+) {
+  const conditions =
+    rule.conditions && typeof rule.conditions === "object" && !Array.isArray(rule.conditions)
+      ? (rule.conditions as Record<string, unknown>)
+      : {};
+  const timing = conditions.timing === "BEFORE_EVENT" ? "BEFORE_EVENT" : "AFTER_TRIGGER";
+  const eventAt = jsonString(input.metadata ?? {}, "eventAt");
+  if (timing === "BEFORE_EVENT" && eventAt) {
+    const scheduled = new Date(new Date(eventAt).getTime() - rule.delayMinutes * 60_000);
+    return scheduled > new Date() ? scheduled : new Date();
+  }
+  return new Date((input.occurredAt ?? new Date()).getTime() + rule.delayMinutes * 60_000);
 }
 function mergeMetadata(
   existing: Prisma.JsonValue,

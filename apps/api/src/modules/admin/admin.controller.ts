@@ -38,6 +38,7 @@ import { CustomerMemoryContextService } from "../customer-memory/customer-memory
 import { GreetingService } from "../customer-memory/greeting.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
 import { AdminAuditService } from "./admin-audit.service";
+import { WorkflowTemplateService } from "../workflow-builder/workflow-template.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -64,6 +65,7 @@ export class AdminController {
     private readonly greetings: GreetingService,
     private readonly automations: AutomationEngineService,
     private readonly adminAudit: AdminAuditService,
+    private readonly workflowTemplates: WorkflowTemplateService,
   ) {}
 
   @Get("dashboard")
@@ -74,6 +76,63 @@ export class AdminController {
   @Get("automations")
   automationsOverview() {
     return this.automations.adminOverview();
+  }
+
+  @Get("workflow-templates")
+  workflowTemplateLibrary() {
+    return this.workflowTemplates.adminList();
+  }
+
+  @Patch("workflow-templates/:id/status")
+  async setWorkflowTemplateStatus(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: { enabled: boolean },
+    @Req() request: FastifyRequest,
+  ) {
+    const result = await this.workflowTemplates.adminSetEnabled(id, body.enabled);
+    await this.adminAudit.log({
+      admin,
+      action: body.enabled ? "workflow_template.enabled" : "workflow_template.disabled",
+      resourceType: "WorkflowTemplate",
+      resourceId: id,
+      ipAddress: request.ip,
+    });
+    return result;
+  }
+
+  @Post("workflow-templates")
+  async createWorkflowTemplate(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Body()
+    body: {
+      name: string;
+      description?: string;
+      category: "LEAD" | "APPOINTMENT" | "REVIEW" | "QUOTE" | "CUSTOM";
+      triggerType:
+        | "NEW_LEAD"
+        | "MISSED_APPOINTMENT"
+        | "APPOINTMENT_COMPLETED"
+        | "NO_RESPONSE"
+        | "UPCOMING_APPOINTMENT"
+        | "QUOTE_SENT";
+      configuration: Record<string, unknown>;
+      estimatedConversionImpact: number;
+    },
+    @Req() request: FastifyRequest,
+  ) {
+    const result = await this.workflowTemplates.adminCreate({
+      ...body,
+      configuration: body.configuration as never,
+    });
+    await this.adminAudit.log({
+      admin,
+      action: "workflow_template.created",
+      resourceType: "WorkflowTemplate",
+      resourceId: result.id,
+      ipAddress: request.ip,
+    });
+    return result;
   }
 
   @Patch("automations/workflows/:id/disable")

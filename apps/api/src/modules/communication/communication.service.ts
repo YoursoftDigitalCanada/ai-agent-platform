@@ -81,9 +81,16 @@ export class CommunicationService {
       { organizationId: context.organizationId, messageId: message.id },
       input.delayMs ?? 0,
     );
-    const contactId = existingThread?.contactId ?? (await this.messages.findThread(context.organizationId, threadId))?.contactId;
+    const contactId =
+      existingThread?.contactId ??
+      (await this.messages.findThread(context.organizationId, threadId))?.contactId;
     if (contactId) {
-      await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId, phone, interaction: "MESSAGE" });
+      await this.customers?.resolveCustomer({
+        organizationId: context.organizationId,
+        contactId,
+        phone,
+        interaction: "MESSAGE",
+      });
     }
     return {
       messageId: message.id,
@@ -101,6 +108,7 @@ export class CommunicationService {
       startTime: Date;
       timezone: string;
       contact?: { phone: string | null; name: string } | null;
+      suppressReminder?: boolean;
     },
   ) {
     if (!appointment.contact?.phone) return;
@@ -116,6 +124,7 @@ export class CommunicationService {
         metadata: { appointmentId: appointment.id, automationType: "APPOINTMENT_CONFIRMATION" },
       });
     }
+    if (appointment.suppressReminder) return;
     const reminderAt = appointment.startTime.getTime() - 24 * 60 * 60 * 1000;
     if (reminderAt > Date.now()) {
       const reminderExists = await this.messages.findAutomation(

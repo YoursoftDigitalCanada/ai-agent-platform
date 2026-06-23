@@ -17,7 +17,8 @@ export type AnalyticsEventType =
   | "SUBSCRIPTION_UPDATED"
   | "AUTOMATION_TRIGGERED"
   | "AUTOMATION_COMPLETED"
-  | "AUTOMATION_FAILED";
+  | "AUTOMATION_FAILED"
+  | "WORKFLOW_TEMPLATE_ACTIVATED";
 
 export interface AnalyticsEventInput {
   organizationId: string;

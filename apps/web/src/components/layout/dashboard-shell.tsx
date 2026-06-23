@@ -143,7 +143,11 @@ const navigation: NavSection[] = [
         href: "/automations",
         label: "Automations",
         icon: Workflow,
-        children: [{ href: "/automations", label: "Follow-ups", icon: Workflow }],
+        children: [
+          { href: "/automations", label: "My Workflows", icon: Workflow },
+          { href: "/automations/templates", label: "Template Library", icon: BookOpen },
+          { href: "/automations/builder", label: "Workflow Builder", icon: Wrench },
+        ],
       },
       {
         href: "/leads",
@@ -227,6 +231,8 @@ const pageTitles = new Map<string, string>([
   ["/voice/port-requests", "Port requests"],
   ["/tools", "Tools"],
   ["/automations", "Automations"],
+  ["/automations/templates", "Workflow Templates"],
+  ["/automations/builder", "Workflow Builder"],
   ["/leads", "Leads"],
   ["/contacts", "Contacts"],
   ["/appointments/calendar", "Calendar"],

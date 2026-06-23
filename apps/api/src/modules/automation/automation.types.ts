@@ -5,17 +5,23 @@ export interface AutomationTrigger {
   triggerType: AutomationTriggerType;
   customerProfileId?: string;
   contactId?: string;
-  sourceEntityType: "Lead" | "Appointment" | "CommunicationMessage" | "CustomerProfile";
+  sourceEntityType: "Lead" | "Appointment" | "CommunicationMessage" | "CustomerProfile" | "Quote";
   sourceEntityId: string;
+  triggerId?: string;
   followUpReason: string;
   occurredAt?: Date;
   metadata?: Prisma.InputJsonValue;
 }
 
 export function automationTriggerId(
-  input: Pick<AutomationTrigger, "triggerType" | "sourceEntityType" | "sourceEntityId">,
+  input: Pick<
+    AutomationTrigger,
+    "triggerType" | "sourceEntityType" | "sourceEntityId" | "triggerId"
+  >,
 ) {
-  return `${input.triggerType}:${input.sourceEntityType}:${input.sourceEntityId}`;
+  return (
+    input.triggerId ?? `${input.triggerType}:${input.sourceEntityType}:${input.sourceEntityId}`
+  );
 }
 
 export interface AutomationJobData {

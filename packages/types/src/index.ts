@@ -104,6 +104,11 @@ export type CustomerTimelineEventType =
   | "FOLLOW_UP_SCHEDULED"
   | "FOLLOW_UP_CANCELLED"
   | "FOLLOW_UP_FAILED"
+  | "WORKFLOW_CREATED"
+  | "WORKFLOW_ENABLED"
+  | "WORKFLOW_TRIGGERED"
+  | "WORKFLOW_COMPLETED"
+  | "WORKFLOW_CANCELLED"
   | "NOTE_ADDED"
   | "AI_SUMMARY_GENERATED"
   | "OUTBOUND_CALL_COMPLETED";
@@ -165,7 +170,9 @@ export type AutomationTriggerType =
   | "NEW_LEAD"
   | "MISSED_APPOINTMENT"
   | "APPOINTMENT_COMPLETED"
-  | "NO_RESPONSE";
+  | "NO_RESPONSE"
+  | "UPCOMING_APPOINTMENT"
+  | "QUOTE_SENT";
 export type AutomationActionType = "CALL" | "SMS" | "EMAIL";
 export type AutomationExecutionStatus =
   | "PENDING"
@@ -234,6 +241,45 @@ export interface AutomationDashboard {
     cancelled: number;
     successRate: number;
   };
+  templatePerformance: Array<{
+    templateId: string;
+    workflowId: string;
+    workflowName: string;
+    executions: number;
+    successRate: number;
+  }>;
+  mostEffectiveTemplate: {
+    templateId: string;
+    workflowId: string;
+    workflowName: string;
+    executions: number;
+    successRate: number;
+  } | null;
+}
+export type WorkflowTemplateCategory = "LEAD" | "APPOINTMENT" | "REVIEW" | "QUOTE" | "CUSTOM";
+export interface WorkflowBuilderConfiguration {
+  triggerType: AutomationTriggerType;
+  delayMinutes: number;
+  timing: "AFTER_TRIGGER" | "BEFORE_EVENT";
+  actionType: AutomationActionType;
+  messageTemplate: string;
+  emailSubject?: string | null;
+  conditions: Record<string, unknown>;
+  assignedAgentId?: string | null;
+}
+export interface WorkflowTemplateSummary {
+  id: string;
+  organizationId: string | null;
+  name: string;
+  description: string | null;
+  category: WorkflowTemplateCategory;
+  systemTemplate: boolean;
+  triggerType: AutomationTriggerType;
+  defaultConfiguration: WorkflowBuilderConfiguration;
+  estimatedConversionImpact: number;
+  enabled: boolean;
+  versions: Array<{ id: string; version: number; configuration: WorkflowBuilderConfiguration }>;
+  configuration?: WorkflowBuilderConfiguration;
 }
 export interface CustomerMemoryContext {
   customer: {

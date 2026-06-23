@@ -8,6 +8,7 @@ import type {
 import { Button } from "@ai-agent-platform/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clock3, MessageSquareText, PhoneCall, Workflow } from "lucide-react";
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { authApi } from "@/lib/auth-api";
 
@@ -39,6 +40,11 @@ export default function AutomationsPage() {
       <PageHeader
         title="Follow-up automations"
         description="Event-driven follow-ups that run in the background through durable queues."
+        action={
+          <Button asChild>
+            <Link href="/automations/templates">Browse templates</Link>
+          </Button>
+        }
       />
       <section className="grid gap-4 md:grid-cols-4">
         <Metric label="Pending" value={data?.metrics.pending ?? 0} />

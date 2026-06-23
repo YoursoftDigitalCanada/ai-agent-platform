@@ -13,6 +13,14 @@ type AdminWorkflow = {
   _count: { executions: number };
   rules: Array<{ id: string; actionType: string; delayMinutes: number }>;
 };
+type AdminTemplate = {
+  id: string;
+  name: string;
+  category: string;
+  enabled: boolean;
+  estimatedConversionImpact: number;
+  adoptionCount: number;
+};
 
 export default function AdminAutomationsPage() {
   const client = useQueryClient();
@@ -20,9 +28,18 @@ export default function AdminAutomationsPage() {
     queryKey: ["admin", "automations"],
     queryFn: () => adminApi.list("automations") as Promise<AdminWorkflow[]>,
   });
+  const templates = useQuery({
+    queryKey: ["admin", "workflow-templates"],
+    queryFn: () => adminApi.list("workflow-templates") as Promise<AdminTemplate[]>,
+  });
   const disable = useMutation({
     mutationFn: (id: string) => adminApi.patch(`/admin/automations/workflows/${id}/disable`, {}),
     onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "automations"] }),
+  });
+  const setTemplateStatus = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      adminApi.patch(`/admin/workflow-templates/${id}/status`, { enabled }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "workflow-templates"] }),
   });
   return (
     <div className="space-y-6">
@@ -61,6 +78,38 @@ export default function AdminAutomationsPage() {
                 <span className="text-zinc-500">Disabled</span>
               )}
             </div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <h2 className="text-xl font-semibold">Global template library</h2>
+        <p className="mt-1 text-sm text-zinc-400">Adoption and availability across tenants.</p>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-white/10">
+        <div className="grid grid-cols-[1fr_150px_120px_120px_120px] bg-white/5 px-4 py-3 text-xs uppercase tracking-wide text-zinc-500">
+          <span>Template</span>
+          <span>Category</span>
+          <span>Impact</span>
+          <span>Adoption</span>
+          <span>Status</span>
+        </div>
+        {templates.data?.map((template) => (
+          <div
+            key={template.id}
+            className="grid grid-cols-[1fr_150px_120px_120px_120px] items-center border-t border-white/10 px-4 py-4 text-sm"
+          >
+            <span className="font-medium">{template.name}</span>
+            <span>{template.category}</span>
+            <span>{"★".repeat(template.estimatedConversionImpact)}</span>
+            <span>{template.adoptionCount}</span>
+            <button
+              className={template.enabled ? "text-amber-400" : "text-teal-400"}
+              onClick={() =>
+                setTemplateStatus.mutate({ id: template.id, enabled: !template.enabled })
+              }
+            >
+              {template.enabled ? "Disable" : "Enable"}
+            </button>
           </div>
         ))}
       </div>

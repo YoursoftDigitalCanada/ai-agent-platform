@@ -212,13 +212,29 @@ export class AdminService {
 
   customers(query: AdminListQueryDto) {
     return this.prisma.customerProfile.findMany({
-      where: query.q ? { OR: [{ name: { contains: query.q, mode: "insensitive" } }, { phone: { contains: query.q, mode: "insensitive" } }, { email: { contains: query.q, mode: "insensitive" } }, { company: { contains: query.q, mode: "insensitive" } }] } : {},
-      include: { organization: { select: { id: true, name: true } }, contact: { include: { leads: true, appointments: true, communicationThreads: true } } },
-      orderBy: { lastContactAt: "desc" }, take: 250,
+      where: query.q
+        ? {
+            OR: [
+              { name: { contains: query.q, mode: "insensitive" } },
+              { phone: { contains: query.q, mode: "insensitive" } },
+              { email: { contains: query.q, mode: "insensitive" } },
+              { company: { contains: query.q, mode: "insensitive" } },
+            ],
+          }
+        : {},
+      include: {
+        organization: { select: { id: true, name: true } },
+        contact: { include: { leads: true, appointments: true, communicationThreads: true } },
+      },
+      orderBy: { lastContactAt: "desc" },
+      take: 250,
     });
   }
 
-  async customerTimeline(customerProfileId: string, input: { cursor?: string; limit?: number } = {}) {
+  async customerTimeline(
+    customerProfileId: string,
+    input: { cursor?: string; limit?: number } = {},
+  ) {
     const customer = await this.prisma.customerProfile.findUnique({
       where: { id: customerProfileId },
       select: { id: true, organization: { select: { id: true, name: true } } },
@@ -246,7 +262,8 @@ export class AdminService {
     return {
       customer,
       data,
-      nextCursor: events.length > limit && last ? encodeTimelineCursor(last.occurredAt, last.id) : null,
+      nextCursor:
+        events.length > limit && last ? encodeTimelineCursor(last.occurredAt, last.id) : null,
     };
   }
 

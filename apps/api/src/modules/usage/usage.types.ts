@@ -40,6 +40,7 @@ export const USAGE_RESOURCES: UsageResource[] = [
   "AUTOMATION_SMS_SENT",
   "AUTOMATION_EMAILS_SENT",
   "AUTOMATION_CALLS_SCHEDULED",
+  "WORKFLOW_TEMPLATE_ACTIVATIONS",
 ];
 
 export interface TrackUsageInput {

@@ -138,9 +138,53 @@ describe("AutomationEngineService", () => {
     expect(retry.scheduled).toBe(0);
     expect(repository.createExecution).toHaveBeenCalledTimes(2);
     expect(scheduler.schedule).toHaveBeenCalledTimes(1);
-    expect(timeline.recordEvent).toHaveBeenCalledTimes(1);
+    expect(timeline.recordEvent).toHaveBeenCalledTimes(2);
+    expect(timeline.recordEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: "FOLLOW_UP_SCHEDULED" }),
+    );
+    expect(timeline.recordEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: "WORKFLOW_TRIGGERED" }),
+    );
     expect(usage.increment).toHaveBeenCalledTimes(1);
     expect(analytics.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("schedules appointment reminders before the event time", async () => {
+    const eventAt = new Date(Date.now() + 48 * 60 * 60_000);
+    prisma.customerProfile.findFirst.mockResolvedValue({ id: "customer-1" });
+    jest.spyOn(service as never, "enabledWorkflows").mockResolvedValue([
+      {
+        id: "workflow-1",
+        assignedAgentId: null,
+        rules: [
+          {
+            id: "rule-1",
+            enabled: true,
+            delayMinutes: 1440,
+            actionType: "SMS",
+            conditions: { timing: "BEFORE_EVENT" },
+            template: { enabled: true },
+          },
+        ],
+      },
+    ] as never);
+    repository.createExecution.mockImplementation(async (input) => ({
+      row: { id: "execution-1", ...input },
+      created: true,
+    }));
+    await service.trigger({
+      organizationId: "org-a",
+      triggerType: "UPCOMING_APPOINTMENT",
+      contactId: "contact-1",
+      sourceEntityType: "Appointment",
+      sourceEntityId: "appointment-1",
+      followUpReason: "Appointment reminder.",
+      metadata: { eventAt: eventAt.toISOString(), agentId: "agent-1" },
+    });
+    const scheduledFor = repository.createExecution.mock.calls[0][0].scheduledFor as Date;
+    expect(Math.abs(scheduledFor.getTime() - (eventAt.getTime() - 24 * 60 * 60_000))).toBeLessThan(
+      50,
+    );
   });
 
   it("executes through the action abstraction and records completion", async () => {

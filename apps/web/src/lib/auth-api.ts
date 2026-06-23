@@ -132,6 +132,9 @@ import type {
   WebsiteSourceListResponse,
   AutomationDashboard,
   AutomationExecution,
+  AutomationWorkflow,
+  WorkflowBuilderConfiguration,
+  WorkflowTemplateSummary,
 } from "@ai-agent-platform/types";
 import { webEnv } from "@/config/env";
 import { useAuthStore } from "@/store/auth-store";
@@ -325,6 +328,38 @@ export const authApi = {
   },
   automations() {
     return apiRequest<AutomationDashboard>("/automations");
+  },
+  workflowTemplates(category?: string) {
+    return apiRequest<WorkflowTemplateSummary[]>(
+      `/automation/templates${category ? `?category=${encodeURIComponent(category)}` : ""}`,
+    );
+  },
+  workflowTemplate(id: string) {
+    return apiRequest<WorkflowTemplateSummary>(`/automation/templates/${id}`);
+  },
+  activateWorkflowTemplate(
+    id: string,
+    input: Partial<WorkflowBuilderConfiguration> & {
+      name?: string;
+      description?: string;
+      enabled?: boolean;
+    },
+  ) {
+    return apiRequest<{ workflow: AutomationWorkflow; created: boolean }>(
+      `/automation/templates/${id}/clone`,
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  },
+  createAutomationWorkflow(input: {
+    name: string;
+    description?: string;
+    configuration: WorkflowBuilderConfiguration;
+    enabled?: boolean;
+  }) {
+    return apiRequest<AutomationWorkflow>("/automation/workflows", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
   automationExecutions(customerProfileId?: string) {
     return apiRequest<AutomationExecution[]>(

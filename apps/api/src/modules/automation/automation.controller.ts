@@ -25,7 +25,7 @@ import {
 } from "./dto/automation.dto";
 
 @UseGuards(JwtAuthGuard)
-@Controller("automations")
+@Controller(["automation", "automations"])
 export class AutomationController {
   constructor(
     private readonly engine: AutomationEngineService,
@@ -39,7 +39,7 @@ export class AutomationController {
   @Get("workflows") async workflows(@CurrentUser() user: JwtPayload) {
     return (await this.engine.dashboard(this.tenant.fromUser(user).organizationId)).workflows;
   }
-  @Get("templates") templates(@CurrentUser() user: JwtPayload) {
+  @Get("message-templates") templates(@CurrentUser() user: JwtPayload) {
     return this.engine.templates(this.tenant.fromUser(user).organizationId);
   }
   @Get("executions") executions(
@@ -68,6 +68,22 @@ export class AutomationController {
     @Body() input: UpdateAutomationWorkflowDto,
   ) {
     return this.engine.updateWorkflow(this.tenant.fromUser(user).organizationId, id, input);
+  }
+  @Post("workflows/:id/pause") pause(
+    @CurrentUser() user: JwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.engine.updateWorkflow(this.tenant.fromUser(user).organizationId, id, {
+      enabled: false,
+    });
+  }
+  @Post("workflows/:id/resume") resume(
+    @CurrentUser() user: JwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.engine.updateWorkflow(this.tenant.fromUser(user).organizationId, id, {
+      enabled: true,
+    });
   }
   @Patch("rules/:id") rule(
     @CurrentUser() user: JwtPayload,

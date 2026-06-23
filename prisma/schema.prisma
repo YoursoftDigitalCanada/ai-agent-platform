@@ -92,6 +92,7 @@ enum UsageResource {
   AUTOMATION_SMS_SENT
   AUTOMATION_EMAILS_SENT
   AUTOMATION_CALLS_SCHEDULED
+  WORKFLOW_TEMPLATE_ACTIVATIONS
 }
 
 enum AutomationTriggerType {
@@ -99,6 +100,8 @@ enum AutomationTriggerType {
   MISSED_APPOINTMENT
   APPOINTMENT_COMPLETED
   NO_RESPONSE
+  UPCOMING_APPOINTMENT
+  QUOTE_SENT
 }
 
 enum AutomationActionType {
@@ -114,6 +117,14 @@ enum AutomationExecutionStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+enum WorkflowTemplateCategory {
+  LEAD
+  APPOINTMENT
+  REVIEW
+  QUOTE
+  CUSTOM
 }
 
 enum Sentiment {
@@ -160,6 +171,11 @@ enum CustomerTimelineEventType {
   FOLLOW_UP_SCHEDULED
   FOLLOW_UP_CANCELLED
   FOLLOW_UP_FAILED
+  WORKFLOW_CREATED
+  WORKFLOW_ENABLED
+  WORKFLOW_TRIGGERED
+  WORKFLOW_COMPLETED
+  WORKFLOW_CANCELLED
   NOTE_ADDED
   AI_SUMMARY_GENERATED
   OUTBOUND_CALL_COMPLETED
@@ -580,6 +596,7 @@ model Organization {
   automationWorkflows        AutomationWorkflow[]
   automationExecutions       AutomationExecution[]
   automationTemplates        AutomationTemplate[]
+  workflowTemplates          WorkflowTemplate[]
 
   @@index([slug])
   @@index([status])
@@ -2030,24 +2047,65 @@ model CustomerProfile {
 }
 
 model AutomationWorkflow {
-  id             String                @id @default(uuid())
-  organizationId String
-  name           String
-  description    String?               @db.Text
-  triggerType    AutomationTriggerType
-  enabled        Boolean               @default(true)
-  isDefault      Boolean               @default(false)
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  id                    String                @id @default(uuid())
+  organizationId        String
+  name                  String
+  description           String?               @db.Text
+  triggerType           AutomationTriggerType
+  enabled               Boolean               @default(true)
+  isDefault             Boolean               @default(false)
+  assignedAgentId       String?
+  sourceTemplateId      String?
+  sourceTemplateVersion Int?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rules        AutomationRule[]
   executions   AutomationExecution[]
 
   @@unique([organizationId, triggerType, name])
+  @@unique([organizationId, sourceTemplateId])
   @@index([organizationId])
   @@index([organizationId, triggerType, enabled])
   @@map("automation_workflows")
+}
+
+model WorkflowTemplate {
+  id                        String                   @id @default(uuid())
+  organizationId            String?
+  name                      String
+  description               String?                  @db.Text
+  category                  WorkflowTemplateCategory
+  systemTemplate            Boolean                  @default(false)
+  triggerType               AutomationTriggerType
+  defaultConfiguration      Json
+  estimatedConversionImpact Int                      @default(3)
+  enabled                   Boolean                  @default(true)
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+
+  organization Organization?             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions     WorkflowTemplateVersion[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, enabled])
+  @@index([systemTemplate, category, enabled])
+  @@map("workflow_templates")
+}
+
+model WorkflowTemplateVersion {
+  id            String   @id @default(uuid())
+  templateId    String
+  version       Int
+  configuration Json
+  createdAt     DateTime @default(now())
+
+  template WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, version])
+  @@index([templateId, createdAt])
+  @@map("workflow_template_versions")
 }
 
 model AutomationTemplate {

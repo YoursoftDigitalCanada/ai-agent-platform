@@ -41,6 +41,7 @@ import { CustomerTimelineModule } from "./modules/customer-timeline/customer-tim
 import { CallSummaryModule } from "./modules/call-summary/call-summary.module";
 import { CustomerMemoryModule } from "./modules/customer-memory/customer-memory.module";
 import { AutomationModule } from "./modules/automation/automation.module";
+import { WorkflowBuilderModule } from "./modules/workflow-builder/workflow-builder.module";
 
 @Module({
   imports: [
@@ -123,6 +124,7 @@ import { AutomationModule } from "./modules/automation/automation.module";
     CustomerMemoryModule,
     CallSummaryModule,
     AutomationModule,
+    WorkflowBuilderModule,
     HealthModule,
   ],
 })

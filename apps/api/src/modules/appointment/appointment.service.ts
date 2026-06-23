@@ -95,9 +95,33 @@ export class AppointmentService {
     await this.trackAppointment(context.organizationId, appointment.id);
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
-    if (appointment.contactId) await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: appointment.contactId, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
-    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_BOOKED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:booked:${appointment.id}`, description: appointment.title, occurredAt: appointment.createdAt });
-    if (appointment.contactId) await this.automations?.cancelForContact(context.organizationId, appointment.contactId, ["NEW_LEAD", "NO_RESPONSE"], "Customer booked an appointment.");
+    if (appointment.contactId)
+      await this.customers?.resolveCustomer({
+        organizationId: context.organizationId,
+        contactId: appointment.contactId,
+        interaction: "APPOINTMENT",
+        leadStatus: "BOOKED",
+      });
+    if (appointment.contactId)
+      await this.customerTimeline?.recordEvent({
+        organizationId: context.organizationId,
+        contactId: appointment.contactId,
+        eventType: "APPOINTMENT_BOOKED",
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        idempotencyKey: `appointment:booked:${appointment.id}`,
+        description: appointment.title,
+        occurredAt: appointment.createdAt,
+      });
+    if (appointment.contactId)
+      await this.automations?.cancelForContact(
+        context.organizationId,
+        appointment.contactId,
+        ["NEW_LEAD", "NO_RESPONSE"],
+        "Customer booked an appointment.",
+      );
+    if (appointment.contactId)
+      await this.scheduleUpcomingAppointmentAutomation(context.organizationId, appointment);
     return toAppointmentResponse(appointment);
   }
 
@@ -151,10 +175,57 @@ export class AppointmentService {
       confirmationNumber: appointment.confirmationNumber,
       status: appointment.status,
     });
-    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_RESCHEDULED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:rescheduled:${appointment.id}:${appointment.updatedAt.toISOString()}`, description: appointment.title });
-    if (appointment.contactId && (startTime.getTime() !== existing.startTime.getTime() || status !== "NO_SHOW")) await this.automations?.cancelForContact(context.organizationId, appointment.contactId, ["MISSED_APPOINTMENT"], "Appointment was rescheduled or is no longer missed.");
-    if (appointment.contactId && status === "NO_SHOW" && existing.status !== "NO_SHOW") await this.automations?.trigger({ organizationId: context.organizationId, triggerType: "MISSED_APPOINTMENT", contactId: appointment.contactId, sourceEntityType: "Appointment", sourceEntityId: appointment.id, followUpReason: `Customer missed ${appointment.title} scheduled for ${appointment.startTime.toISOString()}.` });
-    if (appointment.contactId && status === "COMPLETED" && existing.status !== "COMPLETED") await this.automations?.trigger({ organizationId: context.organizationId, triggerType: "APPOINTMENT_COMPLETED", contactId: appointment.contactId, sourceEntityType: "Appointment", sourceEntityId: appointment.id, followUpReason: `${appointment.title} was completed on ${appointment.endTime.toISOString()}; request customer feedback.` });
+    if (appointment.contactId)
+      await this.customerTimeline?.recordEvent({
+        organizationId: context.organizationId,
+        contactId: appointment.contactId,
+        eventType: "APPOINTMENT_RESCHEDULED",
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        idempotencyKey: `appointment:rescheduled:${appointment.id}:${appointment.updatedAt.toISOString()}`,
+        description: appointment.title,
+      });
+    if (
+      appointment.contactId &&
+      (startTime.getTime() !== existing.startTime.getTime() || status !== "NO_SHOW")
+    )
+      await this.automations?.cancelForContact(
+        context.organizationId,
+        appointment.contactId,
+        ["MISSED_APPOINTMENT"],
+        "Appointment was rescheduled or is no longer missed.",
+      );
+    if (appointment.contactId && startTime.getTime() !== existing.startTime.getTime()) {
+      await this.automations?.cancelForContact(
+        context.organizationId,
+        appointment.contactId,
+        ["UPCOMING_APPOINTMENT"],
+        "Appointment was rescheduled.",
+      );
+      await this.scheduleUpcomingAppointmentAutomation(
+        context.organizationId,
+        appointment,
+        appointment.updatedAt.toISOString(),
+      );
+    }
+    if (appointment.contactId && status === "NO_SHOW" && existing.status !== "NO_SHOW")
+      await this.automations?.trigger({
+        organizationId: context.organizationId,
+        triggerType: "MISSED_APPOINTMENT",
+        contactId: appointment.contactId,
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        followUpReason: `Customer missed ${appointment.title} scheduled for ${appointment.startTime.toISOString()}.`,
+      });
+    if (appointment.contactId && status === "COMPLETED" && existing.status !== "COMPLETED")
+      await this.automations?.trigger({
+        organizationId: context.organizationId,
+        triggerType: "APPOINTMENT_COMPLETED",
+        contactId: appointment.contactId,
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        followUpReason: `${appointment.title} was completed on ${appointment.endTime.toISOString()}; request customer feedback.`,
+      });
     return toAppointmentResponse(appointment);
   }
 
@@ -165,8 +236,23 @@ export class AppointmentService {
     await this.audit(context, "appointment.cancelled", appointment.id, {
       confirmationNumber: appointment.confirmationNumber,
     });
-    if (appointment.contactId) await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: appointment.contactId, eventType: "APPOINTMENT_CANCELLED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:cancelled:${appointment.id}`, description: appointment.title });
-    if (appointment.contactId) await this.automations?.cancelForContact(context.organizationId, appointment.contactId, ["MISSED_APPOINTMENT", "APPOINTMENT_COMPLETED"], "Appointment was cancelled.");
+    if (appointment.contactId)
+      await this.customerTimeline?.recordEvent({
+        organizationId: context.organizationId,
+        contactId: appointment.contactId,
+        eventType: "APPOINTMENT_CANCELLED",
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        idempotencyKey: `appointment:cancelled:${appointment.id}`,
+        description: appointment.title,
+      });
+    if (appointment.contactId)
+      await this.automations?.cancelForContact(
+        context.organizationId,
+        appointment.contactId,
+        ["MISSED_APPOINTMENT", "APPOINTMENT_COMPLETED", "UPCOMING_APPOINTMENT"],
+        "Appointment was cancelled.",
+      );
     return toAppointmentResponse(appointment);
   }
 
@@ -233,9 +319,32 @@ export class AppointmentService {
     await this.trackAppointment(context.organizationId, appointment.id);
     await this.trackAppointmentAnalytics(context.organizationId, appointment);
     await this.scheduleNotifications(context, appointment);
-    await this.customers?.resolveCustomer({ organizationId: context.organizationId, contactId: contact.id, name: input.customerName, phone: input.phone, email: input.email, interaction: "APPOINTMENT", leadStatus: "BOOKED" });
-    await this.customerTimeline?.recordEvent({ organizationId: context.organizationId, contactId: contact.id, eventType: "APPOINTMENT_BOOKED", sourceEntityType: "Appointment", sourceEntityId: appointment.id, idempotencyKey: `appointment:booked:${appointment.id}`, description: appointment.title, occurredAt: appointment.createdAt });
-    await this.automations?.cancelForContact(context.organizationId, contact.id, ["NEW_LEAD", "NO_RESPONSE"], "Customer booked an appointment.");
+    await this.customers?.resolveCustomer({
+      organizationId: context.organizationId,
+      contactId: contact.id,
+      name: input.customerName,
+      phone: input.phone,
+      email: input.email,
+      interaction: "APPOINTMENT",
+      leadStatus: "BOOKED",
+    });
+    await this.customerTimeline?.recordEvent({
+      organizationId: context.organizationId,
+      contactId: contact.id,
+      eventType: "APPOINTMENT_BOOKED",
+      sourceEntityType: "Appointment",
+      sourceEntityId: appointment.id,
+      idempotencyKey: `appointment:booked:${appointment.id}`,
+      description: appointment.title,
+      occurredAt: appointment.createdAt,
+    });
+    await this.automations?.cancelForContact(
+      context.organizationId,
+      contact.id,
+      ["NEW_LEAD", "NO_RESPONSE"],
+      "Customer booked an appointment.",
+    );
+    await this.scheduleUpcomingAppointmentAutomation(context.organizationId, appointment);
     return {
       appointment,
       message: appointmentSuccessMessage(appointment),
@@ -304,12 +413,55 @@ export class AppointmentService {
     appointment: Parameters<CommunicationService["scheduleAppointmentMessages"]>[1],
   ) {
     try {
-      await this.communications.scheduleAppointmentMessages(context, appointment);
+      const workflowReminder = await this.prisma.automationWorkflow.findFirst({
+        where: {
+          organizationId: context.organizationId,
+          triggerType: "UPCOMING_APPOINTMENT",
+          enabled: true,
+        },
+        select: { id: true },
+      });
+      await this.communications.scheduleAppointmentMessages(context, {
+        ...appointment,
+        suppressReminder: Boolean(workflowReminder),
+      });
     } catch (error) {
       await this.audit(context, "appointment.notification_failed", appointment.id, {
         reason: error instanceof Error ? error.name : "UnknownError",
       });
     }
+  }
+
+  private scheduleUpcomingAppointmentAutomation(
+    organizationId: string,
+    appointment: {
+      id: string;
+      contactId: string | null;
+      agentId: string;
+      title: string;
+      startTime: Date;
+      timezone: string;
+    },
+    triggerVersion?: string,
+  ) {
+    if (!appointment.contactId) return Promise.resolve({ scheduled: 0, executions: [] });
+    return (
+      this.automations?.trigger({
+        organizationId,
+        triggerType: "UPCOMING_APPOINTMENT",
+        contactId: appointment.contactId,
+        sourceEntityType: "Appointment",
+        sourceEntityId: appointment.id,
+        triggerId: triggerVersion
+          ? `UPCOMING_APPOINTMENT:Appointment:${appointment.id}:${triggerVersion}`
+          : undefined,
+        followUpReason: `${appointment.title} is scheduled for ${appointment.startTime.toISOString()} in ${appointment.timezone}.`,
+        metadata: {
+          eventAt: appointment.startTime.toISOString(),
+          agentId: appointment.agentId,
+        },
+      }) ?? Promise.resolve({ scheduled: 0, executions: [] })
+    );
   }
 
   private audit(

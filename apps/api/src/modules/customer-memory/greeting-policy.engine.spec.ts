@@ -40,6 +40,16 @@ describe("GreetingPolicyEngine", () => {
     );
     expect(decision.level).toBe(3);
     expect(decision.instructions).toContain("Upcoming appointment");
+    expect(decision.instructions).toContain("Appointment context has priority");
+    expect(decision.instructions).not.toContain("Recent topic");
+    expect(decision.instructions).not.toContain("Open follow-up");
+    expect(sentenceCount(decision.preview)).toBeLessThanOrEqual(2);
+  });
+
+  it("keeps summary greetings short", () => {
+    const decision = engine.decide(memory());
+    expect(decision.level).toBe(2);
+    expect(sentenceCount(decision.preview)).toBeLessThanOrEqual(2);
   });
 
   it("does not mention stale issues older than the recency window", () => {
@@ -102,4 +112,8 @@ function memory(
     ...contextOverrides,
     customer,
   };
+}
+
+function sentenceCount(value: string) {
+  return value.split(/[.!?]+/).filter((part) => part.trim()).length;
 }

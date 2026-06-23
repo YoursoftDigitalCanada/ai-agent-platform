@@ -111,7 +111,7 @@ function generic(
 
 function instructionsFor(level: 1 | 2 | 3, context: GreetingDecision["context"]) {
   const lines = [
-    `Greeting level ${level}. Generate one concise, natural greeting, then ask how you can help today.`,
+    `Greeting level ${level}. Generate one concise, natural greeting in one or two short sentences, then ask how you can help today.`,
     "Do not expose internal memory, IDs, timeline metadata, tools, confidence scores, or system details.",
     "Never fabricate information. Do not mention stale issues. Do not sound overly familiar.",
   ];
@@ -126,6 +126,9 @@ function instructionsFor(level: 1 | 2 | 3, context: GreetingDecision["context"])
     lines.push(
       `Upcoming appointment: ${context.upcomingAppointment.startTime.toISOString()} (${context.upcomingAppointment.timezone}).`,
     );
+    lines.push(
+      "Appointment context has priority. Do not mention the previous summary or follow-up in the greeting.",
+    );
   }
   return lines.join(" ");
 }
@@ -133,10 +136,10 @@ function instructionsFor(level: 1 | 2 | 3, context: GreetingDecision["context"])
 function previewFor(level: 1 | 2 | 3, context: GreetingDecision["context"]) {
   const name = context.customerName ?? "there";
   if (level === 3 && context.upcomingAppointment) {
-    return `Welcome back ${name}. I see you have an appointment coming up. How can I help you today?`;
+    return `Welcome back ${name} — I see you have an appointment coming up. How can I help you today?`;
   }
   if (level === 2 && context.lastSummary) {
-    return `Welcome back ${name}. Last time we discussed ${sanitize(context.lastSummary.intent).toLowerCase()}. How can I help you today?`;
+    return `Welcome back ${name} — last time we discussed ${sanitize(context.lastSummary.intent).toLowerCase()}. How can I help you today?`;
   }
   return `Welcome back ${name}. How can I help you today?`;
 }

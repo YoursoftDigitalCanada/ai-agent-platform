@@ -13,6 +13,7 @@
     "benchmark:latency": "node scripts/benchmark-latency.mjs",
     "benchmark:recording": "node --expose-gc scripts/benchmark-recording-hot-path.cjs",
     "benchmark:usage": "ts-node scripts/benchmark-usage.ts",
+    "benchmark:greetings": "ts-node scripts/benchmark-greeting-memory.ts",
     "usage:reconcile": "ts-node scripts/reconcile-usage.ts",
     "analytics:backfill": "ts-node scripts/backfill-analytics.ts",
     "benchmark:analytics": "ts-node scripts/benchmark-analytics.ts",

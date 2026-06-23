@@ -130,6 +130,8 @@ import type {
   WebsiteSourceDetails,
   WebsiteSourceListQuery,
   WebsiteSourceListResponse,
+  AutomationDashboard,
+  AutomationExecution,
 } from "@ai-agent-platform/types";
 import { webEnv } from "@/config/env";
 import { useAuthStore } from "@/store/auth-store";
@@ -320,6 +322,49 @@ export const authApi = {
     return apiRequest<{ waiting: number; delayed: number; failed: number; available: boolean }>(
       "/communications/queue",
     );
+  },
+  automations() {
+    return apiRequest<AutomationDashboard>("/automations");
+  },
+  automationExecutions(customerProfileId?: string) {
+    return apiRequest<AutomationExecution[]>(
+      customerProfileId ? `/automations/customers/${customerProfileId}` : "/automations/executions",
+    );
+  },
+  updateAutomationWorkflow(
+    id: string,
+    input: { name?: string; description?: string; enabled?: boolean },
+  ) {
+    return apiRequest(`/automations/workflows/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  updateAutomationRule(
+    id: string,
+    input: {
+      delayMinutes?: number;
+      enabled?: boolean;
+      templateId?: string;
+      conditions?: Record<string, unknown>;
+    },
+  ) {
+    return apiRequest(`/automations/rules/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+  },
+  updateAutomationTemplate(
+    id: string,
+    input: { name?: string; subject?: string; body?: string; enabled?: boolean },
+  ) {
+    return apiRequest(`/automations/templates/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  cancelAutomation(id: string, reason?: string) {
+    return apiRequest<{ cancelled: boolean }>(`/automations/executions/${id}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
   },
   billingSubscription() {
     return apiRequest<BillingSubscriptionSummary>("/billing/subscription");
@@ -751,7 +796,10 @@ export const authApi = {
     return apiRequest<PortRequest>(`/voice/port-requests/${id}`);
   },
   createPortRequest(input: CreatePortRequestInput) {
-    return apiRequest<PortRequest>("/voice/port-requests", { method: "POST", body: JSON.stringify(input) });
+    return apiRequest<PortRequest>("/voice/port-requests", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
   uploadPortLoa(id: string, file: File) {
     const body = new FormData();
@@ -765,21 +813,50 @@ export const authApi = {
     return apiRequest<PortRequest>(`/voice/port-requests/${id}/cancel`, { method: "POST" });
   },
   assignPortRequest(id: string, agentId?: string) {
-    return apiRequest<PortRequest>(`/voice/port-requests/${id}/assign-agent`, { method: "POST", body: JSON.stringify({ agentId: agentId || null }) });
+    return apiRequest<PortRequest>(`/voice/port-requests/${id}/assign-agent`, {
+      method: "POST",
+      body: JSON.stringify({ agentId: agentId || null }),
+    });
   },
   portLoaDownload(id: string) {
-    return apiRequest<{ url: string; expiresInSeconds: number }>(`/voice/port-requests/${id}/loa/download`);
+    return apiRequest<{ url: string; expiresInSeconds: number }>(
+      `/voice/port-requests/${id}/loa/download`,
+    );
   },
   customers(search?: string) {
-    return apiRequest<CustomerProfile[]>(`/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`);
+    return apiRequest<CustomerProfile[]>(
+      `/customers${search ? `?search=${encodeURIComponent(search)}` : ""}`,
+    );
   },
-  customer(id: string) { return apiRequest<CustomerProfile>(`/customers/${id}`); },
-  customerMemory(id: string) { return apiRequest<CustomerMemoryContext>(`/customers/${id}/memory-context`); },
-  customerTimeline(id: string, query: { cursor?: string; limit?: number; category?: CustomerTimelineCategory; eventType?: CustomerTimelineEventType } = {}) {
+  customer(id: string) {
+    return apiRequest<CustomerProfile>(`/customers/${id}`);
+  },
+  customerMemory(id: string) {
+    return apiRequest<CustomerMemoryContext>(`/customers/${id}/memory-context`);
+  },
+  customerTimeline(
+    id: string,
+    query: {
+      cursor?: string;
+      limit?: number;
+      category?: CustomerTimelineCategory;
+      eventType?: CustomerTimelineEventType;
+    } = {},
+  ) {
     return apiRequest<CustomerTimelineResponse>(`/customers/${id}/timeline${toQuerySuffix(query)}`);
   },
-  createCustomer(input: Partial<CustomerProfile> & { name: string }) { return apiRequest<CustomerProfile>("/customers", { method: "POST", body: JSON.stringify(input) }); },
-  updateCustomer(id: string, input: Partial<CustomerProfile>) { return apiRequest<CustomerProfile>(`/customers/${id}`, { method: "PATCH", body: JSON.stringify(input) }); },
+  createCustomer(input: Partial<CustomerProfile> & { name: string }) {
+    return apiRequest<CustomerProfile>("/customers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updateCustomer(id: string, input: Partial<CustomerProfile>) {
+    return apiRequest<CustomerProfile>(`/customers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
   calls(query: CallListQuery = {}) {
     return apiRequest<CallListResponse>(`/voice/calls${toQuerySuffix(query)}`);
   },
@@ -792,7 +869,15 @@ export const authApi = {
   callSummary(callId: string) {
     return apiRequest<AiCallSummary | null>(`/calls/${callId}/summary`);
   },
-  callSummaries(query: { page?: number; limit?: number; search?: string; sentiment?: CallSummarySentiment; outcome?: CallSummaryOutcome } = {}) {
+  callSummaries(
+    query: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      sentiment?: CallSummarySentiment;
+      outcome?: CallSummaryOutcome;
+    } = {},
+  ) {
     return apiRequest<CallSummaryListResponse>(`/call-summaries${toQuerySuffix(query)}`);
   },
   customerSummaries(customerId: string, limit = 25) {

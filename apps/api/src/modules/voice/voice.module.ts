@@ -31,6 +31,7 @@ import { PhoneNumberMarketplaceService } from "./phone-number-marketplace.servic
 import { ExternalNumberModule } from "../external-number/external-number.module";
 import { CustomerModule } from "../customer/customer.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
+import { AutomationModule } from "../automation/automation.module";
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.m
     ExternalNumberModule,
     CustomerModule,
     CustomerTimelineModule,
+    AutomationModule,
   ],
   controllers: [
     VoiceController,

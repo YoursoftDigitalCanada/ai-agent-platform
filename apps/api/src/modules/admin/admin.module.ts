@@ -10,9 +10,10 @@ import { AdminService } from "./admin.service";
 import { ExternalNumberModule } from "../external-number/external-number.module";
 import { PortRequestModule } from "../port-request/port-request.module";
 import { CustomerMemoryModule } from "../customer-memory/customer-memory.module";
+import { AutomationModule } from "../automation/automation.module";
 
 @Module({
-  imports: [JwtModule.register({}), SecurityModule, BillingModule, ExternalNumberModule, PortRequestModule, CustomerMemoryModule],
+  imports: [JwtModule.register({}), SecurityModule, BillingModule, ExternalNumberModule, PortRequestModule, CustomerMemoryModule, AutomationModule],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],
   exports: [AdminAuditService],

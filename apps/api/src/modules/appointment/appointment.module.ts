@@ -15,9 +15,10 @@ import { CommunicationModule } from "../communication/communication.module";
 import { BillingModule } from "../billing/billing.module";
 import { CustomerModule } from "../customer/customer.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
+import { AutomationModule } from "../automation/automation.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, CommunicationModule, BillingModule, CustomerModule, CustomerTimelineModule],
+  imports: [AuthModule, TenantModule, CommunicationModule, BillingModule, CustomerModule, CustomerTimelineModule, AutomationModule],
   controllers: [AppointmentController, AvailabilityController],
   providers: [
     AppointmentRepository,

@@ -14,7 +14,10 @@ export type AnalyticsEventType =
   | "GREETING_GENERATED"
   | "TOOL_EXECUTION"
   | "BILLING_PAYMENT"
-  | "SUBSCRIPTION_UPDATED";
+  | "SUBSCRIPTION_UPDATED"
+  | "AUTOMATION_TRIGGERED"
+  | "AUTOMATION_COMPLETED"
+  | "AUTOMATION_FAILED";
 
 export interface AnalyticsEventInput {
   organizationId: string;

@@ -99,6 +99,32 @@ export class MessageDeliveryService {
           occurredAt: message.sentAt ?? new Date(),
         }) ?? Promise.resolve(),
       );
+    const automationExecutionId = jsonText(message?.metadata, "automationExecutionId");
+    const followUpReason = jsonText(message?.metadata, "followUpReason");
+    if (automationExecutionId && message?.thread?.contactId) {
+      tasks.push(
+        this.customerTimeline?.recordEvent({
+          organizationId,
+          contactId: message.thread.contactId,
+          phone: message.phone,
+          eventType: "FOLLOW_UP_SENT",
+          description: followUpReason ?? "Automated follow-up sent.",
+          sourceEntityType: "AutomationExecution",
+          sourceEntityId: automationExecutionId,
+          idempotencyKey: `automation:follow-up-sent:${automationExecutionId}`,
+          metadata: { communicationMessageId: messageId, provider },
+          occurredAt: message.sentAt ?? new Date(),
+        }) ?? Promise.resolve(),
+      );
+      if (this.usage)
+        tasks.push(
+          this.usage.increment({
+            organizationId,
+            resourceType: "AUTOMATION_SMS_SENT",
+            idempotencyKey: `automation:sms:${automationExecutionId}`,
+          }),
+        );
+    }
     if (this.analytics)
       tasks.push(
         this.analytics.record({
@@ -114,4 +140,13 @@ export class MessageDeliveryService {
   private get webhookBaseUrl() {
     return this.config.getOrThrow<string>("voice.webhookBaseUrl").replace(/\/$/, "");
   }
+}
+
+function jsonText(value: Prisma.JsonValue | null | undefined, key: string) {
+  return value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof value[key] === "string"
+    ? value[key]
+    : null;
 }

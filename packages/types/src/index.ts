@@ -101,6 +101,9 @@ export type CustomerTimelineEventType =
   | "EMAIL_SENT"
   | "EMAIL_RECEIVED"
   | "FOLLOW_UP_SENT"
+  | "FOLLOW_UP_SCHEDULED"
+  | "FOLLOW_UP_CANCELLED"
+  | "FOLLOW_UP_FAILED"
   | "NOTE_ADDED"
   | "AI_SUMMARY_GENERATED"
   | "OUTBOUND_CALL_COMPLETED";
@@ -132,16 +135,138 @@ export interface CustomerTimelineResponse {
   nextCursor: string | null;
 }
 export interface CustomerProfile {
-  id: string; organizationId: string; contactId: string; name: string; phone: string | null; email: string | null; company: string | null; address: Record<string, string> | null; leadStatus: CustomerLeadStatus; notes: string | null; totalCalls: number; totalAppointments: number; totalConversations: number; totalMessages: number; totalAiInteractions: number; firstSeenAt: string; lastSeenAt: string; lastContactAt: string | null; createdAt: string; updatedAt: string;
-  contact?: { leads: unknown[]; appointments: Array<{ id: string; title: string; status: string; startTime: string }>; communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }> };
+  id: string;
+  organizationId: string;
+  contactId: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  company: string | null;
+  address: Record<string, string> | null;
+  leadStatus: CustomerLeadStatus;
+  notes: string | null;
+  totalCalls: number;
+  totalAppointments: number;
+  totalConversations: number;
+  totalMessages: number;
+  totalAiInteractions: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastContactAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  contact?: {
+    leads: unknown[];
+    appointments: Array<{ id: string; title: string; status: string; startTime: string }>;
+    communicationThreads: Array<{ id: string; channel: string; messages: unknown[] }>;
+  };
+}
+export type AutomationTriggerType =
+  | "NEW_LEAD"
+  | "MISSED_APPOINTMENT"
+  | "APPOINTMENT_COMPLETED"
+  | "NO_RESPONSE";
+export type AutomationActionType = "CALL" | "SMS" | "EMAIL";
+export type AutomationExecutionStatus =
+  | "PENDING"
+  | "SCHEDULED"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+export interface AutomationTemplate {
+  id: string;
+  name: string;
+  actionType: AutomationActionType;
+  subject: string | null;
+  body: string;
+  enabled: boolean;
+}
+export interface AutomationRule {
+  id: string;
+  delayMinutes: number;
+  actionType: AutomationActionType;
+  templateId: string | null;
+  conditions: Record<string, unknown>;
+  enabled: boolean;
+  template: AutomationTemplate | null;
+}
+export interface AutomationWorkflow {
+  id: string;
+  name: string;
+  description: string | null;
+  triggerType: AutomationTriggerType;
+  enabled: boolean;
+  isDefault: boolean;
+  rules: AutomationRule[];
+}
+export interface AutomationExecution {
+  id: string;
+  organizationId: string;
+  workflowId: string;
+  ruleId: string;
+  customerProfileId: string;
+  triggerType: AutomationTriggerType;
+  actionType: AutomationActionType;
+  status: AutomationExecutionStatus;
+  followUpReason: string;
+  scheduledFor: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  failedAt: string | null;
+  cancelledAt: string | null;
+  failureReason: string | null;
+  attemptCount: number;
+  metadata: unknown;
+  createdAt: string;
+  workflow: { id: string; name: string; triggerType: AutomationTriggerType };
+  rule: { id: string; actionType: AutomationActionType; delayMinutes: number };
+  customerProfile: { id: string; name: string; phone: string | null; email: string | null };
+}
+export interface AutomationDashboard {
+  workflows: AutomationWorkflow[];
+  executions: AutomationExecution[];
+  metrics: {
+    pending: number;
+    completed: number;
+    failed: number;
+    cancelled: number;
+    successRate: number;
+  };
 }
 export interface CustomerMemoryContext {
-  customer: { id: string; organizationId: string; contactId: string; name: string | null; company: string | null; leadStatus: CustomerLeadStatus; lastContactAt: string | null; totalCalls: number };
+  customer: {
+    id: string;
+    organizationId: string;
+    contactId: string;
+    name: string | null;
+    company: string | null;
+    leadStatus: CustomerLeadStatus;
+    lastContactAt: string | null;
+    totalCalls: number;
+  };
   recognized: boolean;
   recognitionConfidence: "HIGH" | "MEDIUM";
-  recentSummaries: Array<{ id: string; summary: string; intent: string; sentiment: CallSummarySentiment; outcome: CallSummaryOutcome; nextAction: string | null; followUpRequired: boolean; confidenceScore: number; generatedAt: string }>;
+  recentSummaries: Array<{
+    id: string;
+    summary: string;
+    intent: string;
+    sentiment: CallSummarySentiment;
+    outcome: CallSummaryOutcome;
+    nextAction: string | null;
+    followUpRequired: boolean;
+    confidenceScore: number;
+    generatedAt: string;
+  }>;
   recentTimeline: CustomerTimelineEvent[];
-  appointments: Array<{ id: string; title: string; status: string; startTime: string; endTime: string; timezone: string }>;
+  appointments: Array<{
+    id: string;
+    title: string;
+    status: string;
+    startTime: string;
+    endTime: string;
+    timezone: string;
+  }>;
   openFollowUps: Array<{ summaryId: string; action: string; generatedAt: string }>;
   promptContext: string;
   estimatedTokens: number;
@@ -178,9 +303,21 @@ export interface PortRequest {
   activatedAt: string | null;
   createdAt: string;
   assignedAgent: { id: string; name: string; status: string } | null;
-  loaDocument: { id: string; originalFileName: string; fileType: string; fileSize: number; createdAt: string } | null;
+  loaDocument: {
+    id: string;
+    originalFileName: string;
+    fileType: string;
+    fileSize: number;
+    createdAt: string;
+  } | null;
   phoneRecord: { id: string; phoneNumber: string; status: string; twilioSid: string | null } | null;
-  history: Array<{ id: string; status: PortRequestStatus; message: string | null; actorType: string; createdAt: string }>;
+  history: Array<{
+    id: string;
+    status: PortRequestStatus;
+    message: string | null;
+    actorType: string;
+    createdAt: string;
+  }>;
 }
 
 export interface CreatePortRequestInput {

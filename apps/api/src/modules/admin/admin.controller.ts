@@ -36,6 +36,8 @@ import {
 import { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
 import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
 import { GreetingService } from "../customer-memory/greeting.service";
+import { AutomationEngineService } from "../automation/automation-engine.service";
+import { AdminAuditService } from "./admin-audit.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -60,11 +62,35 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly customerMemory: CustomerMemoryContextService,
     private readonly greetings: GreetingService,
+    private readonly automations: AutomationEngineService,
+    private readonly adminAudit: AdminAuditService,
   ) {}
 
   @Get("dashboard")
   dashboard() {
     return this.admin.dashboard();
+  }
+
+  @Get("automations")
+  automationsOverview() {
+    return this.automations.adminOverview();
+  }
+
+  @Patch("automations/workflows/:id/disable")
+  async disableAutomation(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: FastifyRequest,
+  ) {
+    const result = await this.automations.adminDisableWorkflow(id);
+    await this.adminAudit.log({
+      admin,
+      action: "automation.workflow_disabled",
+      resourceType: "AutomationWorkflow",
+      resourceId: id,
+      ipAddress: request.ip,
+    });
+    return result;
   }
 
   @Get("organizations")

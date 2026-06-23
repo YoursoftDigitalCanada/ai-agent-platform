@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { ForbiddenException, forwardRef, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { CommunicationStatus } from "../../../generated/prisma";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
@@ -7,6 +7,7 @@ import { CommunicationThreadService } from "./communication-thread.service";
 import { MessageRepository } from "./repositories/message.repository";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { AutomationEngineService } from "../automation/automation-engine.service";
 
 @Injectable()
 export class DeliveryWebhookService {
@@ -17,6 +18,7 @@ export class DeliveryWebhookService {
     private readonly threads: CommunicationThreadService,
     @Optional() private readonly customers?: CustomerResolverService,
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
+    @Optional() @Inject(forwardRef(() => AutomationEngineService)) private readonly automations?: AutomationEngineService,
   ) {}
 
   async status(params: Record<string, string>, signature?: string) {
@@ -74,6 +76,7 @@ export class DeliveryWebhookService {
       metadata: { providerStatus: "received" },
     });
     await this.customers?.resolveCustomer({ organizationId: sender.organizationId, contactId: contact.id, phone: from, interaction: "MESSAGE" });
+    await this.automations?.cancelForContact(sender.organizationId, contact.id, ["NEW_LEAD", "NO_RESPONSE"], "Customer responded by SMS.");
     await this.customerTimeline?.recordEvent({
       organizationId: sender.organizationId,
       contactId: contact.id,

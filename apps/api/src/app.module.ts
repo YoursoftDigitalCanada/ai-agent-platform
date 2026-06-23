@@ -40,6 +40,7 @@ import { CustomerModule } from "./modules/customer/customer.module";
 import { CustomerTimelineModule } from "./modules/customer-timeline/customer-timeline.module";
 import { CallSummaryModule } from "./modules/call-summary/call-summary.module";
 import { CustomerMemoryModule } from "./modules/customer-memory/customer-memory.module";
+import { AutomationModule } from "./modules/automation/automation.module";
 
 @Module({
   imports: [
@@ -121,6 +122,7 @@ import { CustomerMemoryModule } from "./modules/customer-memory/customer-memory.
     CustomerTimelineModule,
     CustomerMemoryModule,
     CallSummaryModule,
+    AutomationModule,
     HealthModule,
   ],
 })

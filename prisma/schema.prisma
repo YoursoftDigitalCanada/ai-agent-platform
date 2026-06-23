@@ -88,6 +88,32 @@ enum UsageResource {
   MEMORY_CONTEXT_TOKENS
   GREETING_GENERATIONS
   GREETING_CONTEXT_LOADS
+  AUTOMATION_EXECUTIONS
+  AUTOMATION_SMS_SENT
+  AUTOMATION_EMAILS_SENT
+  AUTOMATION_CALLS_SCHEDULED
+}
+
+enum AutomationTriggerType {
+  NEW_LEAD
+  MISSED_APPOINTMENT
+  APPOINTMENT_COMPLETED
+  NO_RESPONSE
+}
+
+enum AutomationActionType {
+  CALL
+  SMS
+  EMAIL
+}
+
+enum AutomationExecutionStatus {
+  PENDING
+  SCHEDULED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
 }
 
 enum Sentiment {
@@ -131,6 +157,9 @@ enum CustomerTimelineEventType {
   EMAIL_SENT
   EMAIL_RECEIVED
   FOLLOW_UP_SENT
+  FOLLOW_UP_SCHEDULED
+  FOLLOW_UP_CANCELLED
+  FOLLOW_UP_FAILED
   NOTE_ADDED
   AI_SUMMARY_GENERATED
   OUTBOUND_CALL_COMPLETED
@@ -478,20 +507,20 @@ enum AppointmentSource {
 }
 
 model Organization {
-  id            String             @id @default(uuid())
-  name          String
-  slug          String             @unique
-  plan          OrganizationPlan   @default(FREE)
-  status        OrganizationStatus @default(ACTIVE)
-  trialStartsAt DateTime?
-  trialEndsAt   DateTime?
-  trialStatus   TrialStatus?
-  personalizedGreetingsEnabled Boolean @default(true)
-  greetingRecencyWindowDays    Int     @default(90)
-  greetingConfidenceThreshold  String  @default("MEDIUM")
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  deletedAt     DateTime?
+  id                           String             @id @default(uuid())
+  name                         String
+  slug                         String             @unique
+  plan                         OrganizationPlan   @default(FREE)
+  status                       OrganizationStatus @default(ACTIVE)
+  trialStartsAt                DateTime?
+  trialEndsAt                  DateTime?
+  trialStatus                  TrialStatus?
+  personalizedGreetingsEnabled Boolean            @default(true)
+  greetingRecencyWindowDays    Int                @default(90)
+  greetingConfidenceThreshold  String             @default("MEDIUM")
+  createdAt                    DateTime           @default(now())
+  updatedAt                    DateTime           @updatedAt
+  deletedAt                    DateTime?
 
   members                    OrganizationMember[]
   agents                     Agent[]
@@ -548,6 +577,9 @@ model Organization {
   analyticsAgentDailyMetrics AnalyticsAgentDailyMetric[]
   analyticsMetricSnapshots   AnalyticsMetricSnapshot[]
   supportTickets             SupportTicket[]
+  automationWorkflows        AutomationWorkflow[]
+  automationExecutions       AutomationExecution[]
+  automationTemplates        AutomationTemplate[]
 
   @@index([slug])
   @@index([status])
@@ -631,11 +663,11 @@ model AnalyticsDailyMetric {
   returningCustomers     Int          @default(0)
   recognizedCallers      Int          @default(0)
   memoryContextLoads     Int          @default(0)
-  personalizedGreetings Int          @default(0)
-  greetingLevel0        Int          @default(0)
-  greetingLevel1        Int          @default(0)
-  greetingLevel2        Int          @default(0)
-  greetingLevel3        Int          @default(0)
+  personalizedGreetings  Int          @default(0)
+  greetingLevel0         Int          @default(0)
+  greetingLevel1         Int          @default(0)
+  greetingLevel2         Int          @default(0)
+  greetingLevel3         Int          @default(0)
   repeatCallers          Int          @default(0)
   conversionRate         Decimal      @default(0) @db.Decimal(8, 4)
   customerRetentionRate  Decimal      @default(0) @db.Decimal(8, 4)
@@ -1981,10 +2013,11 @@ model CustomerProfile {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
-  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contact        Contact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  timelineEvents CustomerTimelineEvent[]
-  callSummaries  CallSummary[]
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact              Contact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  timelineEvents       CustomerTimelineEvent[]
+  callSummaries        CallSummary[]
+  automationExecutions AutomationExecution[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -1994,6 +2027,102 @@ model CustomerProfile {
   @@index([email])
   @@index([leadStatus])
   @@map("customer_profiles")
+}
+
+model AutomationWorkflow {
+  id             String                @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?               @db.Text
+  triggerType    AutomationTriggerType
+  enabled        Boolean               @default(true)
+  isDefault      Boolean               @default(false)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rules        AutomationRule[]
+  executions   AutomationExecution[]
+
+  @@unique([organizationId, triggerType, name])
+  @@index([organizationId])
+  @@index([organizationId, triggerType, enabled])
+  @@map("automation_workflows")
+}
+
+model AutomationTemplate {
+  id             String               @id @default(uuid())
+  organizationId String
+  name           String
+  actionType     AutomationActionType
+  subject        String?
+  body           String               @db.Text
+  enabled        Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rules        AutomationRule[]
+
+  @@unique([organizationId, name, actionType])
+  @@index([organizationId, actionType, enabled])
+  @@map("automation_templates")
+}
+
+model AutomationRule {
+  id           String               @id @default(uuid())
+  workflowId   String
+  delayMinutes Int                  @default(0)
+  actionType   AutomationActionType
+  templateId   String?
+  conditions   Json                 @default("{}")
+  enabled      Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  workflow   AutomationWorkflow    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  template   AutomationTemplate?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  executions AutomationExecution[]
+
+  @@index([workflowId, enabled])
+  @@index([templateId])
+  @@map("automation_rules")
+}
+
+model AutomationExecution {
+  id                String                    @id @default(uuid())
+  organizationId    String
+  workflowId        String
+  ruleId            String
+  customerProfileId String
+  triggerType       AutomationTriggerType
+  actionType        AutomationActionType
+  status            AutomationExecutionStatus @default(PENDING)
+  followUpReason    String                    @db.Text
+  idempotencyKey    String
+  scheduledFor      DateTime
+  startedAt         DateTime?
+  completedAt       DateTime?
+  failedAt          DateTime?
+  cancelledAt       DateTime?
+  failureReason     String?                   @db.Text
+  attemptCount      Int                       @default(0)
+  metadata          Json                      @default("{}")
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflow        AutomationWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  rule            AutomationRule     @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  customerProfile CustomerProfile    @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId])
+  @@index([workflowId])
+  @@index([ruleId])
+  @@index([customerProfileId, scheduledFor])
+  @@index([organizationId, status, scheduledFor])
+  @@map("automation_executions")
 }
 
 model CustomerTimelineEvent {

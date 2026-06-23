@@ -11,6 +11,7 @@ import { UsageService } from "../usage/usage.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { AutomationEngineService } from "../automation/automation-engine.service";
 
 @Injectable()
 export class IncomingCallService {
@@ -25,6 +26,7 @@ export class IncomingCallService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customers?: CustomerResolverService,
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
+    @Optional() private readonly automations?: AutomationEngineService,
   ) {}
 
   async handle(payload: Record<string, unknown>): Promise<string> {
@@ -121,18 +123,31 @@ export class IncomingCallService {
       if (this.customers && callerNumber.startsWith("+"))
         tasks.push(
           this.customers
-            .resolveCustomer({ organizationId: route.organizationId, phone: callerNumber, name: callerNumber, interaction: "CALL" })
+            .resolveCustomer({
+              organizationId: route.organizationId,
+              phone: callerNumber,
+              name: callerNumber,
+              interaction: "CALL",
+            })
             .then((customer) =>
-              this.customerTimeline?.recordEvent({
-                organizationId: route.organizationId,
-                customerProfileId: customer.id,
-                eventType: "CALL_RECEIVED",
-                sourceEntityType: "Call",
-                sourceEntityId: call.id,
-                idempotencyKey: `call:received:${call.id}`,
-                metadata: { direction: "INBOUND", agentId: route.agentId },
-                occurredAt: call.createdAt,
-              }),
+              Promise.all([
+                this.customerTimeline?.recordEvent({
+                  organizationId: route.organizationId,
+                  customerProfileId: customer.id,
+                  eventType: "CALL_RECEIVED",
+                  sourceEntityType: "Call",
+                  sourceEntityId: call.id,
+                  idempotencyKey: `call:received:${call.id}`,
+                  metadata: { direction: "INBOUND", agentId: route.agentId },
+                  occurredAt: call.createdAt,
+                }),
+                this.automations?.cancelForCustomer(
+                  route.organizationId,
+                  customer.id,
+                  ["NEW_LEAD", "NO_RESPONSE"],
+                  "Customer called the business.",
+                ),
+              ]),
             ),
         );
       return Promise.all(tasks);

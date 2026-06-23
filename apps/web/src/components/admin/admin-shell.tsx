@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Workflow,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,6 +34,7 @@ const nav = [
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
   { href: "/admin/call-summaries", label: "AI Summaries", icon: Sparkles },
   { href: "/admin/customer-memory", label: "Customer Memory", icon: Brain },
+  { href: "/admin/automations", label: "Automations", icon: Workflow },
   { href: "/admin/phone-numbers", label: "Numbers", icon: PhoneCall },
   { href: "/admin/external-numbers", label: "Forwarding", icon: PhoneForwarded },
   { href: "/admin/port-requests", label: "Port Requests", icon: PhoneCall },

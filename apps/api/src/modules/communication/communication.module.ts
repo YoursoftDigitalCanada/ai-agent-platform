@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { CommunicationThreadService } from "./communication-thread.service";
@@ -17,9 +17,10 @@ import { TwilioSMSProvider } from "./twilio-sms.provider";
 import { BillingModule } from "../billing/billing.module";
 import { CustomerModule } from "../customer/customer.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
+import { AutomationModule } from "../automation/automation.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, TwilioModule, BillingModule, CustomerModule, CustomerTimelineModule],
+  imports: [AuthModule, TenantModule, TwilioModule, BillingModule, CustomerModule, CustomerTimelineModule, forwardRef(() => AutomationModule)],
   controllers: [CommunicationController, CommunicationWebhookController],
   providers: [
     CommunicationThreadRepository,

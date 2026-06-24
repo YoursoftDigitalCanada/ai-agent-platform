@@ -46,6 +46,9 @@ export const USAGE_RESOURCES: UsageResource[] = [
   "OUTBOUND_RECORDINGS",
   "OUTBOUND_TRANSCRIPTS",
   "QUALIFICATION_ATTEMPTS",
+  "CAMPAIGN_TARGETS",
+  "CAMPAIGN_CALLS",
+  "CAMPAIGN_MINUTES",
 ];
 
 export interface TrackUsageInput {

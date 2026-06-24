@@ -19,7 +19,8 @@ export type BillableFeature =
   | "chatMessages"
   | "knowledgeBases"
   | "phoneNumbers"
-  | "widgets";
+  | "widgets"
+  | "campaignTargets";
 export type Capability =
   | "googleCalendar"
   | "appointments"
@@ -41,6 +42,7 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     knowledgeBases: 1,
     phoneNumbers: null,
     widgets: null,
+    campaignTargets: 0,
   },
   STARTER: {
     agents: 1,
@@ -50,6 +52,7 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     knowledgeBases: 10,
     phoneNumbers: 1,
     widgets: 1,
+    campaignTargets: 100,
   },
   PRO: {
     agents: 5,
@@ -59,6 +62,7 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     knowledgeBases: 50,
     phoneNumbers: 10,
     widgets: 1,
+    campaignTargets: 1_000,
   },
   AGENCY: {
     agents: null,
@@ -68,6 +72,7 @@ export const PLAN_LIMITS: Record<PlanType, PlanLimits> = {
     knowledgeBases: null,
     phoneNumbers: null,
     widgets: null,
+    campaignTargets: 10_000,
   },
 };
 
@@ -273,6 +278,7 @@ export class FeatureGateService {
           knowledgeBases: counters.values.KNOWLEDGE_BASES,
           phoneNumbers: counters.values.PHONE_NUMBERS,
           widgets: counters.values.WIDGETS,
+          campaignTargets: counters.values.CAMPAIGN_TARGETS,
         }
       : await this.billing.usage(organizationId, start);
     const limits = resolved?.limits ?? PLAN_LIMITS[effectivePlan];
@@ -374,6 +380,10 @@ export class FeatureGateService {
     await this.assertAvailable(organizationId, "chatMessages", amount);
   }
 
+  async assertCampaignTargetCapacity(organizationId: string, amount: number) {
+    await this.assertAvailable(organizationId, "campaignTargets", amount);
+  }
+
   async assertAppointmentCapacity(organizationId: string) {
     await this.assertCapability(organizationId, "appointments");
   }
@@ -466,6 +476,7 @@ function usageResource(feature: BillableFeature): UsageResource {
     knowledgeBases: "KNOWLEDGE_BASES",
     phoneNumbers: "PHONE_NUMBERS",
     widgets: "WIDGETS",
+    campaignTargets: "CAMPAIGN_TARGETS",
   }[feature] as UsageResource;
 }
 

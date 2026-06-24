@@ -18,7 +18,11 @@ describe("FeatureGateService", () => {
       knowledgeBases: 1,
       phoneNumbers: null,
       widgets: null,
+      campaignTargets: 0,
     });
+    expect(PLAN_LIMITS.STARTER.campaignTargets).toBe(100);
+    expect(PLAN_LIMITS.PRO.campaignTargets).toBe(1_000);
+    expect(PLAN_LIMITS.AGENCY.campaignTargets).toBe(10_000);
     expect(PLAN_LIMITS.AGENCY.sms).toBe(10_000);
     expect(PLAN_LIMITS.AGENCY.widgets).toBeNull();
   });

@@ -39,6 +39,7 @@ import { GreetingService } from "../customer-memory/greeting.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
 import { AdminAuditService } from "./admin-audit.service";
 import { WorkflowTemplateService } from "../workflow-builder/workflow-template.service";
+import { CampaignService } from "../campaign/campaign.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -66,6 +67,7 @@ export class AdminController {
     private readonly automations: AutomationEngineService,
     private readonly adminAudit: AdminAuditService,
     private readonly workflowTemplates: WorkflowTemplateService,
+    private readonly campaigns: CampaignService,
   ) {}
 
   @Get("dashboard")
@@ -76,6 +78,33 @@ export class AdminController {
   @Get("automations")
   automationsOverview() {
     return this.automations.adminOverview();
+  }
+
+  @Get("campaigns")
+  campaignsOverview(@Query("limit") limit?: string) {
+    return this.campaigns.adminList(limit ? Number(limit) : 100);
+  }
+
+  @Post("campaigns/:id/pause")
+  async pauseCampaign(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: FastifyRequest,
+  ) {
+    const result = await this.campaigns.adminPause(id);
+    await this.adminAudit.log({ admin, action: "campaign.paused", resourceType: "Campaign", resourceId: id, ipAddress: request.ip });
+    return result;
+  }
+
+  @Post("campaigns/:id/cancel")
+  async cancelCampaign(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: FastifyRequest,
+  ) {
+    const result = await this.campaigns.adminCancel(id);
+    await this.adminAudit.log({ admin, action: "campaign.cancelled", resourceType: "Campaign", resourceId: id, ipAddress: request.ip });
+    return result;
   }
 
   @Get("workflow-templates")

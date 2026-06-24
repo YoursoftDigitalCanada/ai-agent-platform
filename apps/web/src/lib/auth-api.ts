@@ -135,6 +135,10 @@ import type {
   AutomationWorkflow,
   OutboundCall,
   OutboundCallStatus,
+  Campaign,
+  CampaignScheduleType,
+  CampaignStatus,
+  CampaignType,
   WorkflowBuilderConfiguration,
   WorkflowTemplateSummary,
 } from "@ai-agent-platform/types";
@@ -914,6 +918,37 @@ export const authApi = {
   },
   cancelOutboundCall(id: string) {
     return apiRequest<OutboundCall>(`/outbound-calls/${id}/cancel`, { method: "POST" });
+  },
+  campaigns(query: { status?: CampaignStatus; limit?: number } = {}) {
+    return apiRequest<Campaign[]>(`/campaigns${toQuerySuffix(query)}`);
+  },
+  campaign(id: string) {
+    return apiRequest<Campaign>(`/campaigns/${id}`);
+  },
+  createCampaign(input: {
+    name: string;
+    description?: string;
+    campaignType: CampaignType;
+    assignedAgentId: string;
+    scheduleType: CampaignScheduleType;
+    scheduledAt?: string;
+    maxAttempts?: number;
+    customerProfileIds?: string[];
+    targeting?: Record<string, unknown>;
+  }) {
+    return apiRequest<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(input) });
+  },
+  startCampaign(id: string) {
+    return apiRequest<Campaign>(`/campaigns/${id}/start`, { method: "POST" });
+  },
+  pauseCampaign(id: string) {
+    return apiRequest<Campaign>(`/campaigns/${id}/pause`, { method: "POST" });
+  },
+  resumeCampaign(id: string) {
+    return apiRequest<Campaign>(`/campaigns/${id}/resume`, { method: "POST" });
+  },
+  cancelCampaign(id: string) {
+    return apiRequest<Campaign>(`/campaigns/${id}/cancel`, { method: "POST" });
   },
   call(callId: string) {
     return apiRequest<CallDetails>(`/voice/calls/${callId}`);

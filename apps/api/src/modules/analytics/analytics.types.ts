@@ -20,7 +20,8 @@ export type AnalyticsEventType =
   | "AUTOMATION_FAILED"
   | "WORKFLOW_TEMPLATE_ACTIVATED"
   | "OUTBOUND_CALL_STARTED"
-  | "OUTBOUND_CALL_COMPLETED";
+  | "OUTBOUND_CALL_COMPLETED"
+  | "CAMPAIGN_CALL_CREATED";
 
 export interface AnalyticsEventInput {
   organizationId: string;

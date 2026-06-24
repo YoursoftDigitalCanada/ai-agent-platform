@@ -37,13 +37,15 @@ export class OutboundCallService {
   ) {}
 
   async create(
-    context: TenantContext,
+    context: Pick<TenantContext, "organizationId">,
     input: {
       customerProfileId: string;
       agentId: string;
       phoneNumberId?: string;
       reasonType?: OutboundCallReasonType;
       reasonDescription: string;
+      source?: "MANUAL" | "CAMPAIGN";
+      campaignTargetId?: string;
     },
   ) {
     const [customer, agent] = await Promise.all([
@@ -83,6 +85,7 @@ export class OutboundCallService {
     }
 
     const reasonType = input.reasonType ?? "MANUAL_CALL";
+    const source = input.source ?? "MANUAL";
     const attemptNumber = await this.nextAttemptNumber(context.organizationId, null, customer.id);
     const outbound = await this.prisma.outboundCall.create({
       data: {
@@ -94,7 +97,11 @@ export class OutboundCallService {
         reasonDescription: input.reasonDescription,
         attemptNumber,
         scheduledAt: new Date(),
-        metadata: { source: "MANUAL", voicemailMode: "HANG_UP" },
+        metadata: {
+          source,
+          voicemailMode: "HANG_UP",
+          ...(input.campaignTargetId ? { campaignTargetId: input.campaignTargetId } : {}),
+        },
       },
       include: outboundInclude,
     });
@@ -108,13 +115,13 @@ export class OutboundCallService {
         sourceEntityId: outbound.id,
         idempotencyKey: `outbound-call:created:${outbound.id}`,
         description: outbound.reasonDescription,
-        metadata: { reasonType, attemptNumber, source: "MANUAL" },
+        metadata: { reasonType, attemptNumber, source },
         occurredAt: outbound.createdAt,
       }),
       this.audit(outbound.organizationId, "outbound_call.created", outbound.id, {
         reasonType,
         attemptNumber,
-        source: "MANUAL",
+        source,
       }),
     ]);
 
@@ -143,7 +150,8 @@ export class OutboundCallService {
             outboundCallId: outbound.id,
             reasonType,
             reasonDescription: outbound.reasonDescription,
-            source: "MANUAL",
+            source,
+            campaignTargetId: input.campaignTargetId ?? null,
             twilioInitialStatus: started.status,
           },
         },
@@ -152,7 +160,8 @@ export class OutboundCallService {
             outboundCallId: outbound.id,
             reasonType,
             reasonDescription: outbound.reasonDescription,
-            source: "MANUAL",
+            source,
+            campaignTargetId: input.campaignTargetId ?? null,
             twilioInitialStatus: started.status,
           },
         },
@@ -177,7 +186,7 @@ export class OutboundCallService {
           eventType: "OUTBOUND_CALL_STARTED",
           idempotencyKey: `analytics:outbound-started:${outbound.id}`,
           agentId: agent.id,
-          metadata: { reasonType, source: "MANUAL" },
+          metadata: { reasonType, source },
         }),
       ]);
       return toOutboundCallResponse(updated);
@@ -388,7 +397,7 @@ export class OutboundCallService {
     return toOutboundCallResponse(outbound);
   }
 
-  async cancel(context: TenantContext, id: string) {
+  async cancel(context: Pick<TenantContext, "organizationId">, id: string) {
     const outbound = await this.prisma.outboundCall.findFirst({
       where: { id, organizationId: context.organizationId },
       include: outboundInclude,

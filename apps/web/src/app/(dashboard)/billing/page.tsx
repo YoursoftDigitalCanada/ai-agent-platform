@@ -27,6 +27,7 @@ const FEATURE_LABELS: Record<BillableFeature, string> = {
   knowledgeBases: "Knowledge bases",
   phoneNumbers: "Phone numbers",
   widgets: "Website widgets",
+  campaignTargets: "Campaign targets",
 };
 
 type PaidPlan = "STARTER" | "PRO" | "AGENCY";

@@ -163,6 +163,7 @@ export class BillingRepository {
       chatMessages,
       phoneNumbers,
       widgets,
+      campaignTargets: 0,
     };
   }
 
@@ -176,7 +177,8 @@ export class BillingRepository {
       | "chatMessages"
       | "knowledgeBases"
       | "phoneNumbers"
-      | "widgets",
+      | "widgets"
+      | "campaignTargets",
   ) {
     switch (feature) {
       case "agents":
@@ -212,6 +214,11 @@ export class BillingRepository {
         return this.prisma.phoneNumber.count({ where: { organizationId, deletedAt: null } });
       case "widgets":
         return this.prisma.widget.count({ where: { organizationId, deletedAt: null } });
+      case "campaignTargets":
+        return this.prisma.usageEvent.aggregate({
+          where: { organizationId, resourceType: "CAMPAIGN_TARGETS", createdAt: { gte: periodStart } },
+          _sum: { quantity: true },
+        }).then((result) => Number(result._sum.quantity ?? 0));
     }
   }
 

@@ -43,6 +43,7 @@ import { CustomerMemoryModule } from "./modules/customer-memory/customer-memory.
 import { AutomationModule } from "./modules/automation/automation.module";
 import { WorkflowBuilderModule } from "./modules/workflow-builder/workflow-builder.module";
 import { OutboundCallModule } from "./modules/outbound-call/outbound-call.module";
+import { CampaignModule } from "./modules/campaign/campaign.module";
 
 @Module({
   imports: [
@@ -127,6 +128,7 @@ import { OutboundCallModule } from "./modules/outbound-call/outbound-call.module
     AutomationModule,
     WorkflowBuilderModule,
     OutboundCallModule,
+    CampaignModule,
     HealthModule,
   ],
 })

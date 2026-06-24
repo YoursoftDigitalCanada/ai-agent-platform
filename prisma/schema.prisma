@@ -98,6 +98,9 @@ enum UsageResource {
   OUTBOUND_RECORDINGS
   OUTBOUND_TRANSCRIPTS
   QUALIFICATION_ATTEMPTS
+  CAMPAIGN_TARGETS
+  CAMPAIGN_CALLS
+  CAMPAIGN_MINUTES
 }
 
 enum AutomationTriggerType {
@@ -148,6 +151,37 @@ enum OutboundCallStatus {
   BUSY
   NO_ANSWER
   VOICEMAIL
+  CANCELLED
+}
+
+enum CampaignType {
+  FOLLOW_UP
+  RE_ENGAGEMENT
+  REMINDER
+  SALES_OUTREACH
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum CampaignScheduleType {
+  IMMEDIATE
+  SCHEDULED
+  RECURRING
+}
+
+enum CampaignTargetStatus {
+  PENDING
+  QUEUED
+  CALL_CREATED
+  COMPLETED
+  FAILED
   CANCELLED
 }
 
@@ -224,6 +258,11 @@ enum CustomerTimelineEventType {
   NOTE_ADDED
   AI_SUMMARY_GENERATED
   OUTBOUND_CALL_COMPLETED
+  CAMPAIGN_CREATED
+  CAMPAIGN_STARTED
+  CAMPAIGN_COMPLETED
+  CAMPAIGN_CANCELLED
+  CAMPAIGN_CALL_CREATED
 }
 
 enum CustomerTimelineCategory {
@@ -607,6 +646,7 @@ model Organization {
   customerTimelineEvents     CustomerTimelineEvent[]
   callSummaries              CallSummary[]
   outboundCalls              OutboundCall[]
+  campaigns                  Campaign[]
   twilioConnections          TwilioConnection[]
   calls                      Call[]
   callSessions               CallSession[]
@@ -1113,6 +1153,7 @@ model Agent {
   portRequests         PortRequest[]
   calls                Call[]
   outboundCalls        OutboundCall[]
+  campaigns            Campaign[]
   realtimeSessions     RealtimeSession[]
   toolExecutions       ToolExecution[]
   appointmentRequests  AppointmentRequest[]
@@ -1390,6 +1431,7 @@ model OutboundCall {
   recording           CallRecording?       @relation(fields: [recordingId], references: [id], onDelete: SetNull)
   transcript          CallTranscript?      @relation(fields: [transcriptId], references: [id], onDelete: SetNull)
   summary             CallSummary?         @relation(fields: [summaryId], references: [id], onDelete: SetNull)
+  campaignTarget      CampaignTarget?
 
   @@index([organizationId])
   @@index([customerProfileId])
@@ -1404,6 +1446,68 @@ model OutboundCall {
   @@index([providerCallSid])
   @@index([organizationId, status, scheduledAt])
   @@map("outbound_calls")
+}
+
+model Campaign {
+  id                 String               @id @default(uuid())
+  organizationId     String
+  name               String
+  description        String?              @db.Text
+  campaignType       CampaignType
+  status             CampaignStatus       @default(DRAFT)
+  assignedAgentId    String
+  scheduleType       CampaignScheduleType @default(IMMEDIATE)
+  scheduledAt        DateTime?
+  recurrence         Json?
+  targetingFilters   Json                 @default("{}")
+  maxAttempts        Int                  @default(1)
+  targetCount        Int                  @default(0)
+  callsCreated       Int                  @default(0)
+  callsCompleted     Int                  @default(0)
+  connectedCalls     Int                  @default(0)
+  qualifiedLeads     Int                  @default(0)
+  appointmentsBooked Int                  @default(0)
+  startedAt          DateTime?
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignedAgent Agent            @relation(fields: [assignedAgentId], references: [id], onDelete: Restrict)
+  targets       CampaignTarget[]
+
+  @@index([organizationId])
+  @@index([organizationId, status, scheduledAt])
+  @@index([assignedAgentId])
+  @@index([campaignType])
+  @@map("campaigns")
+}
+
+model CampaignTarget {
+  id                String               @id @default(uuid())
+  campaignId        String
+  customerProfileId String
+  leadId            String?
+  outboundCallId    String?              @unique
+  status            CampaignTargetStatus @default(PENDING)
+  attemptCount      Int                  @default(0)
+  lastAttemptAt     DateTime?
+  completedAt       DateTime?
+  failureReason     String?              @db.Text
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  campaign        Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customerProfile CustomerProfile @relation(fields: [customerProfileId], references: [id], onDelete: Cascade)
+  lead            Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  outboundCall    OutboundCall?   @relation(fields: [outboundCallId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, customerProfileId])
+  @@index([campaignId, status])
+  @@index([customerProfileId])
+  @@index([leadId])
+  @@map("campaign_targets")
 }
 
 model CallSession {
@@ -2143,6 +2247,7 @@ model CustomerProfile {
   callSummaries        CallSummary[]
   automationExecutions AutomationExecution[]
   outboundCalls        OutboundCall[]
+  campaignTargets      CampaignTarget[]
 
   @@unique([organizationId, phone])
   @@unique([organizationId, email])
@@ -2394,13 +2499,14 @@ model Lead {
   updatedAt         DateTime   @updatedAt
   deletedAt         DateTime?
 
-  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  contact        Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  conversation   Conversation?       @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  call           Call?               @relation(fields: [callId], references: [id], onDelete: SetNull)
-  agent          Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  timelineEvents LeadTimelineEvent[]
-  outboundCalls  OutboundCall[]
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact         Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversation    Conversation?       @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  call            Call?               @relation(fields: [callId], references: [id], onDelete: SetNull)
+  agent           Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  timelineEvents  LeadTimelineEvent[]
+  outboundCalls   OutboundCall[]
+  campaignTargets CampaignTarget[]
 
   @@unique([organizationId, contactId])
   @@unique([organizationId, contactId, source])

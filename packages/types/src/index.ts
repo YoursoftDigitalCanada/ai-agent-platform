@@ -111,7 +111,16 @@ export type CustomerTimelineEventType =
   | "WORKFLOW_CANCELLED"
   | "NOTE_ADDED"
   | "AI_SUMMARY_GENERATED"
-  | "OUTBOUND_CALL_COMPLETED";
+  | "OUTBOUND_CALL_CREATED"
+  | "OUTBOUND_CALL_STARTED"
+  | "OUTBOUND_CALL_FAILED"
+  | "LEAD_QUALIFIED"
+  | "OUTBOUND_CALL_COMPLETED"
+  | "CAMPAIGN_CREATED"
+  | "CAMPAIGN_STARTED"
+  | "CAMPAIGN_COMPLETED"
+  | "CAMPAIGN_CANCELLED"
+  | "CAMPAIGN_CALL_CREATED";
 export type CustomerTimelineCategory =
   | "CUSTOMER"
   | "VOICE"
@@ -322,6 +331,47 @@ export interface OutboundCall {
   createdAt: string;
   updatedAt: string;
 }
+
+export type CampaignType = "FOLLOW_UP" | "RE_ENGAGEMENT" | "REMINDER" | "SALES_OUTREACH";
+export type CampaignStatus = "DRAFT" | "SCHEDULED" | "RUNNING" | "PAUSED" | "COMPLETED" | "CANCELLED";
+export type CampaignScheduleType = "IMMEDIATE" | "SCHEDULED" | "RECURRING";
+export interface CampaignTarget {
+  id: string;
+  customerProfileId: string;
+  leadId: string | null;
+  outboundCallId: string | null;
+  status: string;
+  attemptCount: number;
+  lastAttemptAt: string | null;
+  completedAt: string | null;
+  customerProfile: { id: string; name: string; phone: string | null; leadStatus: string };
+  lead: { id: string; status: string } | null;
+  outboundCall: Pick<OutboundCall, "id" | "status" | "durationSeconds" | "qualified" | "appointmentBooked" | "summaryId"> | null;
+}
+export interface Campaign {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string | null;
+  campaignType: CampaignType;
+  status: CampaignStatus;
+  scheduleType: CampaignScheduleType;
+  scheduledAt: string | null;
+  maxAttempts: number;
+  assignedAgent: { id: string; name: string; status: string };
+  metrics: {
+    targets: number;
+    callsCreated: number;
+    callsCompleted: number;
+    connectionRate: number;
+    qualificationRate: number;
+    appointmentRate: number;
+    conversionRate: number;
+  };
+  targets?: CampaignTarget[];
+  createdAt: string;
+  updatedAt: string;
+}
 export type WorkflowTemplateCategory = "LEAD" | "APPOINTMENT" | "REVIEW" | "QUOTE" | "CUSTOM";
 export interface WorkflowBuilderConfiguration {
   triggerType: AutomationTriggerType;
@@ -508,7 +558,8 @@ export type BillableFeature =
   | "chatMessages"
   | "knowledgeBases"
   | "phoneNumbers"
-  | "widgets";
+  | "widgets"
+  | "campaignTargets";
 export type BillingCapability =
   | "googleCalendar"
   | "appointments"
@@ -594,7 +645,20 @@ export type UsageResource =
   | "MEMORY_RETRIEVALS"
   | "MEMORY_CONTEXT_TOKENS"
   | "GREETING_GENERATIONS"
-  | "GREETING_CONTEXT_LOADS";
+  | "GREETING_CONTEXT_LOADS"
+  | "AUTOMATION_EXECUTIONS"
+  | "AUTOMATION_SMS_SENT"
+  | "AUTOMATION_EMAILS_SENT"
+  | "AUTOMATION_CALLS_SCHEDULED"
+  | "WORKFLOW_TEMPLATE_ACTIVATIONS"
+  | "OUTBOUND_CALLS"
+  | "OUTBOUND_MINUTES"
+  | "OUTBOUND_RECORDINGS"
+  | "OUTBOUND_TRANSCRIPTS"
+  | "QUALIFICATION_ATTEMPTS"
+  | "CAMPAIGN_TARGETS"
+  | "CAMPAIGN_CALLS"
+  | "CAMPAIGN_MINUTES";
 
 export interface UsageResourceSummary {
   used: number;

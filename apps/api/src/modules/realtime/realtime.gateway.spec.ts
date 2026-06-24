@@ -195,6 +195,60 @@ describe("RealtimeGateway reliability", () => {
         }),
       }),
     );
+    expect(connections.send).toHaveBeenCalledWith(
+      "MZFORMAT",
+      expect.objectContaining({
+        type: "response.create",
+        response: expect.objectContaining({
+          instructions: expect.stringContaining("English only"),
+        }),
+      }),
+    );
+  });
+
+  it("skips the proactive startup greeting when caller audio is already buffered", async () => {
+    agentContext.load.mockResolvedValue(contextFor("MZEARLY"));
+    sessions.create.mockResolvedValue({
+      session: { id: "realtime-early" },
+      conversationId: "conversation-early",
+      tenant: { organizationId: "org-MZEARLY" },
+    });
+    let resolveMemory: (value: Awaited<ReturnType<typeof agentContext.memoryBundle>>) => void;
+    agentContext.memoryBundle.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMemory = resolve;
+      }) as ReturnType<typeof agentContext.memoryBundle>,
+    );
+
+    const start = gateway.start({
+      streamSid: "MZEARLY",
+      callSid: "CAEARLY",
+      sendToTwilio: jest.fn().mockReturnValue(true),
+      closeTwilio: jest.fn(),
+    });
+    for (let index = 0; index < 5 && !gateway.has("MZEARLY"); index += 1) {
+      await Promise.resolve();
+    }
+
+    gateway.media("MZEARLY", "early-caller-audio");
+    resolveMemory!({
+      instructions: "",
+      customerMemory: null,
+      greetingInstructions: null,
+      greetingDecision: null,
+    });
+    await start;
+
+    expect(audioBridge.forwardTwilioAudio).toHaveBeenCalledWith({
+      streamSid: "MZEARLY",
+      realtimeSessionId: "realtime-early",
+      payload: "early-caller-audio",
+    });
+    expect(connections.send).not.toHaveBeenCalledWith(
+      "MZEARLY",
+      expect.objectContaining({ type: "response.create" }),
+    );
+    expect(metrics.increment).toHaveBeenCalledWith("startup_greeting_skipped_for_caller_audio");
   });
 
   it("supports a bounded server VAD production override", async () => {

@@ -165,17 +165,20 @@ export class RealtimeGateway implements OnModuleDestroy {
           Boolean(memoryBundle.greetingDecision?.personalized),
         ).catch(() => undefined);
       }
-      this.connections.send(input.streamSid, {
-        type: "response.create",
-        response: {
-          output_modalities: ["audio"],
-          instructions: memoryBundle.greetingInstructions
-            ? `${memoryBundle.greetingInstructions} Do not mention internal setup, tools, or system details.`
-            : "Greet the caller briefly and ask how you can help. Do not mention internal setup, tools, or system details.",
-        },
-      });
+      const hasBufferedCallerAudio = connection.startupAudio.length > 0;
       for (const payload of connection.startupAudio.splice(0)) {
         this.forwardAudio(connection, payload);
+      }
+      if (!hasBufferedCallerAudio) {
+        this.connections.send(input.streamSid, {
+          type: "response.create",
+          response: {
+            output_modalities: ["audio"],
+            instructions: buildGreetingInstructions(context.language, memoryBundle.greetingInstructions),
+          },
+        });
+      } else {
+        this.metrics.increment("startup_greeting_skipped_for_caller_audio");
       }
       return created.session;
     } catch (error) {
@@ -347,9 +350,10 @@ function buildInstructions(
   memory: string,
   startupKnowledge: string,
 ) {
+  const languageRule = languageInstruction(language);
   return [
     systemPrompt,
-    `Respond naturally and concisely in ${language}. You are speaking on a phone call.`,
+    languageRule,
     "Begin speaking promptly. Prefer one or two short sentences, then let the caller respond.",
     "Do not repeat the caller's question. Use brief acknowledgement only when a slow tool is genuinely still running.",
     "Use startup knowledge when enough. Call search_knowledge only when deeper business facts are required.",
@@ -361,6 +365,36 @@ function buildInstructions(
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+function buildGreetingInstructions(language: string, greetingInstructions?: string | null) {
+  return [
+    languageInstruction(language),
+    greetingInstructions?.trim()
+      ? greetingInstructions.trim()
+      : "Greet the caller briefly and ask how you can help.",
+    "Do not mention internal setup, tools, or system details.",
+    "Complete the sentence before stopping. Keep the greeting to one or two short sentences.",
+  ].join(" ");
+}
+
+function languageInstruction(language: string) {
+  const label = languageLabel(language);
+  return `Respond naturally and concisely in ${label} only for the entire response. Do not switch languages unless the caller explicitly asks. You are speaking on a phone call.`;
+}
+
+function languageLabel(language: string) {
+  const normalized = language.trim().toLowerCase();
+  const map: Record<string, string> = {
+    en: "English",
+    "en-us": "English",
+    "en-ca": "English",
+    english: "English",
+    hi: "Hindi",
+    "hi-in": "Hindi",
+    hindi: "Hindi",
+  };
+  return map[normalized] ?? (language.trim() || "English");
 }
 
 function outboundInstructions(context: {

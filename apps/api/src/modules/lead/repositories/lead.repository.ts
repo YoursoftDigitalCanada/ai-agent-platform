@@ -16,6 +16,7 @@ export interface ResolveContactInput {
   email?: string | null;
   company?: string | null;
   notes?: string | null;
+  tags?: string[];
   metadata?: Prisma.InputJsonValue;
 }
 
@@ -59,6 +60,7 @@ export class LeadRepository {
         email: input.email,
         company: input.company,
         notes: input.notes,
+        tags: input.tags ?? [],
         metadata: input.metadata ?? {},
       },
     });
@@ -75,6 +77,7 @@ export class LeadRepository {
         email: input.email,
         company: input.company,
         notes: input.notes,
+        tags: input.tags ?? [],
         metadata: input.metadata ?? {},
         deletedAt: null,
       },
@@ -155,11 +158,12 @@ export class LeadRepository {
     status?: LeadStatus;
     source?: LeadSource;
     search?: string;
+    includeDeleted?: boolean;
   }) {
     return this.prisma.lead.findMany({
       where: {
         organizationId: options.organizationId,
-        deletedAt: null,
+        ...(options.includeDeleted ? {} : { deletedAt: null }),
         ...(options.status ? { status: options.status } : {}),
         ...(options.source ? { source: options.source } : {}),
         ...(options.search
@@ -190,6 +194,64 @@ export class LeadRepository {
           take: 100,
         },
       },
+    });
+  }
+
+  findLeadByIdIncludingDeleted(organizationId: string, leadId: string) {
+    return this.prisma.lead.findFirst({
+      where: { id: leadId, organizationId },
+      include: leadInclude,
+    });
+  }
+
+  updateLead(input: {
+    organizationId: string;
+    leadId: string;
+    contact: Partial<ResolveContactInput>;
+    status?: LeadStatus;
+    agentId?: string | null;
+    notes?: string | null;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.findFirst({ where: { id: input.leadId, organizationId: input.organizationId, deletedAt: null }, include: { contact: true } });
+      if (!lead) return null;
+      const updatedContact = await tx.contact.update({
+        where: { id: lead.contactId },
+        data: {
+          ...(input.contact.name !== undefined ? { name: input.contact.name } : {}),
+          ...(input.contact.firstName !== undefined ? { firstName: input.contact.firstName } : {}),
+          ...(input.contact.lastName !== undefined ? { lastName: input.contact.lastName } : {}),
+          ...(input.contact.phone !== undefined ? { phone: input.contact.phone } : {}),
+          ...(input.contact.email !== undefined ? { email: input.contact.email } : {}),
+          ...(input.contact.company !== undefined ? { company: input.contact.company } : {}),
+          ...(input.contact.notes !== undefined ? { notes: input.contact.notes } : {}),
+          ...(input.contact.metadata !== undefined ? { metadata: input.contact.metadata } : {}),
+          ...(Array.isArray((input.contact as { tags?: string[] }).tags) ? { tags: (input.contact as { tags: string[] }).tags } : {}),
+        },
+      });
+      await tx.customerProfile.updateMany({
+        where: { contactId: lead.contactId, organizationId: input.organizationId },
+        data: {
+          name: updatedContact.name,
+          phone: updatedContact.phone,
+          email: updatedContact.email,
+          company: updatedContact.company,
+          notes: updatedContact.notes,
+          lastSeenAt: new Date(),
+        },
+      });
+      return tx.lead.update({
+        where: { id: input.leadId },
+        data: {
+          ...(input.status ? { status: input.status } : {}),
+          ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.metadata ? { metadata: input.metadata } : {}),
+          lastInteractionAt: new Date(),
+        },
+        include: leadInclude,
+      });
     });
   }
 
@@ -228,17 +290,89 @@ export class LeadRepository {
     });
   }
 
-  softDeleteLead(organizationId: string, leadId: string) {
+  agentExists(organizationId: string, agentId: string) {
+    return this.prisma.agent.findFirst({
+      where: { id: agentId, organizationId, deletedAt: null },
+      select: { id: true },
+    });
+  }
+
+  softDeleteLead(organizationId: string, leadId: string, deletedBy?: string | null) {
     return this.prisma.lead.update({
       where: { id: leadId, organizationId },
-      data: { deletedAt: new Date(), status: "LOST" },
+      data: { deletedAt: new Date(), deletedBy, status: "LOST" },
       include: leadInclude,
     });
+  }
+
+  restoreLead(organizationId: string, leadId: string) {
+    return this.prisma.lead.update({
+      where: { id: leadId, organizationId },
+      data: { deletedAt: null, deletedBy: null },
+      include: leadInclude,
+    });
+  }
+
+  createLeadImport(input: {
+    organizationId: string;
+    createdBy?: string | null;
+    fileName: string;
+    fileSizeBytes: number;
+    mapping: Prisma.InputJsonValue;
+    previewRows: Prisma.InputJsonValue;
+    failedRows: Prisma.InputJsonValue;
+    duplicateRows: Prisma.InputJsonValue;
+    rowsFound: number;
+    rowsValid: number;
+    rowsInvalid: number;
+    rowsDuplicate: number;
+  }) {
+    return this.prisma.leadImport.create({
+      data: {
+        ...input,
+        status: "PREVIEWED",
+      },
+    });
+  }
+
+  listLeadImports(organizationId: string, limit = 50) {
+    return this.prisma.leadImport.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: "desc" },
+      take: Math.min(Math.max(limit, 1), 100),
+      include: { campaign: { select: { id: true, name: true, status: true } } },
+    });
+  }
+
+  findLeadImport(organizationId: string, importId: string) {
+    return this.prisma.leadImport.findFirst({
+      where: { id: importId, organizationId },
+      include: { campaign: { select: { id: true, name: true, status: true } } },
+    });
+  }
+
+  updateLeadImport(organizationId: string, importId: string, data: Prisma.LeadImportUpdateInput) {
+    return this.prisma.leadImport.update({
+      where: { id: importId, organizationId },
+      data,
+      include: { campaign: { select: { id: true, name: true, status: true } } },
+    });
+  }
+
+  createAuditEvent(input: {
+    organizationId: string;
+    actorUserId?: string | null;
+    action: string;
+    entityType: string;
+    entityId?: string | null;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    return this.prisma.auditEvent.create({ data: input });
   }
 }
 
 export const leadInclude = {
-  contact: true,
+  contact: { include: { customerProfile: { select: { id: true, name: true, phone: true, email: true } } } },
   agent: { select: { id: true, name: true, status: true } },
   conversation: { select: { id: true, status: true, channel: true, source: true } },
   call: { select: { id: true, twilioCallSid: true, callerNumber: true, calledNumber: true } },

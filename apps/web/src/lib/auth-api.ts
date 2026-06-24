@@ -73,6 +73,11 @@ import type {
   KnowledgeBaseListResponse,
   LeadListQuery,
   LeadListResponse,
+  LeadSummary,
+  CreateLeadInput,
+  UpdateLeadInput,
+  LeadImportSummary,
+  CreateCampaignFromLeadImportInput,
   LoginInput,
   MarketplaceSearchQuery,
   MarketplaceSearchResponse,
@@ -299,6 +304,35 @@ export const authApi = {
   },
   leads(query: LeadListQuery = {}) {
     return apiRequest<LeadListResponse>(`/leads${toQuerySuffix(query)}`);
+  },
+  lead(id: string) {
+    return apiRequest<LeadSummary>(`/leads/${id}`);
+  },
+  createLead(input: CreateLeadInput) {
+    return apiRequest<LeadSummary>("/leads", { method: "POST", body: JSON.stringify(input) });
+  },
+  updateLead(id: string, input: UpdateLeadInput) {
+    return apiRequest<LeadSummary>(`/leads/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+  },
+  deleteLead(id: string) {
+    return apiRequest<LeadSummary>(`/leads/${id}`, { method: "DELETE" });
+  },
+  restoreLead(id: string) {
+    return apiRequest<LeadSummary>(`/leads/${id}/restore`, { method: "POST" });
+  },
+  leadImports(limit = 50) {
+    return apiRequest<LeadImportSummary[]>(`/leads/imports?limit=${limit}`);
+  },
+  uploadLeadCsv(file: File) {
+    const body = new FormData();
+    body.set("file", file);
+    return apiRequest<LeadImportSummary>("/leads/imports/upload", { method: "POST", body });
+  },
+  confirmLeadImport(id: string, duplicateStrategy: "SKIP" | "UPDATE_EXISTING" | "CREATE_NEW") {
+    return apiRequest<LeadImportSummary>(`/leads/imports/${id}/confirm`, { method: "POST", body: JSON.stringify({ duplicateStrategy }) });
+  },
+  createCampaignFromLeadImport(id: string, input: CreateCampaignFromLeadImportInput) {
+    return apiRequest<{ import: LeadImportSummary; campaign: Campaign; estimate: { leadCount: number; estimatedCalls: number; estimatedMinutes: number; estimatedCost: number | null; confirmationRequired: boolean } }>(`/leads/imports/${id}/create-campaign`, { method: "POST", body: JSON.stringify(input) });
   },
   communicationThreads(query: { page?: number; limit?: number } = {}) {
     return apiRequest<CommunicationListResponse<CommunicationThreadSummary>>(

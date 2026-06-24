@@ -85,6 +85,11 @@ export class AdminController {
     return this.campaigns.adminList(limit ? Number(limit) : 100);
   }
 
+  @Get("lead-imports")
+  leadImports(@Query("limit") limit?: string) {
+    return this.admin.leadImports(limit ? Number(limit) : 250);
+  }
+
   @Post("campaigns/:id/pause")
   async pauseCampaign(
     @CurrentAdmin() admin: AdminJwtPayload,

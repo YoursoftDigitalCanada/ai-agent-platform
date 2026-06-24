@@ -34,6 +34,7 @@ const nav = [
   { href: "/admin/calls", label: "Calls", icon: PhoneCall },
   { href: "/admin/outbound-calls", label: "Outbound Calls", icon: PhoneForwarded },
   { href: "/admin/campaigns", label: "Campaigns", icon: PhoneForwarded },
+  { href: "/admin/lead-imports", label: "Lead Imports", icon: Users },
   { href: "/admin/call-summaries", label: "AI Summaries", icon: Sparkles },
   { href: "/admin/customer-memory", label: "Customer Memory", icon: Brain },
   { href: "/admin/automations", label: "Automations", icon: Workflow },

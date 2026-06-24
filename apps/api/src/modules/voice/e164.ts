@@ -1,24 +1,18 @@
 import { BadRequestException } from "@nestjs/common";
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 
-export function normalizeE164(value: string): string {
+export function normalizeE164(value: string, defaultCountry: CountryCode = "US", options: { strict?: boolean } = {}): string {
   const trimmed = value.trim();
-  const normalized = trimmed.startsWith("+")
-    ? `+${trimmed.slice(1).replace(/\D/g, "")}`
-    : normalizeNorthAmericanNumber(trimmed);
+  const parsed = parsePhoneNumberFromString(trimmed, defaultCountry);
+  const normalized = parsed?.number ?? fallbackE164(trimmed);
 
-  if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
-    throw new BadRequestException("Phone number must be in E.164 format.");
+  if (!normalized || !/^\+[1-9]\d{7,14}$/.test(normalized) || (options.strict && !parsed?.isValid())) {
+    throw new BadRequestException("Phone number must be valid and convertible to E.164 format.");
   }
   return normalized;
 }
 
-function normalizeNorthAmericanNumber(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length === 10) {
-    return `+1${digits}`;
-  }
-  if (digits.length === 11 && digits.startsWith("1")) {
-    return `+${digits}`;
-  }
-  return value.trim().replace(/[\s().-]/g, "");
+function fallbackE164(value: string) {
+  if (value.trim().startsWith("+")) return `+${value.trim().slice(1).replace(/\D/g, "")}`;
+  return null;
 }

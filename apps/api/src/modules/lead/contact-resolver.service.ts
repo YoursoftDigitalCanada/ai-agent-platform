@@ -15,9 +15,11 @@ export class ContactResolver {
     email?: string | null;
     company?: string | null;
     notes?: string | null;
+    countryCode?: string | null;
+    tags?: string[];
     metadata?: Prisma.InputJsonValue;
   }) {
-    const phone = normalizeLeadPhone(input.phone);
+    const phone = normalizeLeadPhone(input.phone, input.countryCode);
     const email = normalizeLeadEmail(input.email);
     if (!phone && !email) {
       throw new BadRequestException("Lead capture requires a phone number or email.");
@@ -33,6 +35,7 @@ export class ContactResolver {
       email,
       company: input.company?.trim() || null,
       notes: input.notes?.trim() || null,
+      tags: input.tags ?? [],
       metadata: input.metadata ?? {},
     };
 

@@ -92,6 +92,11 @@ export type CustomerTimelineEventType =
   | "CONVERSATION_STARTED"
   | "CONVERSATION_COMPLETED"
   | "LEAD_CREATED"
+  | "LEAD_UPDATED"
+  | "LEAD_DELETED"
+  | "LEAD_RESTORED"
+  | "LEAD_IMPORTED"
+  | "IMPORT_COMPLETED"
   | "LEAD_STATUS_CHANGED"
   | "APPOINTMENT_BOOKED"
   | "APPOINTMENT_RESCHEDULED"
@@ -658,7 +663,10 @@ export type UsageResource =
   | "QUALIFICATION_ATTEMPTS"
   | "CAMPAIGN_TARGETS"
   | "CAMPAIGN_CALLS"
-  | "CAMPAIGN_MINUTES";
+  | "CAMPAIGN_MINUTES"
+  | "LEAD_IMPORTS"
+  | "IMPORTED_LEADS"
+  | "CSV_UPLOADS";
 
 export interface UsageResourceSummary {
   used: number;
@@ -1555,12 +1563,16 @@ export type LeadSource = "VOICE" | "CHAT" | "WIDGET" | "MANUAL" | "IMPORT" | "AI
 
 export interface LeadSummary {
   id: string;
+  organizationId: string;
   source: LeadSource;
   status: LeadStatus;
   score: number;
   notes: string | null;
+  metadata?: unknown;
   lastInteractionAt: string | null;
   createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
   contact: {
     id: string;
     name: string;
@@ -1582,6 +1594,59 @@ export interface LeadListQuery {
   status?: LeadStatus;
   source?: LeadSource;
   search?: string;
+  includeDeleted?: boolean;
+}
+
+export interface CreateLeadInput {
+  name: string;
+  phone?: string;
+  email?: string;
+  company?: string;
+  address?: string;
+  notes?: string;
+  source?: LeadSource;
+  status?: LeadStatus;
+  assignedAgentId?: string;
+  tags?: string[];
+  customFields?: Record<string, unknown>;
+  countryCode?: string;
+}
+
+export type UpdateLeadInput = Partial<CreateLeadInput>;
+
+export type LeadImportStatus = "PENDING" | "MAPPING" | "PREVIEWED" | "PROCESSING" | "COMPLETED" | "FAILED";
+export interface LeadImportSummary {
+  id: string;
+  organizationId: string;
+  fileName: string;
+  status: LeadImportStatus;
+  mapping: Record<string, string>;
+  previewRows: unknown[];
+  failedRows: unknown[];
+  duplicateRows: unknown[];
+  rowsFound: number;
+  rowsValid: number;
+  rowsInvalid: number;
+  rowsDuplicate: number;
+  rowsProcessed: number;
+  rowsImported: number;
+  rowsFailed: number;
+  duplicates: number;
+  campaignId: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface CreateCampaignFromLeadImportInput {
+  assignedAgentId: string;
+  name: string;
+  description?: string;
+  campaignType?: CampaignType;
+  scheduleType?: "IMMEDIATE" | "SCHEDULED";
+  scheduledAt?: string;
+  maxAttempts?: number;
 }
 
 export type CommunicationProvider = "TWILIO";

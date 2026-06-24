@@ -101,6 +101,24 @@ enum UsageResource {
   CAMPAIGN_TARGETS
   CAMPAIGN_CALLS
   CAMPAIGN_MINUTES
+  LEAD_IMPORTS
+  IMPORTED_LEADS
+  CSV_UPLOADS
+}
+
+enum LeadImportStatus {
+  PENDING
+  MAPPING
+  PREVIEWED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum LeadImportDuplicateStrategy {
+  SKIP
+  UPDATE_EXISTING
+  CREATE_NEW
 }
 
 enum AutomationTriggerType {
@@ -234,6 +252,11 @@ enum CustomerTimelineEventType {
   CONVERSATION_STARTED
   CONVERSATION_COMPLETED
   LEAD_CREATED
+  LEAD_UPDATED
+  LEAD_DELETED
+  LEAD_RESTORED
+  LEAD_IMPORTED
+  IMPORT_COMPLETED
   LEAD_STATUS_CHANGED
   APPOINTMENT_BOOKED
   APPOINTMENT_RESCHEDULED
@@ -660,6 +683,7 @@ model Organization {
   availabilityRules          Availability[]
   contacts                   Contact[]
   leads                      Lead[]
+  leadImports                LeadImport[]
   communicationThreads       CommunicationThread[]
   communicationMessages      CommunicationMessage[]
   emailQueue                 EmailQueue[]
@@ -1476,6 +1500,7 @@ model Campaign {
   organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   assignedAgent Agent            @relation(fields: [assignedAgentId], references: [id], onDelete: Restrict)
   targets       CampaignTarget[]
+  leadImports   LeadImport[]
 
   @@index([organizationId])
   @@index([organizationId, status, scheduledAt])
@@ -2498,6 +2523,7 @@ model Lead {
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
   deletedAt         DateTime?
+  deletedBy         String?
 
   organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   contact         Contact             @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -2523,6 +2549,41 @@ model Lead {
   @@index([createdAt])
   @@index([deletedAt])
   @@map("leads")
+}
+
+model LeadImport {
+  id             String                      @id @default(uuid())
+  organizationId String
+  createdBy      String?
+  fileName       String
+  fileSizeBytes  Int                         @default(0)
+  status         LeadImportStatus            @default(PENDING)
+  mapping        Json                        @default("{}")
+  previewRows    Json                        @default("[]")
+  failedRows     Json                        @default("[]")
+  duplicateRows  Json                        @default("[]")
+  importOptions  Json                        @default("{}")
+  rowsFound      Int                         @default(0)
+  rowsValid      Int                         @default(0)
+  rowsInvalid    Int                         @default(0)
+  rowsDuplicate  Int                         @default(0)
+  rowsProcessed  Int                         @default(0)
+  rowsImported   Int                         @default(0)
+  rowsFailed     Int                         @default(0)
+  duplicates     Int                         @default(0)
+  campaignId     String?
+  failureReason  String?                     @db.Text
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+  completedAt    DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign     Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([organizationId, status, createdAt])
+  @@index([campaignId])
+  @@map("lead_imports")
 }
 
 model LeadTimelineEvent {

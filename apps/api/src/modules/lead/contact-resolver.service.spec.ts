@@ -12,19 +12,19 @@ describe("ContactResolver", () => {
     await resolver.resolve({
       organizationId: "org-1",
       name: "Jane Customer",
-      phone: "+1 (555) 123-4567",
+      phone: "+1 (416) 555-0100",
       email: "JANE@EXAMPLE.COM",
     });
 
     expect(repository.findContactByPhoneOrEmail).toHaveBeenCalledWith(
       "org-1",
-      "+15551234567",
+      "+14165550100",
       "jane@example.com",
     );
     expect(repository.updateContact).toHaveBeenCalledWith(
       "contact-1",
       expect.objectContaining({
-        phone: "+15551234567",
+        phone: "+14165550100",
         email: "jane@example.com",
       }),
     );

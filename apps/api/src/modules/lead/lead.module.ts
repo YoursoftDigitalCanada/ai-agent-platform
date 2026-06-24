@@ -10,11 +10,15 @@ import { LeadRepository } from "./repositories/lead.repository";
 import { CustomerModule } from "../customer/customer.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
 import { AutomationModule } from "../automation/automation.module";
+import { AnalyticsModule } from "../analytics/analytics.module";
+import { CampaignModule } from "../campaign/campaign.module";
+import { UsageModule } from "../usage/usage.module";
+import { LeadImportService } from "./lead-import.service";
 
 @Module({
-  imports: [AuthModule, TenantModule, CommunicationModule, CustomerModule, CustomerTimelineModule, AutomationModule],
+  imports: [AuthModule, TenantModule, CommunicationModule, CustomerModule, CustomerTimelineModule, AutomationModule, AnalyticsModule, UsageModule, CampaignModule],
   controllers: [LeadController],
-  providers: [LeadRepository, ContactResolver, LeadTimelineService, LeadService],
+  providers: [LeadRepository, ContactResolver, LeadTimelineService, LeadService, LeadImportService],
   exports: [LeadService, LeadTimelineService],
 })
 export class LeadModule {}

@@ -49,6 +49,9 @@ export const USAGE_RESOURCES: UsageResource[] = [
   "CAMPAIGN_TARGETS",
   "CAMPAIGN_CALLS",
   "CAMPAIGN_MINUTES",
+  "LEAD_IMPORTS",
+  "IMPORTED_LEADS",
+  "CSV_UPLOADS",
 ];
 
 export interface TrackUsageInput {

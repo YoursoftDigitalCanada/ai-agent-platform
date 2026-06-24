@@ -57,7 +57,7 @@ describe("LeadService", () => {
 
     await service.delete(context, "lead-1");
 
-    expect(deps.repository.softDeleteLead).toHaveBeenCalledWith("org-1", "lead-1");
+    expect(deps.repository.softDeleteLead).toHaveBeenCalledWith("org-1", "lead-1", "user-1");
   });
 });
 
@@ -70,6 +70,7 @@ function createDependencies() {
       upsertLead: jest.fn().mockResolvedValue(lead()),
       findLeadById: jest.fn(),
       softDeleteLead: jest.fn().mockResolvedValue(lead()),
+      createAuditEvent: jest.fn().mockResolvedValue({ id: "audit-1" }),
     },
     timeline: {
       create: jest.fn().mockResolvedValue({ id: "timeline-1" }),

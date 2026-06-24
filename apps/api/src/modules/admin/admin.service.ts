@@ -75,6 +75,17 @@ export class AdminService {
     return this.portRequestsService.loaDownload(request.organizationId, id);
   }
 
+  leadImports(limit = 250) {
+    return this.prisma.leadImport.findMany({
+      include: {
+        organization: { select: { id: true, name: true, slug: true } },
+        campaign: { select: { id: true, name: true, status: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: Math.min(Math.max(limit, 1), 500),
+    });
+  }
+
   async login(input: AdminLoginDto, ipAddress?: string | null) {
     const email = input.email.trim().toLowerCase();
     const admin = await this.prisma.adminUser.findUnique({ where: { email } });

@@ -247,11 +247,21 @@ describe("RealtimeEventProcessor", () => {
     );
   });
 
-  it("cancels an active response when interrupted before its first audio", async () => {
+  it("cancels an active response before first audio and answers after caller stops", async () => {
     await processor.process(connection, { type: "response.created" });
     await processor.process(connection, { type: "input_audio_buffer.speech_started" });
 
     expect(connections.send).toHaveBeenCalledWith("MZ123", { type: "response.cancel" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_stopped" });
+    await processor.process(connection, { type: "response.done" });
+
+    expect(connections.send).toHaveBeenCalledWith("MZ123", {
+      type: "response.create",
+      response: {
+        output_modalities: ["audio"],
+        instructions: expect.stringContaining("caller spoke while the greeting was starting"),
+      },
+    });
   });
 
   it("does not issue duplicate cancellation for repeated speech_started events", async () => {
@@ -261,6 +271,18 @@ describe("RealtimeEventProcessor", () => {
 
     expect(connections.send).toHaveBeenCalledTimes(1);
     expect(connections.send).toHaveBeenCalledWith("MZ123", { type: "response.cancel" });
+  });
+
+  it("does not issue duplicate replacement responses for repeated speech_started before audio", async () => {
+    await processor.process(connection, { type: "response.created" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_started" });
+    await processor.process(connection, { type: "input_audio_buffer.speech_stopped" });
+    await processor.process(connection, { type: "response.done" });
+
+    expect(
+      connections.send.mock.calls.filter(([, event]) => event.type === "response.create"),
+    ).toHaveLength(1);
   });
 
   it("does not terminate event processing if sockets close during interruption", async () => {

@@ -30,6 +30,7 @@ export class RealtimeEventProcessor {
   private readonly playback = new Map<string, PlaybackState>();
   private readonly activeResponses = new Set<string>();
   private readonly cancellingResponses = new Set<string>();
+  private readonly respondAfterSpeechStops = new Map<string, PendingResponse>();
   private readonly pendingResponses = new Map<string, PendingResponse>();
   private readonly sentResponses = new Map<string, PendingResponse>();
   private readonly processedToolCalls = new Set<string>();
@@ -99,6 +100,7 @@ export class RealtimeEventProcessor {
             this.metrics.now() - (connection.inputAudioOriginAt + event.audio_end_ms),
           );
         }
+        this.requestDeferredTurnResponse(connection);
         return;
       case "response.output_text.delta":
       case "response.output_audio_transcript.delta":
@@ -178,6 +180,7 @@ export class RealtimeEventProcessor {
     this.playback.delete(streamSid);
     this.activeResponses.delete(streamSid);
     this.cancellingResponses.delete(streamSid);
+    this.respondAfterSpeechStops.delete(streamSid);
     this.pendingResponses.delete(streamSid);
     this.sentResponses.delete(streamSid);
     for (const callId of this.processedToolCalls) {
@@ -405,6 +408,12 @@ export class RealtimeEventProcessor {
     const playback = this.playback.get(connection.streamSid);
     const hasResponse = this.activeResponses.has(connection.streamSid) || Boolean(playback);
     if (hasResponse && !this.cancellingResponses.has(connection.streamSid)) {
+      if (!playback && this.activeResponses.has(connection.streamSid)) {
+        this.respondAfterSpeechStops.set(connection.streamSid, {
+          instructions:
+            "The caller spoke while the greeting was starting. Respond naturally to their latest message now. Keep it brief and helpful.",
+        });
+      }
       try {
         this.connections.send(connection.streamSid, { type: "response.cancel" });
         this.cancellingResponses.add(connection.streamSid);
@@ -429,6 +438,15 @@ export class RealtimeEventProcessor {
       this.logger.warn("OpenAI socket closed while truncating interrupted playback.");
     }
     this.playback.delete(connection.streamSid);
+  }
+
+  private requestDeferredTurnResponse(connection: RealtimeConnection) {
+    const pending = this.respondAfterSpeechStops.get(connection.streamSid);
+    if (!pending) {
+      return;
+    }
+    this.respondAfterSpeechStops.delete(connection.streamSid);
+    this.requestResponse(connection, pending);
   }
 
   private observeFrom(

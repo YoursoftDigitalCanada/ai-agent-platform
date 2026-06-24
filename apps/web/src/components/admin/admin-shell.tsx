@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  Activity,
   Bot,
   Brain,
   Building2,
@@ -27,6 +28,7 @@ import { useAdminAuthStore } from "@/store/admin-auth-store";
 
 const nav = [
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
+  { href: "/admin/performance", label: "Performance", icon: Activity },
   { href: "/admin/organizations", label: "Organizations", icon: Building2 },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/customers", label: "Customers", icon: Users },

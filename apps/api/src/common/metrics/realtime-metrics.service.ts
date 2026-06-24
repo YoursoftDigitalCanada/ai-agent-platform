@@ -36,6 +36,27 @@ export type RealtimeMetricName =
   | "total_first_response_cold_ms"
   | "total_first_response_warm_ms";
 
+export interface MetricSummary {
+  count: number;
+  success: number;
+  failure: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface RealtimeMetricsSnapshot {
+  distributions: Partial<Record<RealtimeMetricName, MetricSummary>>;
+  counters: Record<string, number>;
+  ratios: Record<string, number>;
+  eventLoopLagMs: {
+    p50: number;
+    p95: number;
+    p99: number;
+    max: number;
+  };
+}
+
 interface Distribution {
   values: number[];
   success: number;
@@ -97,10 +118,12 @@ export class RealtimeMetricsService {
     this.counters.set(name, (this.counters.get(name) ?? 0) + value);
   }
 
-  snapshot() {
+  snapshot(): RealtimeMetricsSnapshot {
     const counters = Object.fromEntries(this.counters);
     const routingHits = counters.routing_cache_hits ?? 0;
     const routingMisses = counters.routing_cache_misses ?? 0;
+    const redisHits = sumBySuffix(counters, "_cache_hits");
+    const redisMisses = sumBySuffix(counters, "_cache_misses");
     return {
       distributions: Object.fromEntries(
         [...this.distributions.entries()].map(([name, distribution]) => [
@@ -114,6 +137,10 @@ export class RealtimeMetricsService {
           routingHits + routingMisses === 0
             ? 0
             : Number((routingHits / (routingHits + routingMisses)).toFixed(4)),
+        cacheHit:
+          redisHits + redisMisses === 0
+            ? 0
+            : Number((redisHits / (redisHits + redisMisses)).toFixed(4)),
       },
       eventLoopLagMs: {
         p50: nanosToMs(this.eventLoop.percentile(50)),
@@ -193,6 +220,12 @@ export class RealtimeMetricsService {
       // Metrics persistence is best-effort and must never block realtime audio.
     }
   }
+}
+
+function sumBySuffix(counters: Record<string, number>, suffix: string): number {
+  return Object.entries(counters)
+    .filter(([name]) => name.endsWith(suffix))
+    .reduce((sum, [, value]) => sum + value, 0);
 }
 
 function summarize(distribution: Distribution) {

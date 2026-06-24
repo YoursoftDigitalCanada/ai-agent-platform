@@ -1,5 +1,6 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import type Redis from "ioredis";
+import { RealtimeMetricsService } from "../common/metrics/realtime-metrics.service";
 import { REDIS_CLIENT } from "./redis.constants";
 
 @Injectable()
@@ -7,7 +8,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private available = false;
 
-  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+  constructor(
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Optional() private readonly metrics?: RealtimeMetricsService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     try {
@@ -46,5 +50,23 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   get rateLimitStore(): Redis {
     return this.redis;
+  }
+
+  async measure<T>(operation: string, action: () => Promise<T>): Promise<T> {
+    const startedAt = this.metrics?.now();
+    try {
+      const result = await action();
+      if (startedAt !== undefined) this.metrics?.observe("redis_lookup_ms", startedAt);
+      this.metrics?.increment(`redis_${operation}_success`);
+      return result;
+    } catch (error) {
+      if (startedAt !== undefined) this.metrics?.observe("redis_lookup_ms", startedAt, false);
+      this.metrics?.increment(`redis_${operation}_failure`);
+      throw error;
+    }
+  }
+
+  ping() {
+    return this.measure("ping", () => this.redis.ping());
   }
 }

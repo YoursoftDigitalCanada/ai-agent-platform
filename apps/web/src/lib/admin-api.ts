@@ -63,6 +63,9 @@ export const adminApi = {
   search(q: string) {
     return adminRequest<Record<string, unknown[]>>(`/admin/search?q=${encodeURIComponent(q)}`);
   },
+  performance() {
+    return adminRequest<PerformanceAuditReport>("/admin/performance");
+  },
   patch(path: string, body: unknown) {
     return adminRequest<unknown>(path, { method: "PATCH", body: JSON.stringify(body) });
   },
@@ -94,6 +97,43 @@ export interface AdminDashboard {
     plan: string;
     createdAt: string;
   }>;
+}
+
+export interface PerformanceAuditReport {
+  generatedAt: string;
+  launchRecommendation: "PASS" | "PARTIAL" | "FAIL";
+  gates: Array<{
+    key: string;
+    label: string;
+    targetMs: number;
+    metric: string;
+    status: "PASS" | "FAIL" | "UNKNOWN";
+    sampleCount: number;
+    p50: number;
+    p95: number;
+    p99: number;
+    note?: string;
+  }>;
+  cache: {
+    routingHitRate: number;
+    globalHitRate: number;
+    counters: Record<string, number>;
+  };
+  eventLoopLagMs: {
+    p50: number;
+    p95: number;
+    p99: number;
+    max: number;
+  };
+  queues: Array<{
+    name: string;
+    waiting: number;
+    delayed: number;
+    failed: number;
+    status: "OK" | "BACKLOG" | "UNKNOWN";
+  }>;
+  bottlenecks: string[];
+  knownLimitations: string[];
 }
 
 async function readError(response: Response) {

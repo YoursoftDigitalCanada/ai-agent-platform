@@ -1,8 +1,15 @@
 import { TelephonyProviderFactory } from "./telephony-provider.factory";
+import { TelephonyModule } from "./telephony.module";
+import { TwilioModule } from "../twilio/twilio.module";
 
 describe("TelephonyProviderFactory", () => {
   const twilio = { name: "TWILIO" };
   const exotel = { name: "EXOTEL" };
+
+  it("re-exports Twilio protocol services needed by signed webhook handlers", () => {
+    const exports = Reflect.getMetadata("exports", TelephonyModule) as unknown[];
+    expect(exports).toContain(TwilioModule);
+  });
 
   it("routes Canada to Twilio and India to the registered Exotel provider", () => {
     const factory = createFactory({ "telephony.defaultProvider": "TWILIO" });

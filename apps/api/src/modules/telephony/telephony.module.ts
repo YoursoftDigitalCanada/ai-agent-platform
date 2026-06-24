@@ -8,6 +8,12 @@ import { TelephonyProviderFactory } from "./telephony-provider.factory";
 @Module({
   imports: [TwilioModule],
   providers: [TwilioProvider, ExotelProvider, TelephonyProviderFactory, TelephonyHealthService],
-  exports: [TwilioProvider, ExotelProvider, TelephonyProviderFactory, TelephonyHealthService],
+  exports: [
+    TwilioModule,
+    TwilioProvider,
+    ExotelProvider,
+    TelephonyProviderFactory,
+    TelephonyHealthService,
+  ],
 })
 export class TelephonyModule {}

@@ -44,6 +44,7 @@ import { AutomationModule } from "./modules/automation/automation.module";
 import { WorkflowBuilderModule } from "./modules/workflow-builder/workflow-builder.module";
 import { OutboundCallModule } from "./modules/outbound-call/outbound-call.module";
 import { CampaignModule } from "./modules/campaign/campaign.module";
+import { E2ETestModule } from "./modules/e2e-test/e2e-test.module";
 
 @Module({
   imports: [
@@ -129,6 +130,7 @@ import { CampaignModule } from "./modules/campaign/campaign.module";
     WorkflowBuilderModule,
     OutboundCallModule,
     CampaignModule,
+    E2ETestModule,
     HealthModule,
   ],
 })

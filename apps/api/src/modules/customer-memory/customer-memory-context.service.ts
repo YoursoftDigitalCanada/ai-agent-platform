@@ -26,6 +26,15 @@ export class CustomerMemoryContextService {
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
+  memoryPolicy() {
+    return {
+      recentSummaries: SUMMARY_LIMIT,
+      recentTimelineEvents: TIMELINE_LIMIT,
+      recentAppointments: APPOINTMENT_LIMIT,
+      rawTranscriptsInjected: false,
+    } as const;
+  }
+
   async buildContext(input: MemoryLoadInput): Promise<CustomerMemoryContext> {
     const version = await this.cacheVersion(input.organizationId, input.customerProfileId);
     const key = `customer-memory:v1:${input.organizationId}:${input.customerProfileId}:${version}:${input.excludeCallId ?? "none"}`;

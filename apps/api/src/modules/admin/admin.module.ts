@@ -28,6 +28,6 @@ import { CampaignModule } from "../campaign/campaign.module";
   ],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],
-  exports: [AdminAuditService],
+  exports: [AdminAuditService, AdminAuthGuard],
 })
 export class AdminModule {}

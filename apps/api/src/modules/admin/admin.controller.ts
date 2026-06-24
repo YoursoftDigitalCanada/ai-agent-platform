@@ -9,9 +9,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { CurrentAdmin } from "../../common/decorators/current-admin.decorator";
 import { AdminAuthGuard } from "./admin-auth.guard";
 import { AdminService } from "./admin.service";
@@ -40,6 +41,7 @@ import { AutomationEngineService } from "../automation/automation-engine.service
 import { AdminAuditService } from "./admin-audit.service";
 import { WorkflowTemplateService } from "../workflow-builder/workflow-template.service";
 import { CampaignService } from "../campaign/campaign.service";
+import { PerformanceAuditService } from "../performance/performance-audit.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -68,11 +70,22 @@ export class AdminController {
     private readonly adminAudit: AdminAuditService,
     private readonly workflowTemplates: WorkflowTemplateService,
     private readonly campaigns: CampaignService,
+    private readonly performanceAudit: PerformanceAuditService,
   ) {}
 
   @Get("dashboard")
   dashboard() {
     return this.admin.dashboard();
+  }
+
+  @Get("performance")
+  performance() {
+    return this.performanceAudit.report();
+  }
+
+  @Get("performance/report.md")
+  async performanceMarkdown(@Res() reply: FastifyReply) {
+    return reply.type("text/markdown; charset=utf-8").send(await this.performanceAudit.markdown());
   }
 
   @Get("automations")

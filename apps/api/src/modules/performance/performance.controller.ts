@@ -1,6 +1,5 @@
 import { Controller, Get, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
-import { AdminAuthGuard } from "../admin/admin-auth.guard";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { LatencyMetricsService } from "./latency-metrics.service";
 import { PerformanceAuditService } from "./performance-audit.service";
@@ -21,17 +20,5 @@ export class PerformanceController {
   @Get("performance/audit")
   auditReport() {
     return this.audit.report();
-  }
-
-  @UseGuards(AdminAuthGuard)
-  @Get("admin/performance")
-  adminPerformance() {
-    return this.audit.report();
-  }
-
-  @UseGuards(AdminAuthGuard)
-  @Get("admin/performance/report.md")
-  async adminPerformanceMarkdown(@Res() reply: FastifyReply) {
-    return reply.type("text/markdown; charset=utf-8").send(await this.audit.markdown());
   }
 }

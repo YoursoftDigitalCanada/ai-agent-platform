@@ -13,6 +13,7 @@ import { CustomerMemoryModule } from "../customer-memory/customer-memory.module"
 import { AutomationModule } from "../automation/automation.module";
 import { WorkflowBuilderModule } from "../workflow-builder/workflow-builder.module";
 import { CampaignModule } from "../campaign/campaign.module";
+import { PerformanceModule } from "../performance/performance.module";
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { CampaignModule } from "../campaign/campaign.module";
     AutomationModule,
     WorkflowBuilderModule,
     CampaignModule,
+    PerformanceModule,
   ],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],

@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import type { PhoneNumberStatus, Prisma } from "../../../../generated/prisma";
+import type { PhoneNumberProvider, PhoneNumberStatus, Prisma } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 
 export interface PhoneNumberListOptions {
@@ -29,6 +29,7 @@ export interface SyncedPhoneNumberInput {
   profitMargin?: Prisma.Decimal | number | string | null;
   isPurchased?: boolean;
   purchasedAt?: Date | null;
+  provider?: PhoneNumberProvider;
 }
 
 @Injectable()
@@ -128,7 +129,7 @@ export class PhoneNumberRepository {
       },
       create: {
         ...input,
-        provider: "TWILIO",
+        provider: input.provider ?? "TWILIO",
         status: "UNASSIGNED",
         countryCode: input.countryCode ?? input.country,
       },
@@ -148,6 +149,7 @@ export class PhoneNumberRepository {
         profitMargin: input.profitMargin ?? undefined,
         isPurchased: input.isPurchased ?? undefined,
         purchasedAt: input.purchasedAt ?? undefined,
+        provider: input.provider,
         releasedAt: null,
         deletedAt: null,
       },

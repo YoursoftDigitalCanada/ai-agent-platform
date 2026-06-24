@@ -17,10 +17,10 @@ describe("VerificationService", () => {
     incrementVerificationAttempt: jest.fn(),
     markVerified: jest.fn(),
   };
-  const twilio = {
-    sendVerificationSms: jest.fn(),
-    sendVerificationCall: jest.fn(),
+  const provider = {
+    verifyNumber: jest.fn(),
   };
+  const telephony = { resolve: jest.fn(() => provider) };
   const config = {
     get: jest.fn(),
     getOrThrow: jest.fn(() => "jwt-secret"),
@@ -28,7 +28,7 @@ describe("VerificationService", () => {
   const usage = { increment: jest.fn() };
   const service = new VerificationService(
     repository as never,
-    twilio as never,
+    telephony as never,
     config as never,
     usage as never,
   );
@@ -41,6 +41,7 @@ describe("VerificationService", () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    telephony.resolve.mockReturnValue(provider);
     config.get.mockImplementation((key: string) =>
       key === "externalNumber.otpSecret" ? "otp-secret" : undefined,
     );
@@ -49,8 +50,7 @@ describe("VerificationService", () => {
     repository.createAudit.mockResolvedValue(undefined);
     repository.markVerificationFailed.mockResolvedValue(undefined);
     repository.incrementVerificationAttempt.mockResolvedValue({ count: 1 });
-    twilio.sendVerificationSms.mockResolvedValue(undefined);
-    twilio.sendVerificationCall.mockResolvedValue(undefined);
+    provider.verifyNumber.mockResolvedValue(undefined);
     usage.increment.mockResolvedValue(undefined);
   });
 
@@ -75,11 +75,12 @@ describe("VerificationService", () => {
       }),
     );
     expect(repository.reserveVerification.mock.calls[0][0].codeHash).toHaveLength(64);
-    expect(twilio.sendVerificationSms).toHaveBeenCalledWith(
+    expect(provider.verifyNumber).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "+14165550123",
         from: "+14165550999",
         code: expect.stringMatching(/^\d{6}$/),
+        method: "SMS",
       }),
     );
     expect(repository.createAudit).toHaveBeenCalledWith(
@@ -99,7 +100,7 @@ describe("VerificationService", () => {
       ConflictException,
     );
     expect(repository.reserveVerification).not.toHaveBeenCalled();
-    expect(twilio.sendVerificationSms).not.toHaveBeenCalled();
+    expect(provider.verifyNumber).not.toHaveBeenCalled();
   });
 
   it("marks verification failed if Twilio rejects OTP delivery", async () => {
@@ -109,7 +110,7 @@ describe("VerificationService", () => {
       phoneNumber: "+14165550999",
       capabilities: { sms: true },
     });
-    twilio.sendVerificationSms.mockRejectedValue(new Error("twilio unavailable"));
+    provider.verifyNumber.mockRejectedValue(new Error("twilio unavailable"));
 
     await expect(service.send(context, "external-1", "SMS")).rejects.toBeInstanceOf(
       ServiceUnavailableException,

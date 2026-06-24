@@ -1,29 +1,47 @@
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { PortRequestService } from "./port-request.service";
 
-const context = { organizationId: "org-1", userId: "user-1", email: "owner@example.com", role: "OWNER" as const };
+const context = {
+  organizationId: "org-1",
+  userId: "user-1",
+  email: "owner@example.com",
+  role: "OWNER" as const,
+};
 
 describe("PortRequestService", () => {
   const prisma = {
     phoneNumber: { findUnique: jest.fn() },
-    portRequest: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
+    portRequest: {
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
     portRequestHistory: { create: jest.fn() },
     auditEvent: { create: jest.fn() },
     emailQueue: { create: jest.fn() },
     agent: { findFirst: jest.fn() },
     $transaction: jest.fn(),
   };
-  const encryption = { encrypt: jest.fn((value: string) => `encrypted:${value}`), decrypt: jest.fn() };
+  const encryption = {
+    encrypt: jest.fn((value: string) => `encrypted:${value}`),
+    decrypt: jest.fn(),
+  };
   const storage = { upload: jest.fn(), delete: jest.fn(), createDownloadUrl: jest.fn() };
-  const twilio = { listPhoneNumbers: jest.fn(), assignNumber: jest.fn() };
+  const provider = { listNumbers: jest.fn(), assignNumber: jest.fn() };
+  const telephony = { resolve: jest.fn(() => provider) };
   const usage = { increment: jest.fn() };
   const service = new PortRequestService(
     prisma as never,
     encryption as never,
     storage as never,
-    twilio as never,
+    telephony as never,
     { submit: jest.fn() } as never,
-    { voiceUrl: jest.fn(() => "https://api/voice"), smsUrl: jest.fn(() => "https://api/sms") } as never,
+    {
+      voiceUrl: jest.fn(() => "https://api/voice"),
+      smsUrl: jest.fn(() => "https://api/sms"),
+    } as never,
     usage as never,
   );
 
@@ -46,7 +64,9 @@ describe("PortRequestService", () => {
 
     expect(encryption.encrypt).toHaveBeenCalledWith("ACC-123");
     expect(result.organizationId).toBe("org-1");
-    expect(usage.increment).toHaveBeenCalledWith(expect.objectContaining({ resourceType: "PORT_REQUESTS" }));
+    expect(usage.increment).toHaveBeenCalledWith(
+      expect.objectContaining({ resourceType: "PORT_REQUESTS" }),
+    );
   });
 
   it("prevents a second active request for the same tenant and number", async () => {
@@ -57,13 +77,17 @@ describe("PortRequestService", () => {
   it("does not expose another tenant's request", async () => {
     prisma.portRequest.findFirst.mockResolvedValue(null);
     await expect(service.get(context, "port-2")).rejects.toBeInstanceOf(NotFoundException);
-    expect(prisma.portRequest.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "port-2", organizationId: "org-1" } }));
+    expect(prisma.portRequest.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "port-2", organizationId: "org-1" } }),
+    );
   });
 
   it("refuses completion until the number exists in Twilio inventory", async () => {
     prisma.portRequest.findUnique.mockResolvedValue(portFixture());
-    twilio.listPhoneNumbers.mockResolvedValue([]);
-    await expect(service.adminUpdate("port-1", { status: "COMPLETED" }, "admin-1")).rejects.toBeInstanceOf(ConflictException);
+    provider.listNumbers.mockResolvedValue([]);
+    await expect(
+      service.adminUpdate("port-1", { status: "COMPLETED" }, "admin-1"),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -85,15 +109,43 @@ function input() {
 
 function portFixture() {
   return {
-    id: "port-1", organizationId: "org-1", phoneNumber: "+14165550100", countryCode: "CA",
-    currentCarrier: "Bell", encryptedAccountNumber: "encrypted", encryptedAccountPin: "encrypted",
-    businessName: "Example Inc", businessAddress: {}, authorizedContactName: "Owner",
-    authorizedContactEmail: "owner@example.com", authorizedContactPhone: "+14165550101",
-    loaDocumentId: "doc-1", status: "SUBMITTED", statusMessage: null, twilioPortRequestId: null,
-    estimatedPortDate: null, submittedAt: new Date(), completedAt: null, rejectedAt: null,
-    cancelledAt: null, assignedAgentId: "agent-1", activatedAt: null, phoneNumberId: null,
-    createdAt: new Date(), updatedAt: new Date(), assignedAgent: { id: "agent-1", name: "Agent", status: "ACTIVE" },
-    loaDocument: { id: "doc-1", originalFileName: "loa.pdf", fileType: "application/pdf", fileSize: 10, storagePath: "path", createdAt: new Date() },
-    phoneRecord: null, history: [], organization: { id: "org-1", name: "Example" },
+    id: "port-1",
+    organizationId: "org-1",
+    phoneNumber: "+14165550100",
+    countryCode: "CA",
+    currentCarrier: "Bell",
+    encryptedAccountNumber: "encrypted",
+    encryptedAccountPin: "encrypted",
+    businessName: "Example Inc",
+    businessAddress: {},
+    authorizedContactName: "Owner",
+    authorizedContactEmail: "owner@example.com",
+    authorizedContactPhone: "+14165550101",
+    loaDocumentId: "doc-1",
+    status: "SUBMITTED",
+    statusMessage: null,
+    twilioPortRequestId: null,
+    estimatedPortDate: null,
+    submittedAt: new Date(),
+    completedAt: null,
+    rejectedAt: null,
+    cancelledAt: null,
+    assignedAgentId: "agent-1",
+    activatedAt: null,
+    phoneNumberId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    assignedAgent: { id: "agent-1", name: "Agent", status: "ACTIVE" },
+    loaDocument: {
+      id: "doc-1",
+      originalFileName: "loa.pdf",
+      fileType: "application/pdf",
+      fileSize: 10,
+      storagePath: "path",
+      createdAt: new Date(),
+    },
+    phoneRecord: null,
+    history: [],
+    organization: { id: "org-1", name: "Example" },
   };
 }

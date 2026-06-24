@@ -10,7 +10,7 @@ import { Prisma } from "../../../generated/prisma";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { BillingService } from "../billing/billing.service";
 import type { TenantContext } from "../tenant/tenant.service";
-import { TwilioService } from "../twilio/twilio.service";
+import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { UsageService } from "../usage/usage.service";
 import type {
   AssignPhoneNumberAgentDto,
@@ -29,7 +29,7 @@ const SUPPORTED_COUNTRIES = new Set(["CA", "US", "GB", "AU"]);
 export class PhoneNumberMarketplaceService {
   constructor(
     private readonly phoneNumbers: PhoneNumberRepository,
-    private readonly twilio: TwilioService,
+    private readonly telephony: TelephonyProviderFactory,
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly routing: CallRoutingService,
     private readonly config: ConfigService,
@@ -42,7 +42,8 @@ export class PhoneNumberMarketplaceService {
     const countryCode = normalizeCountry(query.country);
     const type = query.type ?? "local";
     const pricing = this.pricing(countryCode);
-    const numbers = await this.twilio.searchAvailablePhoneNumbers({
+    const provider = this.telephony.resolve({ organizationCountry: countryCode });
+    const numbers = await provider.searchNumbers({
       countryCode,
       areaCode: query.areaCode,
       contains: query.contains,
@@ -64,7 +65,7 @@ export class PhoneNumberMarketplaceService {
       type,
       data: numbers.map((number) => ({
         phoneNumber: number.phoneNumber,
-        country: number.countryCode ?? countryCode,
+        country: number.countryCode ?? number.country ?? countryCode,
         region: number.region,
         locality: number.locality,
         postalCode: number.postalCode,
@@ -95,7 +96,8 @@ export class PhoneNumberMarketplaceService {
       ? await this.assertAgent(context.organizationId, input.agentId)
       : null;
     const pricing = this.pricing(countryCode);
-    const purchased = await this.twilio.purchasePhoneNumber(phoneNumber, {
+    const provider = this.telephony.resolve({ organizationCountry: countryCode });
+    const purchased = await provider.purchaseNumber(phoneNumber, {
       friendlyName: `Zodo ${phoneNumber}`,
       voiceWebhookUrl: this.webhookUrls.voiceUrl(),
       smsWebhookUrl: this.webhookUrls.smsUrl(),
@@ -112,13 +114,14 @@ export class PhoneNumberMarketplaceService {
       twilioSid: purchased.providerSid,
       voiceWebhookUrl: this.webhookUrls.voiceUrl(),
       smsWebhookUrl: this.webhookUrls.smsUrl(),
-      purchaseSource: "TWILIO",
+      purchaseSource: provider.name === "TWILIO" ? "TWILIO" : "EXTERNAL",
       monthlyCost: pricing.customerPrice,
       providerCost: pricing.providerCost,
       customerPrice: pricing.customerPrice,
       profitMargin: pricing.profitMargin,
       isPurchased: true,
       purchasedAt: new Date(),
+      provider: provider.name,
     });
 
     if (agent) {
@@ -131,7 +134,7 @@ export class PhoneNumberMarketplaceService {
       idempotencyKey: `phone-number:purchase:${record.id}`,
       metadata: {
         phoneNumberId: record.id,
-        purchaseSource: "TWILIO",
+        purchaseSource: provider.name,
         monthlyCost: pricing.customerPrice,
         providerCost: pricing.providerCost,
         customerPrice: pricing.customerPrice,
@@ -142,6 +145,7 @@ export class PhoneNumberMarketplaceService {
     await this.audit(context, "phone_number.purchased", record.id, {
       phoneNumber: record.phoneNumber,
       agentId: agent?.id,
+      provider: provider.name,
       providerCost: pricing.providerCost,
       customerPrice: pricing.customerPrice,
       profitMargin: pricing.profitMargin,
@@ -158,7 +162,7 @@ export class PhoneNumberMarketplaceService {
     if (!phoneNumber.twilioSid) {
       throw new BadRequestException("Phone number does not have a Twilio SID.");
     }
-    await this.twilio.releaseNumber(phoneNumber.twilioSid);
+    await this.telephony.byName(phoneNumber.provider).releaseNumber(phoneNumber.twilioSid);
     const released = await this.phoneNumbers.markReleased(context.organizationId, phoneNumberId);
     this.routing.invalidate(phoneNumber.phoneNumber);
     await this.usage?.decrement({
@@ -169,7 +173,8 @@ export class PhoneNumberMarketplaceService {
     });
     await this.audit(context, "phone_number.released", phoneNumber.id, {
       phoneNumber: phoneNumber.phoneNumber,
-      twilioSid: phoneNumber.twilioSid,
+      provider: phoneNumber.provider,
+      providerSid: phoneNumber.twilioSid,
     });
     await this.billing?.schedulePhoneNumberAddonSync(context.organizationId);
     return toPhoneNumberResponse(released);
@@ -183,7 +188,7 @@ export class PhoneNumberMarketplaceService {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     const agent = await this.assertAgent(context.organizationId, input.agentId);
     if (phoneNumber.twilioSid) {
-      await this.twilio.assignNumber(phoneNumber.twilioSid, {
+      await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(),
         smsWebhookUrl: this.webhookUrls.smsUrl(),
       });
@@ -202,7 +207,7 @@ export class PhoneNumberMarketplaceService {
   async activate(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     if (phoneNumber.twilioSid) {
-      await this.twilio.assignNumber(phoneNumber.twilioSid, {
+      await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(),
         smsWebhookUrl: this.webhookUrls.smsUrl(),
       });

@@ -9,7 +9,14 @@ describe("RealtimeGateway reliability", () => {
   const agentContext = {
     load: jest.fn(),
     memoryInstructions: jest.fn().mockResolvedValue(""),
-    memoryBundle: jest.fn().mockResolvedValue({ instructions: "", customerMemory: null, greetingInstructions: null, greetingDecision: null }),
+    memoryBundle: jest
+      .fn()
+      .mockResolvedValue({
+        instructions: "",
+        customerMemory: null,
+        greetingInstructions: null,
+        greetingDecision: null,
+      }),
     recordMemoryPromptInjection: jest.fn().mockResolvedValue(undefined),
   };
   const connections = {
@@ -31,9 +38,10 @@ describe("RealtimeGateway reliability", () => {
     process: jest.fn(),
     clear: jest.fn(),
   };
-  const twilio = {
-    endCallWithMessage: jest.fn().mockResolvedValue(undefined),
+  const provider = {
+    endCall: jest.fn().mockResolvedValue(undefined),
   };
+  const telephony = { resolve: jest.fn(() => provider) };
   const toolRegistry = {
     availableForModel: jest.fn().mockResolvedValue([]),
     registerRealtimeTools: jest.fn((tools: unknown[]) => tools),
@@ -54,7 +62,7 @@ describe("RealtimeGateway reliability", () => {
     sessions as never,
     audioBridge as never,
     events as never,
-    twilio as never,
+    telephony as never,
     toolRegistry as never,
     knowledge as never,
     metrics as never,
@@ -65,7 +73,12 @@ describe("RealtimeGateway reliability", () => {
     connections.connect.mockResolvedValue({ cold: false });
     connections.sendAudio.mockReturnValue(true);
     agentContext.memoryInstructions.mockResolvedValue("");
-    agentContext.memoryBundle.mockResolvedValue({ instructions: "", customerMemory: null, greetingInstructions: null, greetingDecision: null });
+    agentContext.memoryBundle.mockResolvedValue({
+      instructions: "",
+      customerMemory: null,
+      greetingInstructions: null,
+      greetingDecision: null,
+    });
     toolRegistry.availableForModel.mockResolvedValue([]);
     toolRegistry.registerRealtimeTools.mockImplementation((tools: unknown[]) => tools);
     knowledge.startupContext.mockResolvedValue({ text: "", warm: true });
@@ -134,10 +147,9 @@ describe("RealtimeGateway reliability", () => {
     await failConnection?.("OpenAI disconnected");
     await failConnection?.("duplicate failure");
 
-    expect(twilio.endCallWithMessage).toHaveBeenCalledWith(
-      "CAFAIL",
-      "We're experiencing technical difficulties. Please try again later.",
-    );
+    expect(provider.endCall).toHaveBeenCalledWith("CAFAIL", {
+      message: "We're experiencing technical difficulties. Please try again later.",
+    });
     expect(sessions.failed).toHaveBeenCalledTimes(1);
     expect(sessions.failed).toHaveBeenCalledWith(
       "realtime-fail",

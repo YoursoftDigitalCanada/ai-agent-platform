@@ -6,6 +6,7 @@ import { RealtimeModule } from "../realtime/realtime.module";
 import { RecordingModule } from "../recording/recording.module";
 import { TranscriptionModule } from "../transcription/transcription.module";
 import { TwilioModule } from "../twilio/twilio.module";
+import { TelephonyModule } from "../telephony/telephony.module";
 import { CallController } from "./call.controller";
 import { CallRoutingService } from "./call-routing.service";
 import { CallAnalyticsService } from "./call-analytics.service";
@@ -38,6 +39,7 @@ import { AutomationModule } from "../automation/automation.module";
     AuthModule,
     TenantModule,
     TwilioModule,
+    TelephonyModule,
     MediaStreamModule,
     RealtimeModule,
     RecordingModule,

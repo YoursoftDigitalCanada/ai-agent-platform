@@ -8,12 +8,12 @@ export interface SendSmsProviderInput {
 }
 
 export interface SendSmsProviderResult {
-  provider: "TWILIO";
+  provider: "TWILIO" | "EXOTEL";
   providerMessageId: string;
   status: string;
 }
 
 export interface SMSProvider {
-  readonly name: "TWILIO";
+  readonly name: "TWILIO" | "EXOTEL";
   send(input: SendSmsProviderInput): Promise<SendSmsProviderResult>;
 }

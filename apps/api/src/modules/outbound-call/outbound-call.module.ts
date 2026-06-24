@@ -4,7 +4,7 @@ import { AuthModule } from "../auth/auth.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
 import { CustomerModule } from "../customer/customer.module";
 import { TenantModule } from "../tenant/tenant.module";
-import { TwilioModule } from "../twilio/twilio.module";
+import { TelephonyModule } from "../telephony/telephony.module";
 import { UsageModule } from "../usage/usage.module";
 import { OutboundCallController } from "./outbound-call.controller";
 import { OutboundCallProvider } from "./outbound-call.provider";
@@ -15,7 +15,7 @@ import { TwilioOutboundCallProvider } from "./twilio-outbound-call.provider";
   imports: [
     AuthModule,
     TenantModule,
-    TwilioModule,
+    TelephonyModule,
     CustomerModule,
     CustomerTimelineModule,
     UsageModule,

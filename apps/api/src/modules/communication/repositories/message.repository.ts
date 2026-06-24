@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type {
   CommunicationDirection,
+  CommunicationProvider,
   CommunicationStatus,
   Prisma,
 } from "../../../../generated/prisma";
@@ -19,9 +20,10 @@ export class MessageRepository {
     status?: CommunicationStatus;
     providerMessageId?: string;
     metadata?: Prisma.InputJsonValue;
+    provider?: CommunicationProvider;
   }) {
     return this.prisma.communicationMessage.create({
-      data: { provider: "TWILIO", status: input.status ?? "QUEUED", ...input },
+      data: { ...input, provider: input.provider ?? "TWILIO", status: input.status ?? "QUEUED" },
       include: { thread: { include: { contact: true } } },
     });
   }
@@ -78,10 +80,21 @@ export class MessageRepository {
     });
   }
 
-  markSent(organizationId: string, id: string, providerMessageId: string) {
+  markSent(
+    organizationId: string,
+    id: string,
+    providerMessageId: string,
+    provider?: CommunicationProvider,
+  ) {
     return this.prisma.communicationMessage.update({
       where: { id, organizationId },
-      data: { status: "SENT", providerMessageId, sentAt: new Date(), failedAt: null },
+      data: {
+        status: "SENT",
+        providerMessageId,
+        provider,
+        sentAt: new Date(),
+        failedAt: null,
+      },
     });
   }
 

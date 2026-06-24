@@ -490,6 +490,7 @@ enum CommunicationDirection {
 
 enum CommunicationProvider {
   TWILIO
+  EXOTEL
 }
 
 enum CommunicationStatus {
@@ -535,6 +536,7 @@ enum PhoneNumberStatus {
 
 enum PhoneNumberProvider {
   TWILIO
+  EXOTEL
 }
 
 enum PurchaseSource {
@@ -2552,29 +2554,29 @@ model Lead {
 }
 
 model LeadImport {
-  id             String                      @id @default(uuid())
+  id             String           @id @default(uuid())
   organizationId String
   createdBy      String?
   fileName       String
-  fileSizeBytes  Int                         @default(0)
-  status         LeadImportStatus            @default(PENDING)
-  mapping        Json                        @default("{}")
-  previewRows    Json                        @default("[]")
-  failedRows     Json                        @default("[]")
-  duplicateRows  Json                        @default("[]")
-  importOptions  Json                        @default("{}")
-  rowsFound      Int                         @default(0)
-  rowsValid      Int                         @default(0)
-  rowsInvalid    Int                         @default(0)
-  rowsDuplicate  Int                         @default(0)
-  rowsProcessed  Int                         @default(0)
-  rowsImported   Int                         @default(0)
-  rowsFailed     Int                         @default(0)
-  duplicates     Int                         @default(0)
+  fileSizeBytes  Int              @default(0)
+  status         LeadImportStatus @default(PENDING)
+  mapping        Json             @default("{}")
+  previewRows    Json             @default("[]")
+  failedRows     Json             @default("[]")
+  duplicateRows  Json             @default("[]")
+  importOptions  Json             @default("{}")
+  rowsFound      Int              @default(0)
+  rowsValid      Int              @default(0)
+  rowsInvalid    Int              @default(0)
+  rowsDuplicate  Int              @default(0)
+  rowsProcessed  Int              @default(0)
+  rowsImported   Int              @default(0)
+  rowsFailed     Int              @default(0)
+  duplicates     Int              @default(0)
   campaignId     String?
-  failureReason  String?                     @db.Text
-  createdAt      DateTime                    @default(now())
-  updatedAt      DateTime                    @updatedAt
+  failureReason  String?          @db.Text
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
   completedAt    DateTime?
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

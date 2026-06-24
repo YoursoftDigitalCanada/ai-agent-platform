@@ -34,7 +34,8 @@ export type RealtimeMetricName =
   | "barge_in_clear_ms"
   | "total_first_response_ms"
   | "total_first_response_cold_ms"
-  | "total_first_response_warm_ms";
+  | "total_first_response_warm_ms"
+  | "telephony_provider_health_ms";
 
 export interface MetricSummary {
   count: number;

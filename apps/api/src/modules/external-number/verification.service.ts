@@ -9,7 +9,7 @@ import { ConfigService } from "@nestjs/config";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { ExternalNumberVerificationMethod } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
-import { TwilioService } from "../twilio/twilio.service";
+import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { UsageService } from "../usage/usage.service";
 import { ExternalNumberRepository } from "./external-number.repository";
 
@@ -20,7 +20,7 @@ const MAX_ATTEMPTS = 5;
 export class VerificationService {
   constructor(
     private readonly repository: ExternalNumberRepository,
-    private readonly twilio: TwilioService,
+    private readonly telephony: TelephonyProviderFactory,
     private readonly config: ConfigService,
     private readonly usage: UsageService,
   ) {}
@@ -52,16 +52,18 @@ export class VerificationService {
     });
     try {
       if (deliveryMethod === "SMS") {
-        await this.twilio.sendVerificationSms({
+        await this.telephony.resolve({ organizationCountry: record.countryCode }).verifyNumber({
           to: record.phoneNumber,
           from: sender.phoneNumber,
           code,
+          method: "SMS",
         });
       } else {
-        await this.twilio.sendVerificationCall({
+        await this.telephony.resolve({ organizationCountry: record.countryCode }).verifyNumber({
           to: record.phoneNumber,
           from: sender.phoneNumber,
           code,
+          method: "VOICE",
         });
       }
     } catch (error) {

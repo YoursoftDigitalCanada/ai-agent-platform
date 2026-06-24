@@ -3,7 +3,7 @@ import { AuthModule } from "../auth/auth.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { CommunicationThreadRepository } from "./repositories/communication-thread.repository";
-import { TwilioModule } from "../twilio/twilio.module";
+import { TelephonyModule } from "../telephony/telephony.module";
 import { CommunicationController } from "./communication.controller";
 import { CommunicationWebhookController } from "./communication-webhook.controller";
 import { CommunicationService } from "./communication.service";
@@ -20,7 +20,15 @@ import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.m
 import { AutomationModule } from "../automation/automation.module";
 
 @Module({
-  imports: [AuthModule, TenantModule, TwilioModule, BillingModule, CustomerModule, CustomerTimelineModule, forwardRef(() => AutomationModule)],
+  imports: [
+    AuthModule,
+    TenantModule,
+    TelephonyModule,
+    BillingModule,
+    CustomerModule,
+    CustomerTimelineModule,
+    forwardRef(() => AutomationModule),
+  ],
   controllers: [CommunicationController, CommunicationWebhookController],
   providers: [
     CommunicationThreadRepository,

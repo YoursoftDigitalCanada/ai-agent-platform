@@ -1,39 +1,25 @@
 import { TwilioSMSProvider } from "./twilio-sms.provider";
 
 describe("TwilioSMSProvider", () => {
-  const originalFetch = global.fetch;
-
-  afterEach(() => {
-    global.fetch = originalFetch;
-    jest.restoreAllMocks();
-  });
-
-  it("sends through the Twilio Messages API and returns the provider SID", async () => {
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: jest.fn().mockResolvedValue({ sid: "SM123", status: "queued" }),
-    }) as never;
+  it("routes SMS through the platform telephony provider", async () => {
+    const sendSms = jest.fn().mockResolvedValue({
+      provider: "TWILIO",
+      providerMessageId: "SM123",
+      status: "queued",
+    });
     const provider = new TwilioSMSProvider({
-      get: jest.fn(
-        (key: string) =>
-          ({
-            "twilio.accountSid": "AC123",
-            "twilio.authToken": "secret",
-          })[key],
-      ),
+      resolve: jest.fn(() => ({ sendSms })),
     } as never);
 
-    const result = await provider.send({
+    const input = {
       to: "+14165550100",
       from: "+14165550999",
       body: "Hello",
       statusCallbackUrl: "https://agent.example.com/status",
-    });
+    };
+    const result = await provider.send(input);
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      "https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json",
-      expect.objectContaining({ method: "POST", body: expect.any(URLSearchParams) }),
-    );
-    expect(result.providerMessageId).toBe("SM123");
+    expect(sendSms).toHaveBeenCalledWith(input);
+    expect(result).toEqual({ provider: "TWILIO", providerMessageId: "SM123", status: "queued" });
   });
 });

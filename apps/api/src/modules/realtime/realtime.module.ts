@@ -7,7 +7,7 @@ import { RagModule } from "../rag/rag.module";
 import { RecordingModule } from "../recording/recording.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { ToolModule } from "../tool/tool.module";
-import { TwilioModule } from "../twilio/twilio.module";
+import { TelephonyModule } from "../telephony/telephony.module";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
@@ -27,7 +27,7 @@ import { BillingModule } from "../billing/billing.module";
     TenantModule,
     RagModule,
     MemoryModule,
-    TwilioModule,
+    TelephonyModule,
     RecordingModule,
     ToolModule,
     BillingModule,

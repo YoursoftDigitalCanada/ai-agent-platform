@@ -66,6 +66,9 @@ export const adminApi = {
   performance() {
     return adminRequest<PerformanceAuditReport>("/admin/performance");
   },
+  providers() {
+    return adminRequest<TelephonyProvidersReport>("/admin/providers");
+  },
   patch(path: string, body: unknown) {
     return adminRequest<unknown>(path, { method: "PATCH", body: JSON.stringify(body) });
   },
@@ -134,6 +137,19 @@ export interface PerformanceAuditReport {
   }>;
   bottlenecks: string[];
   knownLimitations: string[];
+}
+
+export interface TelephonyProvidersReport {
+  generatedAt: string;
+  data: Array<{
+    provider: "TWILIO" | "EXOTEL";
+    configured: boolean;
+    healthy: boolean;
+    latencyMs: number;
+    status?: string | null;
+    accountSid?: string | null;
+    error?: string | null;
+  }>;
 }
 
 async function readError(response: Response) {

@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
-import { TwilioService } from "../twilio/twilio.service";
+import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { ToolRegistryService } from "../tool/tool-registry.service";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
@@ -26,7 +26,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     private readonly sessions: RealtimeSessionService,
     private readonly audioBridge: RealtimeAudioBridge,
     private readonly events: RealtimeEventProcessor,
-    private readonly twilio: TwilioService,
+    private readonly telephony: TelephonyProviderFactory,
     private readonly toolRegistry: ToolRegistryService,
     private readonly knowledge: RealtimeKnowledgeService,
     private readonly metrics: RealtimeMetricsService,
@@ -159,11 +159,13 @@ export class RealtimeGateway implements OnModuleDestroy {
       });
       connection.ready = true;
       if (memoryBundle.customerMemory?.recognized) {
-        void this.agentContext.recordMemoryPromptInjection(
-          context,
-          memoryBundle.customerMemory.customer.id,
-          Boolean(memoryBundle.greetingDecision?.personalized),
-        ).catch(() => undefined);
+        void this.agentContext
+          .recordMemoryPromptInjection(
+            context,
+            memoryBundle.customerMemory.customer.id,
+            Boolean(memoryBundle.greetingDecision?.personalized),
+          )
+          .catch(() => undefined);
       }
       const hasBufferedCallerAudio = connection.startupAudio.length > 0;
       for (const payload of connection.startupAudio.splice(0)) {
@@ -174,7 +176,10 @@ export class RealtimeGateway implements OnModuleDestroy {
           type: "response.create",
           response: {
             output_modalities: ["audio"],
-            instructions: buildGreetingInstructions(context.language, memoryBundle.greetingInstructions),
+            instructions: buildGreetingInstructions(
+              context.language,
+              memoryBundle.greetingInstructions,
+            ),
           },
         });
       } else {
@@ -221,10 +226,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       return;
     }
     const gapMs = this.config.get<number>("openai.realtimeInputGapFillMs") ?? 500;
-    connection.inputGapTimer = setTimeout(
-      () => this.handleInputGap(connection),
-      delayMs ?? gapMs,
-    );
+    connection.inputGapTimer = setTimeout(() => this.handleInputGap(connection), delayMs ?? gapMs);
     connection.inputGapTimer.unref?.();
   }
 
@@ -308,10 +310,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     try {
       if (notifyCaller) {
         try {
-          await this.twilio.endCallWithMessage(
-            connection.callSid,
-            "We're experiencing technical difficulties. Please try again later.",
-          );
+          await this.telephony
+            .resolve()
+            .endCall(connection.callSid, {
+              message: "We're experiencing technical difficulties. Please try again later.",
+            });
         } catch (error) {
           this.logger.error(`Unable to deliver Twilio fallback: ${readError(error)}`);
         }
@@ -346,7 +349,11 @@ function pcmuDurationMs(base64Payload: string): number {
 function buildInstructions(
   systemPrompt: string,
   language: string,
-  context: { callDirection?: string; outboundReasonType?: string | null; outboundReasonDescription?: string | null },
+  context: {
+    callDirection?: string;
+    outboundReasonType?: string | null;
+    outboundReasonDescription?: string | null;
+  },
   memory: string,
   startupKnowledge: string,
 ) {

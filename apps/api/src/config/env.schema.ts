@@ -22,6 +22,16 @@ const envSchema = z.object({
   TWILIO_API_KEY: z.string().optional().default(""),
   TWILIO_API_SECRET: z.string().optional().default(""),
   TWILIO_PHONE_NUMBER: z.string().optional().default(""),
+  TELEPHONY_DEFAULT_PROVIDER: z.enum(["TWILIO", "EXOTEL"]).default("TWILIO"),
+  TELEPHONY_PROVIDER_CA: z.enum(["TWILIO", "EXOTEL"]).optional(),
+  TELEPHONY_PROVIDER_IN: z.enum(["TWILIO", "EXOTEL"]).optional(),
+  TELEPHONY_PROVIDER_US: z.enum(["TWILIO", "EXOTEL"]).optional(),
+  TELEPHONY_PROVIDER_GB: z.enum(["TWILIO", "EXOTEL"]).optional(),
+  TELEPHONY_PROVIDER_AU: z.enum(["TWILIO", "EXOTEL"]).optional(),
+  EXOTEL_ACCOUNT_SID: z.string().optional().default(""),
+  EXOTEL_API_KEY: z.string().optional().default(""),
+  EXOTEL_API_TOKEN: z.string().optional().default(""),
+  EXOTEL_SUBDOMAIN: z.string().optional().default("api.exotel.com"),
   EXTERNAL_NUMBER_OTP_SECRET: z.string().min(16).optional().or(z.literal("")).default(""),
   VOICE_WEBHOOK_BASE_URL: z
     .preprocess((value) => (value === "" ? undefined : value), z.string().url().optional())
@@ -128,6 +138,22 @@ export const envConfig = () => {
       apiKey: env.TWILIO_API_KEY,
       apiSecret: env.TWILIO_API_SECRET,
       phoneNumber: env.TWILIO_PHONE_NUMBER,
+    },
+    telephony: {
+      defaultProvider: env.TELEPHONY_DEFAULT_PROVIDER,
+      providers: {
+        CA: env.TELEPHONY_PROVIDER_CA,
+        IN: env.TELEPHONY_PROVIDER_IN,
+        US: env.TELEPHONY_PROVIDER_US,
+        GB: env.TELEPHONY_PROVIDER_GB,
+        AU: env.TELEPHONY_PROVIDER_AU,
+      },
+    },
+    exotel: {
+      accountSid: env.EXOTEL_ACCOUNT_SID,
+      apiKey: env.EXOTEL_API_KEY,
+      apiToken: env.EXOTEL_API_TOKEN,
+      subdomain: env.EXOTEL_SUBDOMAIN,
     },
     externalNumber: {
       otpSecret: env.EXTERNAL_NUMBER_OTP_SECRET || env.JWT_ACCESS_SECRET,

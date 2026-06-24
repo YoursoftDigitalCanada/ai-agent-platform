@@ -13,7 +13,7 @@ describe("PhoneNumberMarketplaceService", () => {
 
   it("searches supported Twilio inventory and includes markup pricing", async () => {
     const deps = createDependencies();
-    deps.twilio.searchAvailablePhoneNumbers.mockResolvedValue([
+    deps.telephonyProvider.searchNumbers.mockResolvedValue([
       {
         phoneNumber: "+14165551234",
         friendlyName: null,
@@ -28,7 +28,7 @@ describe("PhoneNumberMarketplaceService", () => {
 
     const result = await service.search(context, { country: "CA", areaCode: "416" });
 
-    expect(deps.twilio.searchAvailablePhoneNumbers).toHaveBeenCalledWith(
+    expect(deps.telephonyProvider.searchNumbers).toHaveBeenCalledWith(
       expect.objectContaining({ countryCode: "CA", areaCode: "416", type: "local" }),
     );
     expect(result.data[0]).toEqual(
@@ -56,12 +56,13 @@ describe("PhoneNumberMarketplaceService", () => {
     await expect(
       service.purchase(context, { phoneNumber: "+14165551234", country: "CA" }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(deps.twilio.purchasePhoneNumber).not.toHaveBeenCalled();
+    expect(deps.telephonyProvider.purchaseNumber).not.toHaveBeenCalled();
   });
 
   it("purchases, stores, assigns webhooks, counts usage, and audits", async () => {
     const deps = createDependencies();
-    deps.twilio.purchasePhoneNumber.mockResolvedValue({
+    deps.telephonyProvider.purchaseNumber.mockResolvedValue({
+      provider: "TWILIO",
       providerSid: "PN456",
       phoneNumber: "+14165559876",
       friendlyName: "Purchased",
@@ -77,7 +78,7 @@ describe("PhoneNumberMarketplaceService", () => {
     const result = await service.purchase(context, { phoneNumber: "+14165559876", country: "CA" });
 
     expect(deps.billing.assertPhoneNumberPurchase).toHaveBeenCalledWith("org-1");
-    expect(deps.twilio.purchasePhoneNumber).toHaveBeenCalledWith("+14165559876", {
+    expect(deps.telephonyProvider.purchaseNumber).toHaveBeenCalledWith("+14165559876", {
       friendlyName: "Zodo +14165559876",
       voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
       smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
@@ -125,7 +126,7 @@ describe("PhoneNumberMarketplaceService", () => {
 
     const result = await service.assignAgent(context, "phone-1", { agentId: "agent-b" });
 
-    expect(deps.twilio.assignNumber).toHaveBeenCalledWith("PN123", {
+    expect(deps.telephonyProvider.assignNumber).toHaveBeenCalledWith("PN123", {
       voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
       smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
     });
@@ -142,7 +143,7 @@ describe("PhoneNumberMarketplaceService", () => {
 
     const result = await service.release(context, "phone-1");
 
-    expect(deps.twilio.releaseNumber).toHaveBeenCalledWith("PN123");
+    expect(deps.telephonyProvider.releaseNumber).toHaveBeenCalledWith("PN123");
     expect(deps.phoneNumbers.markReleased).toHaveBeenCalledWith("org-1", "phone-1");
     expect(deps.usage.decrement).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: "org-1", resourceType: "PHONE_NUMBERS" }),
@@ -155,7 +156,7 @@ describe("PhoneNumberMarketplaceService", () => {
 function createService(deps: ReturnType<typeof createDependencies>) {
   return new PhoneNumberMarketplaceService(
     deps.phoneNumbers as never,
-    deps.twilio as never,
+    deps.telephony as never,
     deps.webhookUrls as never,
     deps.routing as never,
     deps.config as never,
@@ -177,9 +178,10 @@ function createDependencies() {
       markReleased: jest.fn(),
       createAuditEvent: jest.fn().mockResolvedValue({}),
     },
-    twilio: {
-      searchAvailablePhoneNumbers: jest.fn(),
-      purchasePhoneNumber: jest.fn(),
+    telephonyProvider: {
+      name: "TWILIO",
+      searchNumbers: jest.fn(),
+      purchaseNumber: jest.fn(),
       assignNumber: jest.fn(),
       releaseNumber: jest.fn(),
     },
@@ -194,6 +196,12 @@ function createDependencies() {
     billing: {
       assertPhoneNumberPurchase: jest.fn(),
       schedulePhoneNumberAddonSync: jest.fn(),
+    },
+    get telephony() {
+      return {
+        resolve: jest.fn(() => this.telephonyProvider),
+        byName: jest.fn(() => this.telephonyProvider),
+      };
     },
   };
 }

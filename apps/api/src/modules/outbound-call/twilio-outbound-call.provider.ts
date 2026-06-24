@@ -1,19 +1,19 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { TwilioService } from "../twilio/twilio.service";
+import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { OutboundCallProvider, StartOutboundCallInput } from "./outbound-call.provider";
 
 @Injectable()
 export class TwilioOutboundCallProvider extends OutboundCallProvider {
   constructor(
     private readonly config: ConfigService,
-    private readonly twilio: TwilioService,
+    private readonly telephony: TelephonyProviderFactory,
   ) {
     super();
   }
 
   startCall(input: StartOutboundCallInput) {
-    return this.twilio.startOutboundCall({
+    return this.telephony.resolve().createOutboundCall({
       to: input.to,
       from: input.from,
       voiceUrl: `${this.baseUrl}/api/v1/webhooks/twilio/voice`,
@@ -22,7 +22,7 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
   }
 
   cancelCall(providerCallSid: string) {
-    return this.twilio.cancelOutboundCall(providerCallSid);
+    return this.telephony.resolve().endCall(providerCallSid, { status: "canceled" });
   }
 
   leaveVoicemailOrHangUp(input: {
@@ -34,7 +34,7 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
       input.mode === "LEAVE_MESSAGE"
         ? input.message
         : "Sorry we missed you. We will try again later.";
-    return this.twilio.endCallWithMessage(input.providerCallSid, message);
+    return this.telephony.resolve().endCall(input.providerCallSid, { message });
   }
 
   private get statusCallbackUrl() {

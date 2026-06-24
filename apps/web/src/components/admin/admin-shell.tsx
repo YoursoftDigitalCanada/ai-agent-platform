@@ -14,6 +14,7 @@ import {
   PhoneCall,
   PhoneForwarded,
   Receipt,
+  RadioTower,
   Search,
   ShieldCheck,
   Sparkles,
@@ -29,6 +30,7 @@ import { useAdminAuthStore } from "@/store/admin-auth-store";
 const nav = [
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
   { href: "/admin/performance", label: "Performance", icon: Activity },
+  { href: "/admin/providers", label: "Providers", icon: RadioTower },
   { href: "/admin/organizations", label: "Organizations", icon: Building2 },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/customers", label: "Customers", icon: Users },

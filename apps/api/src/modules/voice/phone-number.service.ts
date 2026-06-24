@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { PhoneNumberStatus, Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
-import { TwilioService } from "../twilio/twilio.service";
+import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import type { AssignPhoneNumberAgentDto, ListPhoneNumbersQueryDto } from "./dto/phone-number.dto";
 import { normalizeE164 } from "./e164";
 import { PhoneNumberRepository } from "./repositories/phone-number.repository";
@@ -14,7 +14,7 @@ import { UsageService } from "../usage/usage.service";
 export class PhoneNumberService {
   constructor(
     private readonly phoneNumbers: PhoneNumberRepository,
-    private readonly twilio: TwilioService,
+    private readonly telephony: TelephonyProviderFactory,
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly routing: CallRoutingService,
     @Optional() private readonly gates?: FeatureGateService,
@@ -22,9 +22,10 @@ export class PhoneNumberService {
   ) {}
 
   async sync(context: TenantContext) {
-    const numbers = await this.twilio.listPhoneNumbers();
+    const provider = this.telephony.resolve();
+    const allNumbers = await provider.listNumbers();
     const existingNumbers = await Promise.all(
-      numbers.map((number) =>
+      allNumbers.map((number) =>
         this.phoneNumbers.findByPhoneNumber(normalizeE164(number.phoneNumber)),
       ),
     );
@@ -38,7 +39,7 @@ export class PhoneNumberService {
       await this.gates?.assertAvailable(context.organizationId, "phoneNumbers", newNumberCount);
     }
     const synced = await Promise.all(
-      numbers.map(async (number) => {
+      allNumbers.map(async (number) => {
         const phoneNumber = normalizeE164(number.phoneNumber);
         return this.phoneNumbers.upsertFromProvider({
           organizationId: context.organizationId,
@@ -49,10 +50,11 @@ export class PhoneNumberService {
           twilioSid: number.providerSid,
           voiceWebhookUrl: this.webhookUrls.voiceUrl(),
           smsWebhookUrl: this.webhookUrls.smsUrl(),
+          provider: number.provider,
         });
       }),
     );
-    numbers.forEach((number) => this.routing.invalidate(number.phoneNumber));
+    allNumbers.forEach((number) => this.routing.invalidate(number.phoneNumber));
     if (this.usage)
       await Promise.all(
         synced.flatMap((phoneNumber, index) =>
@@ -69,7 +71,7 @@ export class PhoneNumberService {
       );
 
     await this.audit(context, "phone_number.synced", undefined, {
-      provider: "TWILIO",
+      provider: provider.name,
       count: synced.length,
     });
 
@@ -115,7 +117,7 @@ export class PhoneNumberService {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     const agent = await this.assertAgent(context.organizationId, input.agentId);
     if (phoneNumber.twilioSid) {
-      await this.twilio.assignNumber(phoneNumber.twilioSid, {
+      await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(),
         smsWebhookUrl: this.webhookUrls.smsUrl(),
       });
@@ -152,7 +154,7 @@ export class PhoneNumberService {
   async disable(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     if (phoneNumber.twilioSid) {
-      await this.twilio.removeNumber(phoneNumber.twilioSid);
+      await this.telephony.byName(phoneNumber.provider).disableNumber(phoneNumber.twilioSid);
     }
     await this.phoneNumbers.updateStatus(context.organizationId, phoneNumberId, "INACTIVE");
     this.routing.invalidate(phoneNumber.phoneNumber);

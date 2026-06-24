@@ -62,6 +62,15 @@ interface TwilioMessageResponse {
 interface TwilioCallResponse {
   sid: string;
   status?: string;
+  duration?: string | null;
+}
+
+interface TwilioRecordingResponse {
+  sid: string;
+  call_sid: string;
+  status?: string;
+  duration?: string | null;
+  uri?: string | null;
 }
 
 @Injectable()
@@ -212,13 +221,19 @@ export class TwilioService implements TelephonyProvider {
   }
 
   async sendVerificationSms(input: { to: string; from: string; code: string }) {
+    return this.sendSms({
+      to: input.to,
+      from: input.from,
+      body: `Your Zodo phone verification code is ${input.code}. It expires in 10 minutes.`,
+    });
+  }
+
+  async sendSms(input: { to: string; from: string; body: string; statusCallbackUrl?: string }) {
     const body = new URLSearchParams();
     body.set("To", input.to);
     body.set("From", input.from);
-    body.set(
-      "Body",
-      `Your Zodo phone verification code is ${input.code}. It expires in 10 minutes.`,
-    );
+    body.set("Body", input.body);
+    if (input.statusCallbackUrl) body.set("StatusCallback", input.statusCallbackUrl);
     const result = await this.request<TwilioMessageResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Messages.json`,
       { method: "POST", body },
@@ -271,6 +286,46 @@ export class TwilioService implements TelephonyProvider {
       complete.set("Status", "completed");
       await this.request<TwilioCallResponse>(path, { method: "POST", body: complete });
     }
+  }
+
+  async completeCall(callSid: string): Promise<void> {
+    const body = new URLSearchParams();
+    body.set("Status", "completed");
+    await this.request<TwilioCallResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Calls/${encodeURIComponent(callSid)}.json`,
+      { method: "POST", body },
+    );
+  }
+
+  async getCall(callSid: string) {
+    const call = await this.request<TwilioCallResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Calls/${encodeURIComponent(callSid)}.json`,
+    );
+    return {
+      providerCallSid: call.sid,
+      status: call.status ?? "unknown",
+      durationSeconds: numberOrNull(call.duration),
+    };
+  }
+
+  async getRecording(recordingSid: string) {
+    const recording = await this.request<TwilioRecordingResponse>(
+      `/2010-04-01/Accounts/${this.accountSid}/Recordings/${encodeURIComponent(recordingSid)}.json`,
+    );
+    return {
+      providerRecordingSid: recording.sid,
+      callSid: recording.call_sid,
+      status: recording.status ?? "unknown",
+      durationSeconds: numberOrNull(recording.duration),
+      mediaUrl: recording.uri
+        ? `https://api.twilio.com${recording.uri.replace(/\.json$/, ".mp3")}`
+        : null,
+    };
+  }
+
+  async lookupPhoneNumber(phoneNumber: string): Promise<TelephonyPhoneNumber | null> {
+    const numbers = await this.listPhoneNumbers();
+    return numbers.find((number) => number.phoneNumber === phoneNumber) ?? null;
   }
 
   private async request<T = unknown>(
@@ -387,4 +442,10 @@ function escapeXml(value: string): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
+}
+
+function numberOrNull(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }

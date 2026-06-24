@@ -29,24 +29,22 @@ describe("MessageDeliveryService", () => {
     expect(provider.send).toHaveBeenCalledWith(
       expect.objectContaining({ to: "+14165550100", from: "+14165550999" }),
     );
-    expect(messages.markSent).toHaveBeenCalledWith("org-1", "message-1", "SM123");
+    expect(messages.markSent).toHaveBeenCalledWith("org-1", "message-1", "SM123", "TWILIO");
   });
 
   it("records FOLLOW_UP_SENT only after Twilio accepts an automated SMS", async () => {
     const messages = {
-      findScoped: jest
-        .fn()
-        .mockResolvedValue({
-          id: "message-1",
-          status: "QUEUED",
-          phone: "+14165550100",
-          body: "Follow up",
-          metadata: {
-            automationExecutionId: "execution-1",
-            followUpReason: "Customer missed appointment.",
-          },
-          thread: { contactId: "contact-1" },
-        }),
+      findScoped: jest.fn().mockResolvedValue({
+        id: "message-1",
+        status: "QUEUED",
+        phone: "+14165550100",
+        body: "Follow up",
+        metadata: {
+          automationExecutionId: "execution-1",
+          followUpReason: "Customer missed appointment.",
+        },
+        thread: { contactId: "contact-1" },
+      }),
       sendingNumber: jest.fn().mockResolvedValue({ phoneNumber: "+14165550999" }),
       markSending: jest.fn(),
       markSent: jest.fn().mockResolvedValue({ id: "message-1", status: "SENT" }),

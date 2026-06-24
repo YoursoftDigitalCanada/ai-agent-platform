@@ -15,7 +15,7 @@ describe("PhoneNumberService", () => {
 
   it("syncs Twilio numbers into the current tenant", async () => {
     const deps = createDependencies();
-    deps.twilio.listPhoneNumbers.mockResolvedValue([
+    deps.telephonyProvider.listNumbers.mockResolvedValue([
       {
         providerSid: "PN123",
         phoneNumber: "+1 (555) 123-4567",
@@ -51,7 +51,7 @@ describe("PhoneNumberService", () => {
 
   it("blocks syncing a phone number that already belongs to another organization", async () => {
     const deps = createDependencies();
-    deps.twilio.listPhoneNumbers.mockResolvedValue([
+    deps.telephonyProvider.listNumbers.mockResolvedValue([
       {
         providerSid: "PN123",
         phoneNumber: "+15551234567",
@@ -75,7 +75,7 @@ describe("PhoneNumberService", () => {
 
   it("normalizes Twilio North American formatted numbers during sync", async () => {
     const deps = createDependencies();
-    deps.twilio.listPhoneNumbers.mockResolvedValue([
+    deps.telephonyProvider.listNumbers.mockResolvedValue([
       {
         providerSid: "PN123",
         phoneNumber: "415-555-1234",
@@ -98,7 +98,7 @@ describe("PhoneNumberService", () => {
 
   it("rejects invalid phone numbers during sync", async () => {
     const deps = createDependencies();
-    deps.twilio.listPhoneNumbers.mockResolvedValue([
+    deps.telephonyProvider.listNumbers.mockResolvedValue([
       {
         providerSid: "PN123",
         phoneNumber: "12345",
@@ -134,7 +134,7 @@ describe("PhoneNumberService", () => {
     const result = await service.assignAgent(context, "phone-1", { agentId: "agent-1" });
 
     expect(deps.phoneNumbers.agentExists).toHaveBeenCalledWith("org-1", "agent-1");
-    expect(deps.twilio.assignNumber).toHaveBeenCalledWith("PN123", {
+    expect(deps.telephonyProvider.assignNumber).toHaveBeenCalledWith("PN123", {
       voiceWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/voice",
       smsWebhookUrl: "https://api.example.com/api/v1/webhooks/twilio/sms",
     });
@@ -177,7 +177,7 @@ describe("PhoneNumberService", () => {
     await service.disable(context, "phone-1");
 
     expect(deps.phoneNumbers.unassignAgent).toHaveBeenCalledWith("org-1", "phone-1");
-    expect(deps.twilio.removeNumber).toHaveBeenCalledWith("PN123");
+    expect(deps.telephonyProvider.disableNumber).toHaveBeenCalledWith("PN123");
     expect(deps.phoneNumbers.updateStatus).toHaveBeenCalledWith("org-1", "phone-1", "INACTIVE");
   });
 
@@ -210,7 +210,7 @@ describe("PhoneNumberService", () => {
 function createService(deps: ReturnType<typeof createDependencies>) {
   return new PhoneNumberService(
     deps.phoneNumbers as never,
-    deps.twilio as never,
+    deps.telephony as never,
     deps.webhookUrls as never,
     { invalidate: jest.fn() } as never,
   );
@@ -234,14 +234,21 @@ function createDependencies() {
     calls: {
       updateStatus: jest.fn(),
     },
-    twilio: {
-      listPhoneNumbers: jest.fn(),
+    telephonyProvider: {
+      name: "TWILIO",
+      listNumbers: jest.fn(),
       assignNumber: jest.fn().mockResolvedValue(undefined),
-      removeNumber: jest.fn().mockResolvedValue(undefined),
+      disableNumber: jest.fn().mockResolvedValue(undefined),
     },
     webhookUrls: {
       voiceUrl: jest.fn().mockReturnValue("https://api.example.com/api/v1/webhooks/twilio/voice"),
       smsUrl: jest.fn().mockReturnValue("https://api.example.com/api/v1/webhooks/twilio/sms"),
+    },
+    get telephony() {
+      return {
+        resolve: jest.fn(() => this.telephonyProvider),
+        byName: jest.fn(() => this.telephonyProvider),
+      };
     },
   };
 }

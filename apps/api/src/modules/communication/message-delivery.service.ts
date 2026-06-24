@@ -44,6 +44,7 @@ export class MessageDeliveryService {
         organizationId,
         messageId,
         result.providerMessageId,
+        result.provider,
       );
       await this.audit(organizationId, "sms.sent", messageId, {
         provider: result.provider,

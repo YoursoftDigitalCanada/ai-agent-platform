@@ -42,6 +42,7 @@ import { AdminAuditService } from "./admin-audit.service";
 import { WorkflowTemplateService } from "../workflow-builder/workflow-template.service";
 import { CampaignService } from "../campaign/campaign.service";
 import { PerformanceAuditService } from "../performance/performance-audit.service";
+import { TelephonyHealthService } from "../telephony/telephony-health.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -71,6 +72,7 @@ export class AdminController {
     private readonly workflowTemplates: WorkflowTemplateService,
     private readonly campaigns: CampaignService,
     private readonly performanceAudit: PerformanceAuditService,
+    private readonly telephonyHealth: TelephonyHealthService,
   ) {}
 
   @Get("dashboard")
@@ -81,6 +83,11 @@ export class AdminController {
   @Get("performance")
   performance() {
     return this.performanceAudit.report();
+  }
+
+  @Get("providers")
+  providers() {
+    return this.telephonyHealth.providers();
   }
 
   @Get("performance/report.md")
@@ -110,7 +117,13 @@ export class AdminController {
     @Req() request: FastifyRequest,
   ) {
     const result = await this.campaigns.adminPause(id);
-    await this.adminAudit.log({ admin, action: "campaign.paused", resourceType: "Campaign", resourceId: id, ipAddress: request.ip });
+    await this.adminAudit.log({
+      admin,
+      action: "campaign.paused",
+      resourceType: "Campaign",
+      resourceId: id,
+      ipAddress: request.ip,
+    });
     return result;
   }
 
@@ -121,7 +134,13 @@ export class AdminController {
     @Req() request: FastifyRequest,
   ) {
     const result = await this.campaigns.adminCancel(id);
-    await this.adminAudit.log({ admin, action: "campaign.cancelled", resourceType: "Campaign", resourceId: id, ipAddress: request.ip });
+    await this.adminAudit.log({
+      admin,
+      action: "campaign.cancelled",
+      resourceType: "Campaign",
+      resourceId: id,
+      ipAddress: request.ip,
+    });
     return result;
   }
 

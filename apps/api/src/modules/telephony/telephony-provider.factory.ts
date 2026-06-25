@@ -4,6 +4,11 @@ import { ExotelProvider } from "./providers/exotel.provider";
 import { TelephonyProvider, TelephonyProviderName } from "./providers/telephony-provider.interface";
 import { TwilioProvider } from "./providers/twilio.provider";
 
+const DEFAULT_PROVIDER_BY_COUNTRY: Record<string, TelephonyProviderName> = {
+  CA: "TWILIO",
+  IN: "EXOTEL",
+};
+
 @Injectable()
 export class TelephonyProviderFactory {
   private readonly providers: Record<TelephonyProviderName, TelephonyProvider>;
@@ -38,7 +43,9 @@ export class TelephonyProviderFactory {
     const configured = this.config.get<string>(`telephony.providers.${normalized ?? ""}`);
     const explicit = normalizeProvider(configured);
     if (explicit) return explicit;
-    if (normalized === "IN") return "EXOTEL";
+    if (normalized && DEFAULT_PROVIDER_BY_COUNTRY[normalized]) {
+      return DEFAULT_PROVIDER_BY_COUNTRY[normalized];
+    }
     return this.defaultProvider();
   }
 

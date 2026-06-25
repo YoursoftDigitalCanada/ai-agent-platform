@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { randomBytes } from "crypto";
 import type { Prisma } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
+import { defaultsForCountry } from "../../organization-locale/organization-locale.defaults";
 
 @Injectable()
 export class UserRepository {
@@ -37,11 +38,13 @@ export class UserRepository {
     lastName: string;
     email: string;
     passwordHash: string;
+    country: "CA" | "IN";
   }) {
     return this.prisma.$transaction(async (tx) => {
       const organizationName = `${input.firstName}'s Workspace`;
       const trialStartsAt = new Date();
       const trialEndsAt = new Date(trialStartsAt.getTime() + 14 * 24 * 60 * 60 * 1_000);
+      const locale = defaultsForCountry(input.country);
       const organization = await tx.organization.create({
         data: {
           name: organizationName,
@@ -50,6 +53,18 @@ export class UserRepository {
           trialStartsAt,
           trialEndsAt,
           trialStatus: "ACTIVE",
+          country: locale.country,
+          countryCode: locale.countryCode,
+          currency: locale.currency,
+          timezone: locale.timezone,
+          language: locale.language,
+          telephonyProvider: locale.telephonyProvider,
+          paymentProvider: locale.paymentProvider,
+          dateFormat: locale.dateFormat,
+          timeFormat: locale.timeFormat,
+          numberFormat: locale.numberFormat,
+          businessHoursTimezone: locale.businessHoursTimezone,
+          taxRegion: locale.taxRegion,
         },
       });
 
@@ -78,7 +93,15 @@ export class UserRepository {
           action: "billing.trial_started",
           entityType: "Organization",
           entityId: organization.id,
-          metadata: { plan: "STARTER", trialStartsAt, trialEndsAt },
+          metadata: {
+            plan: "STARTER",
+            trialStartsAt,
+            trialEndsAt,
+            country: locale.country,
+            currency: locale.currency,
+            telephonyProvider: locale.telephonyProvider,
+            paymentProvider: locale.paymentProvider,
+          },
         },
       });
 

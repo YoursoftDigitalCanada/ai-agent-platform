@@ -51,8 +51,10 @@ describe("BillingService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     billing.organizationBillingSettings.mockResolvedValue({
+      country: "CA",
       countryCode: "CA",
       currency: "CAD",
+      paymentProvider: "STRIPE",
       gstNumber: null,
       billingCompanyName: null,
       billingAddress: null,

@@ -69,11 +69,12 @@ describe("AuthService", () => {
       firstName: "Ada",
       lastName: "Lovelace",
       email: "ADA@example.com",
+      country: "CA",
       password: "password123",
     });
 
     expect(users.createWithDefaultOrganization).toHaveBeenCalledWith(
-      expect.objectContaining({ email: "ada@example.com" }),
+      expect.objectContaining({ email: "ada@example.com", country: "CA" }),
     );
     expect(result.accessToken).toBe("signed-access-token");
     expect(result.refreshToken).toMatch(/^refresh-1\./);
@@ -89,6 +90,7 @@ describe("AuthService", () => {
         firstName: "Ada",
         lastName: "Lovelace",
         email: "ada@example.com",
+        country: "CA",
         password: "password123",
       }),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -132,6 +134,7 @@ describe("AuthService", () => {
       firstName: "Ada",
       lastName: "Lovelace",
       email: "ada@example.com",
+      country: "CA",
       password: "password123",
     });
     const tokenHash = tokens.createRefreshToken.mock.calls[0][0].tokenHash as string;

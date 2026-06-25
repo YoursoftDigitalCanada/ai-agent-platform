@@ -8,6 +8,11 @@ import {
 import { RazorpayProvider } from "./providers/razorpay.provider";
 import { StripeProvider } from "./providers/stripe.provider";
 
+const DEFAULT_PROVIDER_BY_COUNTRY: Record<PaymentCountry, PaymentProviderName> = {
+  CA: "STRIPE",
+  IN: "RAZORPAY",
+};
+
 @Injectable()
 export class PaymentProviderFactory {
   private readonly providers: Record<PaymentProviderName, PaymentProvider>;
@@ -42,7 +47,7 @@ export class PaymentProviderFactory {
     const configured = this.config.get<string>(`payments.providers.${normalized ?? ""}`);
     const explicit = normalizeProvider(configured);
     if (explicit) return explicit;
-    if (normalized === "IN") return "RAZORPAY";
+    if (normalized) return DEFAULT_PROVIDER_BY_COUNTRY[normalized];
     return this.defaultProvider();
   }
 

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MemberRole, OrganizationMemberSummary } from "@ai-agent-platform/types";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button, cn } from "@ai-agent-platform/ui";
 import { PageHeader } from "@/components/layout/page-header";
@@ -14,6 +14,17 @@ import { useAuthStore } from "@/store/auth-store";
 
 const updateOrganizationSchema = z.object({
   name: z.string().trim().min(1, "Organization name is required."),
+  country: z.enum(["CA", "IN"]),
+  currency: z.enum(["CAD", "INR"]),
+  timezone: z.string().trim().min(1),
+  language: z.enum(["en", "fr", "hi"]),
+  telephonyProvider: z.enum(["TWILIO", "EXOTEL"]),
+  paymentProvider: z.enum(["STRIPE", "RAZORPAY"]),
+  dateFormat: z.string().trim().min(1),
+  timeFormat: z.string().trim().min(1),
+  numberFormat: z.string().trim().min(1),
+  businessHoursTimezone: z.string().trim().min(1),
+  taxRegion: z.string().trim().min(1),
 });
 
 const inviteMemberSchema = z.object({
@@ -57,7 +68,21 @@ export default function OrganizationSettingsPage() {
 
   const updateOrganizationForm = useForm<UpdateOrganizationForm>({
     resolver: zodResolver(updateOrganizationSchema),
-    values: { name: organizationQuery.data?.name ?? "" },
+    values: {
+      name: organizationQuery.data?.name ?? "",
+      country: organizationQuery.data?.country ?? "CA",
+      currency: organizationQuery.data?.currency ?? "CAD",
+      timezone: organizationQuery.data?.timezone ?? "America/Toronto",
+      language: organizationQuery.data?.language ?? "en",
+      telephonyProvider: organizationQuery.data?.telephonyProvider ?? "TWILIO",
+      paymentProvider: organizationQuery.data?.paymentProvider ?? "STRIPE",
+      dateFormat: organizationQuery.data?.dateFormat ?? "yyyy-MM-dd",
+      timeFormat: organizationQuery.data?.timeFormat ?? "HH:mm",
+      numberFormat: organizationQuery.data?.numberFormat ?? "+1",
+      businessHoursTimezone:
+        organizationQuery.data?.businessHoursTimezone ?? "America/Toronto",
+      taxRegion: organizationQuery.data?.taxRegion ?? "GST/HST",
+    },
   });
 
   const inviteMemberForm = useForm<InviteMemberForm>({
@@ -154,6 +179,7 @@ export default function OrganizationSettingsPage() {
             <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
               <Detail label="Plan" value={organizationQuery.data?.plan ?? "Loading"} />
               <Detail label="Status" value={organizationQuery.data?.status ?? "Loading"} />
+              <Detail label="Country" value={organizationQuery.data?.country ?? "Loading"} />
               <Detail
                 label="Members"
                 value={String(organizationQuery.data?.memberCount ?? "Loading")}
@@ -182,6 +208,100 @@ export default function OrganizationSettingsPage() {
             <Button type="submit" disabled={!canManage || updateOrganization.isPending}>
               {updateOrganization.isPending ? "Saving..." : "Save organization"}
             </Button>
+          </form>
+        </div>
+      </section>
+
+      <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="max-w-xl">
+            <h2 className="text-base font-semibold">Localization</h2>
+            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+              Country controls the default telephony provider, payment provider, currency,
+              timezone, phone format, and tax region. Currency and providers are readonly here
+              because they are auto-managed from country defaults.
+            </p>
+            <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
+              <Detail label="Telephony" value={organizationQuery.data?.telephonyProvider ?? "—"} />
+              <Detail label="Payments" value={organizationQuery.data?.paymentProvider ?? "—"} />
+              <Detail label="Currency" value={organizationQuery.data?.currency ?? "—"} />
+            </dl>
+          </div>
+          <form
+            className="grid w-full max-w-2xl gap-4 sm:grid-cols-2"
+            onSubmit={updateOrganizationForm.handleSubmit((values) =>
+              updateOrganization.mutate(values),
+            )}
+          >
+            <SelectField
+              label="Country"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("country")}
+              options={[
+                ["CA", "Canada"],
+                ["IN", "India"],
+              ]}
+            />
+            <SelectField
+              label="Language"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("language")}
+              options={[
+                ["en", "English"],
+                ["fr", "French"],
+                ["hi", "Hindi"],
+              ]}
+            />
+            <TextInput
+              label="Currency"
+              readOnly
+              register={updateOrganizationForm.register("currency")}
+            />
+            <TextInput
+              label="Telephony provider"
+              readOnly
+              register={updateOrganizationForm.register("telephonyProvider")}
+            />
+            <TextInput
+              label="Payment provider"
+              readOnly
+              register={updateOrganizationForm.register("paymentProvider")}
+            />
+            <TextInput
+              label="Timezone"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("timezone")}
+            />
+            <TextInput
+              label="Business hours timezone"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("businessHoursTimezone")}
+            />
+            <TextInput
+              label="Phone number format"
+              readOnly
+              register={updateOrganizationForm.register("numberFormat")}
+            />
+            <TextInput
+              label="Date format"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("dateFormat")}
+            />
+            <TextInput
+              label="Time format"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("timeFormat")}
+            />
+            <TextInput
+              label="Tax region"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("taxRegion")}
+            />
+            <div className="flex items-end">
+              <Button type="submit" disabled={!canManage || updateOrganization.isPending}>
+                {updateOrganization.isPending ? "Saving..." : "Save localization"}
+              </Button>
+            </div>
           </form>
         </div>
       </section>
@@ -403,6 +523,59 @@ function Detail({ label, value }: { label: string; value: string }) {
       <dt className="text-xs uppercase text-zinc-500">{label}</dt>
       <dd className="mt-1 font-medium">{value}</dd>
     </div>
+  );
+}
+
+function TextInput({
+  label,
+  register,
+  disabled,
+  readOnly,
+}: {
+  label: string;
+  register: UseFormRegisterReturn;
+  disabled?: boolean;
+  readOnly?: boolean;
+}) {
+  return (
+    <label className="block text-sm font-medium">
+      {label}
+      <input
+        className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 read-only:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:read-only:bg-zinc-900"
+        disabled={disabled}
+        readOnly={readOnly}
+        {...register}
+      />
+    </label>
+  );
+}
+
+function SelectField({
+  label,
+  register,
+  disabled,
+  options,
+}: {
+  label: string;
+  register: UseFormRegisterReturn;
+  disabled?: boolean;
+  options: Array<[string, string]>;
+}) {
+  return (
+    <label className="block text-sm font-medium">
+      {label}
+      <select
+        className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+        disabled={disabled}
+        {...register}
+      >
+        {options.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

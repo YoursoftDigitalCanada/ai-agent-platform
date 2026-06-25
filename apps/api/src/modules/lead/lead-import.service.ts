@@ -7,6 +7,7 @@ import { CampaignService } from "../campaign/campaign.service";
 import { CampaignScheduleTypeDto, CampaignTypeDto } from "../campaign/dto/campaign.dto";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 import { normalizeLeadEmail, normalizeLeadPhone } from "./lead-normalization";
 import { LeadSourceDto, type CreateCampaignFromLeadImportDto } from "./dto/lead.dto";
 import { LeadRepository } from "./repositories/lead.repository";
@@ -49,6 +50,7 @@ export class LeadImportService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly campaigns?: CampaignService,
+    @Optional() private readonly locales?: OrganizationLocaleService,
   ) {}
 
   async uploadPreview(context: TenantContext, file?: UploadedLeadCsv) {
@@ -62,7 +64,8 @@ export class LeadImportService {
     if (!records.length) throw new BadRequestException("CSV must contain at least one data row.");
     const headers = Object.keys(records[0] ?? {});
     const mapping = await this.mapColumns(headers);
-    const rows = await this.validateRows(context.organizationId, records, mapping);
+    const phoneRegion = await this.locales?.getPhoneRegion(context.organizationId);
+    const rows = await this.validateRows(context.organizationId, records, mapping, phoneRegion);
     const failedRows = rows.filter((row) => row.errors.length > 0);
     const duplicateRows = rows.filter((row) => row.duplicate);
     const validRows = rows.filter((row) => !row.errors.length && !row.duplicate);
@@ -190,7 +193,12 @@ export class LeadImportService {
     if (!file.originalname.toLowerCase().endsWith(".csv")) throw new BadRequestException("Uploaded file must use a .csv extension.");
   }
 
-  private async validateRows(organizationId: string, records: Record<string, string>[], mapping: Record<string, ImportableField>) {
+  private async validateRows(
+    organizationId: string,
+    records: Record<string, string>[],
+    mapping: Record<string, ImportableField>,
+    phoneRegion?: string,
+  ) {
     const rows: ParsedRow[] = [];
     for (let index = 0; index < records.length; index += 1) {
       const raw = records[index] ?? {};
@@ -198,7 +206,7 @@ export class LeadImportService {
       const errors: string[] = [];
       let phone: string | null = null;
       let email: string | null = null;
-      try { phone = normalizeLeadPhone(mapped.phone, "IN"); } catch { errors.push("Invalid phone number."); }
+      try { phone = normalizeLeadPhone(mapped.phone, phoneRegion); } catch { errors.push("Invalid phone number."); }
       try { email = normalizeLeadEmail(mapped.email); } catch { errors.push("Invalid email address."); }
       if (!mapped.name?.trim()) errors.push("Name is required.");
       if (!phone && !email) errors.push("Phone or email is required.");

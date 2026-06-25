@@ -13,6 +13,7 @@ import { PasswordService } from "../../security/password.service";
 import { BillingService } from "../billing/billing.service";
 import { ExternalNumberService } from "../external-number/external-number.service";
 import { PortRequestService } from "../port-request/port-request.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 import type { AdminUpdatePortRequestDto } from "../port-request/dto/port-request.dto";
 import { AdminAuditService } from "./admin-audit.service";
 import type { AdminJwtPayload } from "./admin.types";
@@ -20,6 +21,7 @@ import type {
   AdminFeatureOverrideDto,
   AdminListQueryDto,
   AdminLoginDto,
+  AdminOrganizationLocalizationDto,
   AdminPlanOverrideDto,
   AdminStatusDto,
   AgentStatusDto,
@@ -42,6 +44,7 @@ export class AdminService {
     private readonly billing: BillingService,
     private readonly externalNumbersService: ExternalNumberService,
     private readonly portRequestsService: PortRequestService,
+    private readonly locales: OrganizationLocaleService,
   ) {}
 
   portRequests() {
@@ -206,6 +209,13 @@ export class AdminService {
         slug: true,
         plan: true,
         status: true,
+        country: true,
+        currency: true,
+        timezone: true,
+        language: true,
+        telephonyProvider: true,
+        paymentProvider: true,
+        taxRegion: true,
         trialEndsAt: true,
         createdAt: true,
         _count: {
@@ -337,6 +347,49 @@ export class AdminService {
       resourceType: "Organization",
       resourceId: id,
       metadata: { status: input.status, reason: input.reason },
+      ipAddress,
+    });
+    return organization;
+  }
+
+  async setOrganizationLocalization(
+    admin: AdminJwtPayload,
+    id: string,
+    input: AdminOrganizationLocalizationDto,
+    ipAddress?: string | null,
+  ) {
+    const defaults = this.locales.defaults(input.country);
+    const organization = await this.prisma.organization.update({
+      where: { id },
+      data: {
+        country: defaults.country,
+        countryCode: defaults.countryCode,
+        currency: defaults.currency,
+        timezone: input.timezone?.trim() || defaults.timezone,
+        language: input.language ?? defaults.language,
+        telephonyProvider: defaults.telephonyProvider,
+        paymentProvider: defaults.paymentProvider,
+        dateFormat: defaults.dateFormat,
+        timeFormat: defaults.timeFormat,
+        numberFormat: defaults.numberFormat,
+        businessHoursTimezone:
+          input.businessHoursTimezone?.trim() || defaults.businessHoursTimezone,
+        taxRegion: input.taxRegion?.trim() || defaults.taxRegion,
+      },
+    });
+    this.locales.invalidate(id);
+    await this.audit.log({
+      admin,
+      action: "admin.organization.localization_changed",
+      resourceType: "Organization",
+      resourceId: id,
+      metadata: {
+        country: organization.country,
+        currency: organization.currency,
+        telephonyProvider: organization.telephonyProvider,
+        paymentProvider: organization.paymentProvider,
+        reason: input.reason,
+      },
       ipAddress,
     });
     return organization;

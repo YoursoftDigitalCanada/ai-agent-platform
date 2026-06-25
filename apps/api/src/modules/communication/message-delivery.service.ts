@@ -35,6 +35,7 @@ export class MessageDeliveryService {
     }
     try {
       const result = await this.provider.send({
+        organizationId,
         to: message.phone,
         from,
         body: message.body,

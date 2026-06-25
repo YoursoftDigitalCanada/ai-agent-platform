@@ -9,6 +9,7 @@ import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { OrganizationRepository } from "./repositories/organization.repository";
 import { GreetingService } from "../customer-memory/greeting.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 import type {
   InviteMemberDto,
   UpdateMemberRoleDto,
@@ -21,6 +22,7 @@ export class OrganizationService {
   constructor(
     private readonly organizations: OrganizationRepository,
     private readonly greetings: GreetingService,
+    private readonly locales: OrganizationLocaleService,
   ) {}
 
   async getCurrent(context: TenantContext) {
@@ -36,8 +38,17 @@ export class OrganizationService {
       slug: organization.slug,
       plan: organization.plan,
       status: organization.status,
+      country: organization.country,
       countryCode: organization.countryCode,
       currency: organization.currency,
+      timezone: organization.timezone,
+      language: organization.language,
+      telephonyProvider: organization.telephonyProvider,
+      paymentProvider: organization.paymentProvider,
+      dateFormat: organization.dateFormat,
+      timeFormat: organization.timeFormat,
+      numberFormat: organization.numberFormat,
+      businessHoursTimezone: organization.businessHoursTimezone,
       gstNumber: organization.gstNumber,
       billingCompanyName: organization.billingCompanyName,
       billingAddress: organization.billingAddress,
@@ -55,19 +66,46 @@ export class OrganizationService {
 
   async updateCurrent(context: TenantContext, input: UpdateOrganizationDto) {
     this.assertCanManageOrganization(context.role);
+    const targetCountry = input.country ?? input.countryCode;
+    const current = targetCountry
+      ? await this.organizations.findCurrent(context.organizationId)
+      : null;
+    const countryChanged = Boolean(targetCountry && current?.country !== targetCountry);
+    const defaults = targetCountry ? this.locales.defaults(targetCountry) : undefined;
     const organization = await this.organizations.updateCurrent(context.organizationId, {
       name: input.name?.trim(),
-      countryCode: input.countryCode,
-      currency: input.currency ?? (input.countryCode === "IN" ? "INR" : input.countryCode === "CA" ? "CAD" : undefined),
+      country: defaults?.country,
+      countryCode: defaults?.countryCode ?? input.countryCode,
+      currency: countryChanged ? defaults?.currency : (input.currency ?? defaults?.currency),
+      timezone: countryChanged ? defaults?.timezone : (input.timezone?.trim() || defaults?.timezone),
+      language: countryChanged ? defaults?.language : (input.language ?? defaults?.language),
+      telephonyProvider: countryChanged
+        ? defaults?.telephonyProvider
+        : (input.telephonyProvider ?? defaults?.telephonyProvider),
+      paymentProvider: countryChanged
+        ? defaults?.paymentProvider
+        : (input.paymentProvider ?? defaults?.paymentProvider),
+      dateFormat: countryChanged ? defaults?.dateFormat : (input.dateFormat?.trim() || defaults?.dateFormat),
+      timeFormat: countryChanged ? defaults?.timeFormat : (input.timeFormat?.trim() || defaults?.timeFormat),
+      numberFormat: countryChanged ? defaults?.numberFormat : (input.numberFormat?.trim() || defaults?.numberFormat),
+      businessHoursTimezone:
+        countryChanged
+          ? defaults?.businessHoursTimezone
+          : (input.businessHoursTimezone?.trim() || defaults?.businessHoursTimezone),
       gstNumber: input.gstNumber?.trim() || undefined,
       billingCompanyName: input.billingCompanyName?.trim() || undefined,
       billingAddress: input.billingAddress as Prisma.InputJsonValue | undefined,
-      taxRegion: input.taxRegion?.trim() || undefined,
+      taxRegion: countryChanged ? defaults?.taxRegion : (input.taxRegion?.trim() || defaults?.taxRegion),
     });
+    this.locales.invalidate(context.organizationId);
     await this.audit(context, "organization.updated", "Organization", organization.id, {
       name: organization.name,
+      country: organization.country,
       countryCode: organization.countryCode,
       currency: organization.currency,
+      timezone: organization.timezone,
+      telephonyProvider: organization.telephonyProvider,
+      paymentProvider: organization.paymentProvider,
     });
     return organization;
   }

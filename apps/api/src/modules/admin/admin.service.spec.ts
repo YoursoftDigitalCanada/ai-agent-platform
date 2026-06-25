@@ -32,6 +32,10 @@ describe("AdminService", () => {
     adminUpdate: jest.fn(),
     loaDownload: jest.fn(),
   };
+  const locales = {
+    defaults: jest.fn(),
+    invalidate: jest.fn(),
+  };
   const service = new AdminService(
     prisma as never,
     passwords as never,
@@ -41,6 +45,7 @@ describe("AdminService", () => {
     billing as never,
     externalNumbers as never,
     portRequests as never,
+    locales as never,
   );
 
   beforeEach(() => {

@@ -1,6 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import type { MemberRole } from "@ai-agent-platform/types";
-import type { Prisma } from "../../../../generated/prisma";
+import type {
+  BillingProvider,
+  Country,
+  Currency,
+  Language,
+  PhoneNumberProvider,
+  Prisma,
+} from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 
 @Injectable()
@@ -29,8 +36,17 @@ export class OrganizationRepository {
     organizationId: string,
     input: {
       name?: string;
-      countryCode?: string;
-      currency?: string;
+      country?: Country;
+      countryCode?: Country;
+      currency?: Currency;
+      timezone?: string;
+      language?: Language;
+      telephonyProvider?: PhoneNumberProvider;
+      paymentProvider?: BillingProvider;
+      dateFormat?: string;
+      timeFormat?: string;
+      numberFormat?: string;
+      businessHoursTimezone?: string;
       gstNumber?: string;
       billingCompanyName?: string;
       billingAddress?: Prisma.InputJsonValue;
@@ -41,8 +57,19 @@ export class OrganizationRepository {
       where: { id: organizationId },
       data: {
         ...(input.name ? { name: input.name } : {}),
+        ...(input.country ? { country: input.country } : {}),
         ...(input.countryCode ? { countryCode: input.countryCode } : {}),
         ...(input.currency ? { currency: input.currency } : {}),
+        ...(input.timezone ? { timezone: input.timezone } : {}),
+        ...(input.language ? { language: input.language } : {}),
+        ...(input.telephonyProvider ? { telephonyProvider: input.telephonyProvider } : {}),
+        ...(input.paymentProvider ? { paymentProvider: input.paymentProvider } : {}),
+        ...(input.dateFormat ? { dateFormat: input.dateFormat } : {}),
+        ...(input.timeFormat ? { timeFormat: input.timeFormat } : {}),
+        ...(input.numberFormat ? { numberFormat: input.numberFormat } : {}),
+        ...(input.businessHoursTimezone
+          ? { businessHoursTimezone: input.businessHoursTimezone }
+          : {}),
         ...(input.gstNumber !== undefined ? { gstNumber: input.gstNumber } : {}),
         ...(input.billingCompanyName !== undefined
           ? { billingCompanyName: input.billingCompanyName }

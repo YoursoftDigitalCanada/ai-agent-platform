@@ -15,6 +15,7 @@ const registerSchema = z
     firstName: z.string().trim().min(1, "First name is required."),
     lastName: z.string().trim().min(1, "Last name is required."),
     email: z.string().email("Enter a valid email."),
+    country: z.enum(["CA", "IN"]),
     password: z.string().min(8, "Password must be at least 8 characters.").max(100),
     confirmPassword: z.string().min(8, "Confirm your password."),
   })
@@ -35,6 +36,7 @@ export default function RegisterPage() {
       firstName: "",
       lastName: "",
       email: "",
+      country: "CA",
       password: "",
       confirmPassword: "",
     },
@@ -48,6 +50,7 @@ export default function RegisterPage() {
         firstName: values.firstName,
         lastName: values.lastName,
         email: values.email,
+        country: values.country,
         password: values.password,
       });
       setSession(session);
@@ -90,6 +93,16 @@ export default function RegisterPage() {
           error={form.formState.errors.email?.message}
           {...form.register("email")}
         />
+        <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-200">
+          Country
+          <select
+            className="mt-2 h-11 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-zinc-800 dark:bg-zinc-950"
+            {...form.register("country")}
+          >
+            <option value="CA">Canada</option>
+            <option value="IN">India</option>
+          </select>
+        </label>
         <TextField
           label="Password"
           type="password"

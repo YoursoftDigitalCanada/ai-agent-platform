@@ -57,8 +57,10 @@ export class BillingRepository {
     return this.prisma.organization.findUnique({
       where: { id: organizationId },
       select: {
+        country: true,
         countryCode: true,
         currency: true,
+        paymentProvider: true,
         gstNumber: true,
         billingCompanyName: true,
         billingAddress: true,

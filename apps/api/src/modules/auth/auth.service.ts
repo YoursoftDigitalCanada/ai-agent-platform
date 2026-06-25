@@ -53,6 +53,7 @@ export class AuthService {
       lastName: input.lastName.trim(),
       email,
       passwordHash,
+      country: input.country,
     });
 
     return this.createAuthResponse(

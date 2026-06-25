@@ -1,4 +1,16 @@
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from "class-validator";
+import {
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from "class-validator";
 
 export enum OrganizationMemberRoleDto {
   OWNER = "OWNER",
@@ -14,11 +26,47 @@ export class UpdateOrganizationDto {
 
   @IsOptional()
   @IsIn(["CA", "IN"])
+  country?: "CA" | "IN";
+
+  @IsOptional()
+  @IsIn(["CA", "IN"])
   countryCode?: "CA" | "IN";
 
   @IsOptional()
   @IsIn(["CAD", "INR"])
   currency?: "CAD" | "INR";
+
+  @IsOptional()
+  @IsString()
+  timezone?: string;
+
+  @IsOptional()
+  @IsIn(["en", "fr", "hi"])
+  language?: "en" | "fr" | "hi";
+
+  @IsOptional()
+  @IsIn(["TWILIO", "EXOTEL"])
+  telephonyProvider?: "TWILIO" | "EXOTEL";
+
+  @IsOptional()
+  @IsIn(["STRIPE", "RAZORPAY"])
+  paymentProvider?: "STRIPE" | "RAZORPAY";
+
+  @IsOptional()
+  @IsString()
+  dateFormat?: string;
+
+  @IsOptional()
+  @IsString()
+  timeFormat?: string;
+
+  @IsOptional()
+  @IsString()
+  numberFormat?: string;
+
+  @IsOptional()
+  @IsString()
+  businessHoursTimezone?: string;
 
   @IsOptional()
   @IsString()

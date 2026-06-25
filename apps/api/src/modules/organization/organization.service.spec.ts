@@ -19,11 +19,45 @@ describe("OrganizationService", () => {
     settings: jest.fn(),
     updateSettings: jest.fn(),
   };
+  const locales = {
+    defaults: jest.fn((country: string) =>
+      country === "IN"
+        ? {
+            country: "IN",
+            countryCode: "IN",
+            currency: "INR",
+            timezone: "Asia/Kolkata",
+            language: "en",
+            telephonyProvider: "EXOTEL",
+            paymentProvider: "RAZORPAY",
+            dateFormat: "dd/MM/yyyy",
+            timeFormat: "HH:mm",
+            numberFormat: "+91",
+            businessHoursTimezone: "Asia/Kolkata",
+            taxRegion: "GST",
+          }
+        : {
+            country: "CA",
+            countryCode: "CA",
+            currency: "CAD",
+            timezone: "America/Toronto",
+            language: "en",
+            telephonyProvider: "TWILIO",
+            paymentProvider: "STRIPE",
+            dateFormat: "yyyy-MM-dd",
+            timeFormat: "HH:mm",
+            numberFormat: "+1",
+            businessHoursTimezone: "America/Toronto",
+            taxRegion: "GST/HST",
+          },
+    ),
+    invalidate: jest.fn(),
+  };
   let service: OrganizationService;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new OrganizationService(repository as never, greetings as never);
+    service = new OrganizationService(repository as never, greetings as never, locales as never);
   });
 
   it("returns only the current tenant organization", async () => {
@@ -33,6 +67,21 @@ describe("OrganizationService", () => {
       slug: "adas-workspace",
       plan: "FREE",
       status: "ACTIVE",
+      country: "CA",
+      countryCode: "CA",
+      currency: "CAD",
+      timezone: "America/Toronto",
+      language: "en",
+      telephonyProvider: "TWILIO",
+      paymentProvider: "STRIPE",
+      dateFormat: "yyyy-MM-dd",
+      timeFormat: "HH:mm",
+      numberFormat: "+1",
+      businessHoursTimezone: "America/Toronto",
+      taxRegion: "GST/HST",
+      gstNumber: null,
+      billingCompanyName: null,
+      billingAddress: null,
       personalizedGreetingsEnabled: true,
       greetingRecencyWindowDays: 90,
       greetingConfidenceThreshold: "MEDIUM",
@@ -47,6 +96,39 @@ describe("OrganizationService", () => {
     expect(repository.findCurrent).toHaveBeenCalledWith("org-1");
     expect(result.id).toBe("org-1");
     expect(result.memberCount).toBe(1);
+  });
+
+  it("applies country defaults when owners change organization country", async () => {
+    repository.findCurrent.mockResolvedValue({
+      id: "org-1",
+      country: "CA",
+      countryCode: "CA",
+      _count: { members: 1 },
+    });
+    repository.updateCurrent.mockResolvedValue({
+      id: "org-1",
+      name: "India Workspace",
+      country: "IN",
+      countryCode: "IN",
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+      telephonyProvider: "EXOTEL",
+      paymentProvider: "RAZORPAY",
+    });
+
+    await service.updateCurrent(context(), { name: "India Workspace", country: "IN" });
+
+    expect(repository.updateCurrent).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        country: "IN",
+        currency: "INR",
+        timezone: "Asia/Kolkata",
+        telephonyProvider: "EXOTEL",
+        paymentProvider: "RAZORPAY",
+      }),
+    );
+    expect(locales.invalidate).toHaveBeenCalledWith("org-1");
   });
 
   it("blocks missing tenant organizations", async () => {

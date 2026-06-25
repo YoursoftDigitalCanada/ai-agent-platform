@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsNotEmpty, IsString, MaxLength, MinLength } from "class-validator";
 
 export class RegisterDto {
   @IsString()
@@ -16,6 +16,9 @@ export class RegisterDto {
   @MinLength(8)
   @MaxLength(100)
   password!: string;
+
+  @IsIn(["CA", "IN"])
+  country!: "CA" | "IN";
 }
 
 export class LoginDto {

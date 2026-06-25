@@ -22,6 +22,7 @@ import {
   AdminAssignExternalNumberDto,
   AdminCancelSubscriptionDto,
   AdminListQueryDto,
+  AdminOrganizationLocalizationDto,
   AdminLoginDto,
   AdminPlanOverrideDto,
   AdminResumeSubscriptionDto,
@@ -281,6 +282,16 @@ export class AdminController {
     @Req() request: FastifyRequest,
   ) {
     return this.admin.setOrganizationStatus(admin, id, body, request.ip);
+  }
+
+  @Patch("organizations/:id/localization")
+  setOrganizationLocalization(
+    @CurrentAdmin() admin: AdminJwtPayload,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: AdminOrganizationLocalizationDto,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.admin.setOrganizationLocalization(admin, id, body, request.ip);
   }
 
   @Delete("organizations/:id")

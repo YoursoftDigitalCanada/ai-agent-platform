@@ -17,6 +17,7 @@ import { LeadModule } from "./modules/lead/lead.module";
 import { MailModule } from "./modules/mail/mail.module";
 import { MemoryModule } from "./modules/memory/memory.module";
 import { OrganizationModule } from "./modules/organization/organization.module";
+import { OrganizationLocaleModule } from "./modules/organization-locale/organization-locale.module";
 import { OpenAiModule } from "./modules/openai/openai.module";
 import { RagModule } from "./modules/rag/rag.module";
 import { RecordingModule } from "./modules/recording/recording.module";
@@ -98,6 +99,7 @@ import { PerformanceModule } from "./modules/performance/performance.module";
     AdminModule,
     AuthModule,
     UserModule,
+    OrganizationLocaleModule,
     OrganizationModule,
     AgentModule,
     CommunicationModule,

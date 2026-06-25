@@ -9,6 +9,7 @@ import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { CallRoutingService } from "./call-routing.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { UsageService } from "../usage/usage.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 
 @Injectable()
 export class PhoneNumberService {
@@ -19,10 +20,15 @@ export class PhoneNumberService {
     private readonly routing: CallRoutingService,
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
+    @Optional() private readonly locales?: OrganizationLocaleService,
   ) {}
 
   async sync(context: TenantContext) {
-    const provider = this.telephony.resolve();
+    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
+    const provider = this.telephony.resolve({
+      organizationCountry: locale?.country,
+      provider: locale?.telephonyProvider,
+    });
     const allNumbers = await provider.listNumbers();
     const existingNumbers = await Promise.all(
       allNumbers.map((number) =>

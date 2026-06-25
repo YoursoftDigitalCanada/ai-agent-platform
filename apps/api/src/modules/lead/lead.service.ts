@@ -5,6 +5,7 @@ import { CustomerTimelineService } from "../customer-timeline/customer-timeline.
 import type { TenantContext } from "../tenant/tenant.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 import { ContactResolver } from "./contact-resolver.service";
 import type { CreateLeadDto, UpdateLeadDto } from "./dto/lead.dto";
 import { normalizeLeadEmail, normalizeLeadPhone, splitContactName } from "./lead-normalization";
@@ -38,6 +39,7 @@ export class LeadService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
     @Optional() private readonly automations?: AutomationEngineService,
+    @Optional() private readonly locales?: OrganizationLocaleService,
   ) {}
 
   async create(context: TenantContext, input: CreateLeadDto) {
@@ -62,6 +64,8 @@ export class LeadService {
 
   async capture(context: TenantContext, input: CaptureLeadInput) {
     const source = normalizeLeadSource(input.source);
+    const countryCode =
+      input.countryCode ?? (await this.locales?.getPhoneRegion(context.organizationId));
     const metadata = { latestSource: source, customFields: input.customFields ?? {}, address: input.address ?? null } as Prisma.InputJsonObject;
     const contact = await this.contacts.resolve({
       organizationId: context.organizationId,
@@ -70,7 +74,7 @@ export class LeadService {
       email: input.email,
       company: input.company,
       notes: input.notes,
-      countryCode: input.countryCode,
+      countryCode,
       tags: input.tags,
       metadata: { source, customFields: input.customFields ?? {}, address: input.address ?? null } as Prisma.InputJsonObject,
     });
@@ -132,7 +136,9 @@ export class LeadService {
   async update(context: TenantContext, leadId: string, input: UpdateLeadDto) {
     const current = await this.getById(context, leadId);
     if (input.assignedAgentId) await this.assertAgent(context.organizationId, input.assignedAgentId);
-    const phone = input.phone !== undefined ? normalizeLeadPhone(input.phone, input.countryCode) : undefined;
+    const countryCode =
+      input.countryCode ?? (await this.locales?.getPhoneRegion(context.organizationId));
+    const phone = input.phone !== undefined ? normalizeLeadPhone(input.phone, countryCode) : undefined;
     const email = input.email !== undefined ? normalizeLeadEmail(input.email) : undefined;
     if (phone || email) {
       const duplicate = await this.repository.findContactByPhoneOrEmail(context.organizationId, phone, email);

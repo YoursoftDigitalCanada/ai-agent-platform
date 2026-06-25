@@ -7,11 +7,19 @@ describe("TwilioSMSProvider", () => {
       providerMessageId: "SM123",
       status: "queued",
     });
-    const provider = new TwilioSMSProvider({
+    const telephony = {
       resolve: jest.fn(() => ({ sendSms })),
-    } as never);
+    };
+    const locales = {
+      getOrganizationLocale: jest.fn().mockResolvedValue({
+        country: "CA",
+        telephonyProvider: "TWILIO",
+      }),
+    };
+    const provider = new TwilioSMSProvider(telephony as never, locales as never);
 
     const input = {
+      organizationId: "org-1",
       to: "+14165550100",
       from: "+14165550999",
       body: "Hello",
@@ -19,6 +27,10 @@ describe("TwilioSMSProvider", () => {
     };
     const result = await provider.send(input);
 
+    expect(telephony.resolve).toHaveBeenCalledWith({
+      organizationCountry: "CA",
+      provider: "TWILIO",
+    });
     expect(sendSms).toHaveBeenCalledWith(input);
     expect(result).toEqual({ provider: "TWILIO", providerMessageId: "SM123", status: "queued" });
   });

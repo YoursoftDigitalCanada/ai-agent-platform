@@ -22,6 +22,7 @@ import { PhoneNumberRepository } from "./repositories/phone-number.repository";
 import { CallRoutingService } from "./call-routing.service";
 import { toPhoneNumberResponse } from "./phone-number.service";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
+import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 
 const SUPPORTED_COUNTRIES = new Set(["CA", "US", "GB", "AU", "IN"]);
 
@@ -36,13 +37,18 @@ export class PhoneNumberMarketplaceService {
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly billing?: BillingService,
+    @Optional() private readonly locales?: OrganizationLocaleService,
   ) {}
 
   async search(context: TenantContext, query: SearchMarketplaceNumbersQueryDto) {
     const countryCode = normalizeCountry(query.country);
     const type = query.type ?? "local";
     const pricing = this.pricing(countryCode);
-    const provider = this.telephony.resolve({ organizationCountry: countryCode });
+    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
+    const provider = this.telephony.resolve({
+      organizationCountry: countryCode,
+      provider: locale?.telephonyProvider,
+    });
     const numbers = await provider.searchNumbers({
       countryCode,
       areaCode: query.areaCode,
@@ -96,7 +102,11 @@ export class PhoneNumberMarketplaceService {
       ? await this.assertAgent(context.organizationId, input.agentId)
       : null;
     const pricing = this.pricing(countryCode);
-    const provider = this.telephony.resolve({ organizationCountry: countryCode });
+    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
+    const provider = this.telephony.resolve({
+      organizationCountry: countryCode,
+      provider: locale?.telephonyProvider,
+    });
     const purchased = await provider.purchaseNumber(phoneNumber, {
       friendlyName: `Zodo ${phoneNumber}`,
       voiceWebhookUrl: this.webhookUrls.voiceUrl(provider.name),

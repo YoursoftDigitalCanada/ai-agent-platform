@@ -12,6 +12,11 @@ export type SubscriptionStatus =
   | "UNPAID"
   | "INCOMPLETE";
 export type OrganizationStatus = "ACTIVE" | "TRIAL_EXPIRED" | "SUSPENDED" | "ARCHIVED";
+export type Country = "CA" | "IN";
+export type Currency = "CAD" | "INR";
+export type Language = "en" | "fr" | "hi";
+export type TelephonyProviderName = "TWILIO" | "EXOTEL";
+export type PaymentProviderName = "STRIPE" | "RAZORPAY";
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberRole = "OWNER" | "ADMIN" | "MEMBER";
 export type AgentStatus = "ACTIVE" | "INACTIVE" | "DRAFT";
@@ -535,6 +540,21 @@ export interface OrganizationSummary {
 }
 
 export interface CurrentOrganization extends OrganizationSummary {
+  country: Country;
+  countryCode: Country;
+  currency: Currency;
+  timezone: string;
+  language: Language;
+  telephonyProvider: TelephonyProviderName;
+  paymentProvider: PaymentProviderName;
+  dateFormat: string;
+  timeFormat: string;
+  numberFormat: string;
+  businessHoursTimezone: string;
+  taxRegion: string | null;
+  gstNumber: string | null;
+  billingCompanyName: string | null;
+  billingAddress: Record<string, unknown> | null;
   memberCount: number;
   createdAt: string;
   updatedAt: string;
@@ -579,7 +599,7 @@ export interface BillingUsageItem {
   limit: number | null;
 }
 export interface BillingSubscriptionSummary {
-  provider: "STRIPE";
+  provider: PaymentProviderName;
   plan: PlanType;
   status: SubscriptionStatus | null;
   source: "SUBSCRIPTION" | "TRIAL" | "LEGACY_FREE" | "BLOCKED";
@@ -798,7 +818,22 @@ export interface InviteMemberInput {
 }
 
 export interface UpdateOrganizationInput {
-  name: string;
+  name?: string;
+  country?: Country;
+  countryCode?: Country;
+  currency?: Currency;
+  timezone?: string;
+  language?: Language;
+  telephonyProvider?: TelephonyProviderName;
+  paymentProvider?: PaymentProviderName;
+  dateFormat?: string;
+  timeFormat?: string;
+  numberFormat?: string;
+  businessHoursTimezone?: string;
+  taxRegion?: string;
+  gstNumber?: string;
+  billingCompanyName?: string;
+  billingAddress?: Record<string, unknown>;
 }
 
 export type UpdateGreetingSettingsInput = Partial<GreetingSettings>;
@@ -2305,6 +2340,7 @@ export interface RegisterInput {
   lastName: string;
   email: string;
   password: string;
+  country: Country;
 }
 
 export interface LoginInput {

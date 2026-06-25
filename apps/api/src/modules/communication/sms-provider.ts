@@ -1,6 +1,7 @@
 export const SMS_PROVIDER = Symbol("SMS_PROVIDER");
 
 export interface SendSmsProviderInput {
+  organizationId: string;
   to: string;
   from: string;
   body: string;

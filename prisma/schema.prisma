@@ -14,6 +14,22 @@ enum OrganizationPlan {
   AGENCY
 }
 
+enum Country {
+  CA
+  IN
+}
+
+enum Currency {
+  CAD
+  INR
+}
+
+enum Language {
+  en
+  fr
+  hi
+}
+
 enum BillingProvider {
   STRIPE
   RAZORPAY
@@ -633,25 +649,34 @@ enum AppointmentSource {
 }
 
 model Organization {
-  id                           String             @id @default(uuid())
+  id                           String              @id @default(uuid())
   name                         String
-  slug                         String             @unique
-  plan                         OrganizationPlan   @default(FREE)
-  status                       OrganizationStatus @default(ACTIVE)
+  slug                         String              @unique
+  plan                         OrganizationPlan    @default(FREE)
+  status                       OrganizationStatus  @default(ACTIVE)
   trialStartsAt                DateTime?
   trialEndsAt                  DateTime?
   trialStatus                  TrialStatus?
-  personalizedGreetingsEnabled Boolean            @default(true)
-  greetingRecencyWindowDays    Int                @default(90)
-  greetingConfidenceThreshold  String             @default("MEDIUM")
-  countryCode                  String             @default("CA")
-  currency                     String             @default("CAD")
+  personalizedGreetingsEnabled Boolean             @default(true)
+  greetingRecencyWindowDays    Int                 @default(90)
+  greetingConfidenceThreshold  String              @default("MEDIUM")
+  country                      Country             @default(CA)
+  countryCode                  String              @default("CA")
+  currency                     Currency            @default(CAD)
+  timezone                     String              @default("America/Toronto")
+  language                     Language            @default(en)
+  telephonyProvider            PhoneNumberProvider @default(TWILIO)
+  paymentProvider              BillingProvider     @default(STRIPE)
+  dateFormat                   String              @default("yyyy-MM-dd")
+  timeFormat                   String              @default("HH:mm")
+  numberFormat                 String              @default("+1")
+  businessHoursTimezone        String              @default("America/Toronto")
   gstNumber                    String?
   billingCompanyName           String?
   billingAddress               Json?
   taxRegion                    String?
-  createdAt                    DateTime           @default(now())
-  updatedAt                    DateTime           @updatedAt
+  createdAt                    DateTime            @default(now())
+  updatedAt                    DateTime            @updatedAt
   deletedAt                    DateTime?
 
   members                    OrganizationMember[]
@@ -719,7 +744,10 @@ model Organization {
 
   @@index([slug])
   @@index([status])
+  @@index([country])
   @@index([countryCode])
+  @@index([telephonyProvider])
+  @@index([paymentProvider])
   @@index([trialStatus, trialEndsAt])
   @@index([deletedAt])
 }

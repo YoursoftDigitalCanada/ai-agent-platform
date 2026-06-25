@@ -46,6 +46,35 @@ export class AdminStatusDto {
   reason!: string;
 }
 
+export class AdminOrganizationLocalizationDto {
+  @IsIn(["CA", "IN"])
+  country!: "CA" | "IN";
+
+  @IsOptional()
+  @IsIn(["en", "fr", "hi"])
+  language?: "en" | "fr" | "hi";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  timezone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  businessHoursTimezone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  taxRegion?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  reason!: string;
+}
+
 export class UserStatusDto {
   @IsIn(["ACTIVE", "SUSPENDED"])
   status!: "ACTIVE" | "SUSPENDED";

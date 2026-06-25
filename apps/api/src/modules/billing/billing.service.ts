@@ -349,7 +349,10 @@ export class BillingService {
 
   private async providerForOrganization(organizationId: string) {
     const settings = await this.billing.organizationBillingSettings(organizationId);
-    return this.payments.resolve({ organizationCountry: settings?.countryCode });
+    return this.payments.resolve({
+      organizationCountry: settings?.country ?? settings?.countryCode,
+      provider: settings?.paymentProvider,
+    });
   }
 
   private phoneNumberPriceId(provider: string | PaymentProviderName) {

@@ -9,7 +9,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, Phone, Plus, RefreshCcw, Search } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, cn } from "@ai-agent-platform/ui";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
@@ -18,11 +18,27 @@ import { formatAgentStatus } from "@/lib/agent-options";
 import { authApi } from "@/lib/auth-api";
 
 const statuses: Array<"ALL" | PhoneNumberStatus> = ["ALL", "ACTIVE", "UNASSIGNED", "INACTIVE"];
-const countries: Array<{ value: MarketplaceSearchQuery["country"]; label: string }> = [
-  { value: "CA", label: "Canada" },
-  { value: "US", label: "United States" },
-  { value: "GB", label: "United Kingdom" },
-  { value: "AU", label: "Australia" },
+const countries: Array<{
+  value: MarketplaceSearchQuery["country"];
+  label: string;
+  provider: "Twilio" | "Exotel";
+  currency: "CA$" | "₹";
+  hint: string;
+}> = [
+  {
+    value: "CA",
+    label: "Canada",
+    provider: "Twilio",
+    currency: "CA$",
+    hint: "Canadian numbers route through Twilio.",
+  },
+  {
+    value: "IN",
+    label: "India",
+    provider: "Exotel",
+    currency: "₹",
+    hint: "Indian numbers route through Exotel.",
+  },
 ];
 
 export default function PhoneNumbersPage() {
@@ -38,6 +54,20 @@ export default function PhoneNumbersPage() {
     sms: true,
     limit: 20,
   });
+  const organization = useQuery({
+    queryKey: ["current-organization", "phone-number-marketplace"],
+    queryFn: () => authApi.currentOrganization(),
+  });
+  const selectedCountry = countries.find((country) => country.value === marketplaceQuery.country) ?? countries[0];
+
+  useEffect(() => {
+    const organizationCountry = organization.data?.country;
+    if (organizationCountry === "CA" || organizationCountry === "IN") {
+      setMarketplaceQuery((current) =>
+        current.country === organizationCountry ? current : { ...current, country: organizationCountry },
+      );
+    }
+  }, [organization.data?.country]);
 
   const phoneNumbers = useQuery({
     queryKey: ["phone-numbers", { search, status }],
@@ -124,12 +154,12 @@ export default function PhoneNumbersPage() {
     <div className="space-y-6">
       <PageHeader
         title="Phone Numbers"
-        description="Buy Twilio numbers, manage status, and assign numbers to AI agents."
+        description="Buy provider-backed numbers, manage status, and assign numbers to AI agents."
         action={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
               <RefreshCcw className="h-4 w-4" aria-hidden="true" />
-              Sync Twilio Numbers
+              Sync Provider Numbers
             </Button>
             <Button onClick={() => setBuyOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -210,9 +240,9 @@ export default function PhoneNumbersPage() {
                   </td>
                   <td className="px-6 py-4 text-zinc-500">
                     {number.customerPrice
-                      ? `CA$${number.customerPrice.toFixed(2)}`
+                      ? formatMoney(number.customerPrice, number.countryCode === "IN" ? "IN" : "CA")
                       : number.monthlyCost
-                        ? `CA$${number.monthlyCost.toFixed(2)}`
+                        ? formatMoney(number.monthlyCost, number.countryCode === "IN" ? "IN" : "CA")
                         : "—"}
                   </td>
                   <td className="px-6 py-4 text-zinc-500">
@@ -253,7 +283,7 @@ export default function PhoneNumbersPage() {
                           size="sm"
                           disabled={release.isPending}
                           onClick={() => {
-                            if (confirm(`Release ${number.phoneNumber} from Twilio?`)) {
+                            if (confirm(`Release ${number.phoneNumber} from ${providerLabel(number.provider)}?`)) {
                               release.mutate(number.id);
                             }
                           }}
@@ -327,8 +357,11 @@ export default function PhoneNumbersPage() {
               <div>
                 <h2 className="text-base font-semibold">Buy Number</h2>
                 <p className="mt-1 text-sm text-zinc-500">
-                  Search Twilio inventory, purchase a number, and activate it for existing call
-                  routing.
+                  Search {selectedCountry.provider} inventory, purchase a number, and activate it
+                  for existing AI call routing.
+                </p>
+                <p className="mt-2 text-xs text-zinc-500">
+                  {selectedCountry.hint} Your organization country controls which provider is used.
                 </p>
               </div>
               <Button variant="outline" onClick={() => setBuyOpen(false)}>
@@ -348,7 +381,7 @@ export default function PhoneNumbersPage() {
               >
                 {countries.map((country) => (
                   <option key={country.value} value={country.value}>
-                    {country.label}
+                    {country.label} · {country.provider}
                   </option>
                 ))}
               </select>
@@ -413,7 +446,7 @@ export default function PhoneNumbersPage() {
             ) : null}
             {purchase.error ? (
               <MarketplaceError
-                title="Twilio could not purchase this number"
+                title={`${selectedCountry.provider} could not purchase this number`}
                 error={purchase.error}
                 country={marketplaceQuery.country}
               />
@@ -424,9 +457,10 @@ export default function PhoneNumbersPage() {
                 <thead className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-zinc-800">
                   <tr>
                     <th className="px-4 py-3 font-medium">Phone Number</th>
+                    <th className="px-4 py-3 font-medium">Provider</th>
                     <th className="px-4 py-3 font-medium">Region</th>
                     <th className="px-4 py-3 font-medium">Capabilities</th>
-                    <th className="px-4 py-3 font-medium">Twilio Cost</th>
+                    <th className="px-4 py-3 font-medium">Provider Cost</th>
                     <th className="px-4 py-3 font-medium">Customer Price</th>
                     <th className="px-4 py-3 font-medium">Margin</th>
                     <th className="px-4 py-3 font-medium">Action</th>
@@ -436,6 +470,7 @@ export default function PhoneNumbersPage() {
                   {marketplace.data?.data.map((number) => (
                     <tr key={number.phoneNumber}>
                       <td className="px-4 py-3 font-medium">{number.phoneNumber}</td>
+                      <td className="px-4 py-3 text-zinc-500">{providerLabel(number.provider)}</td>
                       <td className="px-4 py-3 text-zinc-500">
                         {[number.locality, number.region, number.country].filter(Boolean).join(", ")}
                       </td>
@@ -443,13 +478,13 @@ export default function PhoneNumbersPage() {
                         <Capabilities capabilities={number.capabilities} />
                       </td>
                       <td className="px-4 py-3 text-zinc-500">
-                        CA${number.providerCost.toFixed(2)}
+                        {formatMoney(number.providerCost, marketplaceQuery.country)}
                       </td>
                       <td className="px-4 py-3 text-zinc-500">
-                        CA${number.customerPrice.toFixed(2)}
+                        {formatMoney(number.customerPrice, marketplaceQuery.country)}
                       </td>
                       <td className="px-4 py-3 text-zinc-500">
-                        CA${number.profitMargin.toFixed(2)}
+                        {formatMoney(number.profitMargin, marketplaceQuery.country)}
                       </td>
                       <td className="px-4 py-3">
                         <Button
@@ -467,8 +502,8 @@ export default function PhoneNumbersPage() {
                   ))}
                   {!marketplace.isPending && marketplace.data?.data.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-zinc-500">
-                        No matching Twilio numbers found.
+                      <td colSpan={8} className="px-4 py-10 text-center text-zinc-500">
+                        No matching {selectedCountry.provider} numbers found.
                       </td>
                     </tr>
                   ) : null}
@@ -477,8 +512,8 @@ export default function PhoneNumbersPage() {
               </table>
             </div>
             <p className="mt-4 text-xs text-zinc-500">
-              Purchased numbers are configured with voice and SMS webhooks automatically. Assign an
-              agent during or after purchase to activate AI call handling.
+              Purchased numbers are configured with provider voice and SMS webhooks automatically.
+              Assign an agent during or after purchase to activate AI call handling.
             </p>
           </div>
         </div>
@@ -555,14 +590,19 @@ function MarketplaceError({
 
 function countryPurchaseGuidance(country: MarketplaceSearchQuery["country"]) {
   switch (country) {
-    case "GB":
-      return "UK numbers may require an approved local address and regulatory bundle in your Twilio account.";
-    case "AU":
-      return "Australian numbers may require identity, address, and regulatory bundle approval in Twilio.";
+    case "IN":
+      return "Confirm Exotel credentials are configured and that the selected Indian number is available for purchase in your Exotel account.";
     case "CA":
-      return "Confirm your Twilio account is upgraded, has sufficient balance, and is permitted to purchase Canadian numbers.";
-    case "US":
     default:
-      return "Confirm your Twilio account is upgraded, has sufficient balance, and meets any address or regulatory requirements for this number.";
+      return "Confirm your Twilio account is upgraded, has sufficient balance, and is permitted to purchase Canadian numbers.";
   }
+}
+
+function providerLabel(provider: PhoneNumberDetails["provider"]) {
+  return provider === "EXOTEL" ? "Exotel" : "Twilio";
+}
+
+function formatMoney(value: number, country: MarketplaceSearchQuery["country"]) {
+  if (country === "IN") return `₹${value.toFixed(2)}`;
+  return `CA$${value.toFixed(2)}`;
 }

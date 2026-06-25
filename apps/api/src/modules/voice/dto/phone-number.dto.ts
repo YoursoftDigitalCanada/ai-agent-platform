@@ -49,7 +49,7 @@ export class AssignPhoneNumberAgentDto {
 
 export class SearchMarketplaceNumbersQueryDto {
   @IsString()
-  @IsIn(["CA", "US", "GB", "AU"])
+  @IsIn(["CA", "IN"])
   country!: string;
 
   @IsOptional()
@@ -86,7 +86,7 @@ export class PurchaseMarketplaceNumberDto {
   phoneNumber!: string;
 
   @IsString()
-  @IsIn(["CA", "US", "GB", "AU"])
+  @IsIn(["CA", "IN"])
   country!: string;
 
   @IsOptional()

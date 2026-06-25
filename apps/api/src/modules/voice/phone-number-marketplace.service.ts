@@ -6,6 +6,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { CountryCode } from "libphonenumber-js";
 import { Prisma } from "../../../generated/prisma";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { BillingService } from "../billing/billing.service";
@@ -24,7 +25,7 @@ import { toPhoneNumberResponse } from "./phone-number.service";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { OrganizationLocaleService } from "../organization-locale/organization-locale.service";
 
-const SUPPORTED_COUNTRIES = new Set(["CA", "US", "GB", "AU", "IN"]);
+const SUPPORTED_COUNTRIES = new Set(["CA", "IN"]);
 
 @Injectable()
 export class PhoneNumberMarketplaceService {
@@ -42,9 +43,10 @@ export class PhoneNumberMarketplaceService {
 
   async search(context: TenantContext, query: SearchMarketplaceNumbersQueryDto) {
     const countryCode = normalizeCountry(query.country);
+    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
+    this.assertOrganizationCountry(locale?.country, countryCode);
     const type = query.type ?? "local";
     const pricing = this.pricing(countryCode);
-    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
     const provider = this.telephony.resolve({
       organizationCountry: countryCode,
       provider: locale?.telephonyProvider,
@@ -68,8 +70,10 @@ export class PhoneNumberMarketplaceService {
 
     return {
       countryCode,
+      provider: provider.name,
       type,
       data: numbers.map((number) => ({
+        provider: number.provider,
         phoneNumber: number.phoneNumber,
         country: number.countryCode ?? number.country ?? countryCode,
         region: number.region,
@@ -86,8 +90,10 @@ export class PhoneNumberMarketplaceService {
   }
 
   async purchase(context: TenantContext, input: PurchaseMarketplaceNumberDto) {
-    const phoneNumber = normalizeE164(input.phoneNumber);
     const countryCode = normalizeCountry(input.country);
+    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
+    this.assertOrganizationCountry(locale?.country, countryCode);
+    const phoneNumber = normalizeE164(input.phoneNumber, countryCode as CountryCode);
     const existing = await this.phoneNumbers.findPurchasedByNumber(phoneNumber);
     if (existing && !existing.releasedAt && !existing.deletedAt) {
       throw new ConflictException("Phone number has already been purchased.");
@@ -102,7 +108,6 @@ export class PhoneNumberMarketplaceService {
       ? await this.assertAgent(context.organizationId, input.agentId)
       : null;
     const pricing = this.pricing(countryCode);
-    const locale = await this.locales?.getOrganizationLocale(context.organizationId);
     const provider = this.telephony.resolve({
       organizationCountry: countryCode,
       provider: locale?.telephonyProvider,
@@ -249,12 +254,24 @@ export class PhoneNumberMarketplaceService {
       `PHONE_NUMBER_PROVIDER_COST_${countryCode}`,
       numberFromConfig(this.config, `TWILIO_NUMBER_PROVIDER_COST_${countryCode}`, defaultProviderCost(countryCode)),
     );
-    const customerPrice = numberFromConfig(this.config, "PHONE_NUMBER_CUSTOMER_PRICE_CAD", 4.99);
+    const customerPrice = numberFromConfig(
+      this.config,
+      `PHONE_NUMBER_CUSTOMER_PRICE_${countryCode}`,
+      numberFromConfig(this.config, "PHONE_NUMBER_CUSTOMER_PRICE_CAD", defaultCustomerPrice(countryCode)),
+    );
     return {
       providerCost,
       customerPrice,
       profitMargin: roundMoney(customerPrice - providerCost),
     };
+  }
+
+  private assertOrganizationCountry(organizationCountry: string | undefined, requestedCountry: string) {
+    if (organizationCountry && organizationCountry !== requestedCountry) {
+      throw new BadRequestException(
+        `This organization is configured for ${organizationCountry} numbers. Change the organization country before buying ${requestedCountry} numbers.`,
+      );
+    }
   }
 
   private audit(
@@ -284,6 +301,10 @@ function normalizeCountry(country: string) {
 
 function defaultProviderCost(countryCode: string) {
   return { CA: 1.15, US: 1.15, GB: 1.5, AU: 1.75, IN: 1.25 }[countryCode] ?? 1.15;
+}
+
+function defaultCustomerPrice(countryCode: string) {
+  return { CA: 4.99, IN: 399 }[countryCode] ?? 4.99;
 }
 
 function numberFromConfig(config: ConfigService, key: string, fallback: number) {

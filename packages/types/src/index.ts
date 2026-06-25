@@ -40,7 +40,7 @@ export type MemoryFactType =
 export type WidgetStatus = "ACTIVE" | "INACTIVE";
 export type WidgetPosition = "BOTTOM_RIGHT" | "BOTTOM_LEFT";
 export type PhoneNumberStatus = "ACTIVE" | "INACTIVE" | "UNASSIGNED";
-export type PhoneNumberProvider = "TWILIO";
+export type PhoneNumberProvider = "TWILIO" | "EXOTEL";
 export type PurchaseSource = "TWILIO" | "PORTED" | "EXTERNAL";
 export type CustomerLeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "BOOKED" | "CUSTOMER" | "LOST";
 export type CallSummarySentiment = "POSITIVE" | "NEUTRAL" | "NEGATIVE";
@@ -1132,6 +1132,7 @@ export interface PhoneNumberSyncResponse {
 }
 
 export interface MarketplacePhoneNumber {
+  provider: PhoneNumberProvider;
   phoneNumber: string;
   country: string;
   region: string | null;
@@ -1146,7 +1147,7 @@ export interface MarketplacePhoneNumber {
 }
 
 export interface MarketplaceSearchQuery {
-  country: "CA" | "US" | "GB" | "AU";
+  country: Country;
   areaCode?: string;
   contains?: string;
   type?: "local" | "toll-free" | "mobile";
@@ -1157,13 +1158,14 @@ export interface MarketplaceSearchQuery {
 
 export interface MarketplaceSearchResponse {
   countryCode: string;
+  provider: PhoneNumberProvider;
   type: string;
   data: MarketplacePhoneNumber[];
 }
 
 export interface PurchaseMarketplaceNumberInput {
   phoneNumber: string;
-  country: "CA" | "US" | "GB" | "AU";
+  country: Country;
   areaCode?: string;
   agentId?: string;
 }

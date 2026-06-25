@@ -7,6 +7,7 @@ import { BillingController } from "./billing.controller";
 import { BillingService } from "./billing.service";
 import { FeatureGateService } from "./feature-gate.service";
 import { StripeWebhookController } from "./stripe-webhook.controller";
+import { RazorpayWebhookController } from "./razorpay-webhook.controller";
 import { StripeWebhookService } from "./stripe-webhook.service";
 import { SubscriptionService } from "./subscription.service";
 import { UsageModule } from "../usage/usage.module";
@@ -15,7 +16,7 @@ import { PaymentModule } from "../payments/payment.module";
 
 @Module({
   imports: [AuthModule, TenantModule, UsageModule, PaymentModule],
-  controllers: [BillingController, StripeWebhookController, UsageController],
+  controllers: [BillingController, StripeWebhookController, RazorpayWebhookController, UsageController],
   providers: [
     BillingRepository,
     SubscriptionService,

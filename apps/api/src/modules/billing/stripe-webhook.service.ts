@@ -26,15 +26,23 @@ export class StripeWebhookService {
   ) {}
 
   async handle(payload: Buffer, signature?: string) {
+    return this.handleProvider("STRIPE", payload, signature);
+  }
+
+  async handleRazorpay(payload: Buffer, signature?: string) {
+    return this.handleProvider("RAZORPAY", payload, signature);
+  }
+
+  private async handleProvider(provider: "STRIPE" | "RAZORPAY", payload: Buffer, signature?: string) {
     this.counters.received += 1;
     this.metricsService?.increment("billing_webhooks_received");
-    if (!signature) throw new ForbiddenException("Stripe signature is required.");
+    if (!signature) throw new ForbiddenException(`${provider} signature is required.`);
     let event: WebhookEvent;
     try {
-      event = this.payments.byName("STRIPE").verifyWebhook(payload, signature);
+      event = this.payments.byName(provider).verifyWebhook(payload, signature);
     } catch {
       this.counters.failed += 1;
-      throw new ForbiddenException("Invalid Stripe signature.");
+      throw new ForbiddenException(`Invalid ${provider} signature.`);
     }
     if (!this.subscriptions.supports(event.type)) {
       return { received: true, ignored: true };
@@ -51,8 +59,10 @@ export class StripeWebhookService {
     } catch (error) {
       this.counters.failed += 1;
       this.metricsService?.increment("billing_webhooks_failed");
-      await this.queue.enqueue("RetryFailedWebhooks", event.id, 5_000).catch(() => undefined);
-      this.logger.warn(`Verified Stripe ${event.type} event could not be processed.`);
+      await this.queue
+        .enqueue("RetryFailedWebhooks", event.id, 5_000, event.provider)
+        .catch(() => undefined);
+      this.logger.warn(`Verified ${provider} ${event.type} event could not be processed.`);
       throw error;
     }
   }
@@ -73,6 +83,40 @@ export class StripeWebhookService {
       );
       if (subscription) return subscription.organizationId;
     }
-    throw new BadRequestException("Stripe event is not linked to a billing tenant.");
+    const organizationId = organizationIdFromPayload(event.payload);
+    if (organizationId) return organizationId;
+    throw new BadRequestException(`${event.provider} event is not linked to a billing tenant.`);
   }
+}
+
+function organizationIdFromPayload(payload: Record<string, unknown>) {
+  const direct = stringAt(payload, "organizationId");
+  if (direct) return direct;
+  const subscriptionNotes = nestedNotes(payload, "subscription");
+  const paymentNotes = nestedNotes(payload, "payment");
+  const invoiceNotes = nestedNotes(payload, "invoice");
+  return (
+    stringAt(subscriptionNotes, "organizationId") ??
+    stringAt(paymentNotes, "organizationId") ??
+    stringAt(invoiceNotes, "organizationId") ??
+    null
+  );
+}
+
+function nestedNotes(payload: Record<string, unknown>, key: string): Record<string, unknown> {
+  const wrapper = payload.payload;
+  if (!wrapper || typeof wrapper !== "object" || Array.isArray(wrapper)) return {};
+  const object = (wrapper as Record<string, unknown>)[key];
+  if (!object || typeof object !== "object" || Array.isArray(object)) return {};
+  const entity = (object as Record<string, unknown>).entity;
+  if (!entity || typeof entity !== "object" || Array.isArray(entity)) return {};
+  const notes = (entity as Record<string, unknown>).notes;
+  return notes && typeof notes === "object" && !Array.isArray(notes)
+    ? (notes as Record<string, unknown>)
+    : {};
+}
+
+function stringAt(payload: Record<string, unknown>, key: string) {
+  const value = payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }

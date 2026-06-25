@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from "class-validator";
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from "class-validator";
 
 export enum OrganizationMemberRoleDto {
   OWNER = "OWNER",
@@ -7,9 +7,34 @@ export enum OrganizationMemberRoleDto {
 }
 
 export class UpdateOrganizationDto {
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  name!: string;
+  name?: string;
+
+  @IsOptional()
+  @IsIn(["CA", "IN"])
+  countryCode?: "CA" | "IN";
+
+  @IsOptional()
+  @IsIn(["CAD", "INR"])
+  currency?: "CAD" | "INR";
+
+  @IsOptional()
+  @IsString()
+  gstNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  billingCompanyName?: string;
+
+  @IsOptional()
+  @IsString()
+  taxRegion?: string;
+
+  @IsOptional()
+  @IsObject()
+  billingAddress?: Record<string, unknown>;
 }
 
 export enum GreetingConfidenceThresholdDto {

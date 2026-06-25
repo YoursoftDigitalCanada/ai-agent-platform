@@ -20,6 +20,7 @@ export type BillingJobName =
   | "BillingCacheRefresh";
 export interface BillingJobData {
   eventId?: string;
+  provider?: string;
   organizationId?: string;
 }
 
@@ -55,12 +56,13 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
       "stripe-billing",
       async (job: Job<BillingJobData, void, BillingJobName>) => {
         if (job.name === "SubscriptionSync" && !job.data.eventId) {
-          if (!this.payments.byName("STRIPE").isConfigured()) return;
           await this.subscriptions.reconcileAll();
           return;
         }
         if (["RetryFailedWebhooks", "SubscriptionSync", "InvoiceSync"].includes(job.name)) {
-          if (job.data.eventId) await this.subscriptions.retryStoredEvent(job.data.eventId);
+          if (job.data.eventId) {
+            await this.subscriptions.retryStoredEvent(job.data.eventId, job.data.provider);
+          }
           return;
         }
         if (job.name === "TrialExpirationCheck" || job.name === "ExpiredSubscriptionCheck") {
@@ -70,7 +72,6 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         if (job.name === "PauseResumeCheck") {
-          if (!this.payments.byName("STRIPE").isConfigured()) return;
           const due = await this.billing.duePausedSubscriptions();
           for (const subscription of due) {
             await this.payments
@@ -89,7 +90,6 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         if (job.name === "PhoneNumberAddonReconcile") {
-          if (!this.phoneNumberPriceId()) return;
           const subscriptions = await this.billing.subscriptionsForSync();
           for (const subscription of subscriptions) {
             await this.syncPhoneNumberAddon(subscription.organizationId);
@@ -105,9 +105,9 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
     void this.registerSchedulers();
   }
 
-  async enqueue(name: BillingJobName, eventId?: string, delay = 0) {
+  async enqueue(name: BillingJobName, eventId?: string, delay = 0, provider = "STRIPE") {
     if (!this.queue) return;
-    await this.queue.add(name, { eventId }, { delay, jobId: `${name}-${eventId}` });
+    await this.queue.add(name, { eventId, provider }, { delay, jobId: `${name}-${provider}-${eventId}` });
   }
 
   async enqueuePhoneNumberSync(organizationId: string) {
@@ -127,9 +127,9 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   async syncPhoneNumberAddon(organizationId: string) {
-    const priceId = this.phoneNumberPriceId();
     const subscription = await this.billing.currentSubscription(organizationId);
     if (!subscription || !["ACTIVE", "TRIALING"].includes(subscription.status)) return;
+    const priceId = this.phoneNumberPriceId(subscription.provider);
     const included = PLAN_LIMITS[subscription.plan].phoneNumbers;
     const inventory = await this.billing.activePhoneNumberInventory(organizationId);
     const quantity =
@@ -162,7 +162,7 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
         entityType: "BillingAddon",
         metadata: {
           totalOwned: inventory.total,
-          twilioPurchased: inventory.purchased,
+          providerPurchased: inventory.purchased,
           included,
           billableQuantity: quantity,
           unitAmountCents: result.unitAmountCents,
@@ -170,7 +170,7 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown Stripe add-on error";
+      const message = error instanceof Error ? error.message : "Unknown billing add-on error";
       await this.billing.markPhoneNumberAddonFailed({
         organizationId,
         subscriptionId: subscription.id,
@@ -222,8 +222,9 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private phoneNumberPriceId() {
-    return this.config.get<string>("stripe.prices.PHONE_NUMBER")?.trim() || "";
+  private phoneNumberPriceId(provider = "STRIPE") {
+    const prefix = provider === "RAZORPAY" ? "razorpay.plans" : "stripe.prices";
+    return this.config.get<string>(`${prefix}.PHONE_NUMBER`)?.trim() || "";
   }
 
   async depth() {

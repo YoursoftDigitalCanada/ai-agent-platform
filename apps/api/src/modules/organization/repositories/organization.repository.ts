@@ -25,10 +25,31 @@ export class OrganizationRepository {
     });
   }
 
-  updateCurrent(organizationId: string, name: string) {
+  updateCurrent(
+    organizationId: string,
+    input: {
+      name?: string;
+      countryCode?: string;
+      currency?: string;
+      gstNumber?: string;
+      billingCompanyName?: string;
+      billingAddress?: Prisma.InputJsonValue;
+      taxRegion?: string;
+    },
+  ) {
     return this.prisma.organization.update({
       where: { id: organizationId },
-      data: { name },
+      data: {
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.countryCode ? { countryCode: input.countryCode } : {}),
+        ...(input.currency ? { currency: input.currency } : {}),
+        ...(input.gstNumber !== undefined ? { gstNumber: input.gstNumber } : {}),
+        ...(input.billingCompanyName !== undefined
+          ? { billingCompanyName: input.billingCompanyName }
+          : {}),
+        ...(input.billingAddress !== undefined ? { billingAddress: input.billingAddress } : {}),
+        ...(input.taxRegion !== undefined ? { taxRegion: input.taxRegion } : {}),
+      },
     });
   }
 

@@ -91,6 +91,10 @@ const envSchema = z.object({
   RAZORPAY_KEY_ID: z.string().optional().default(""),
   RAZORPAY_KEY_SECRET: z.string().optional().default(""),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(""),
+  RAZORPAY_PLAN_STARTER: z.string().optional().default(""),
+  RAZORPAY_PLAN_PRO: z.string().optional().default(""),
+  RAZORPAY_PLAN_AGENCY: z.string().optional().default(""),
+  RAZORPAY_PLAN_PHONE_NUMBER: z.string().optional().default(""),
   S3_ENDPOINT: z.string().optional().default(""),
   S3_REGION: z.string().default("us-east-1"),
   S3_BUCKET: z.string().optional().default(""),
@@ -224,6 +228,12 @@ export const envConfig = () => {
       keyId: env.RAZORPAY_KEY_ID,
       keySecret: env.RAZORPAY_KEY_SECRET,
       webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+      plans: {
+        STARTER: env.RAZORPAY_PLAN_STARTER,
+        PRO: env.RAZORPAY_PLAN_PRO,
+        AGENCY: env.RAZORPAY_PLAN_AGENCY,
+        PHONE_NUMBER: env.RAZORPAY_PLAN_PHONE_NUMBER,
+      },
     },
     payments: {
       defaultProvider: env.PAYMENT_DEFAULT_PROVIDER,

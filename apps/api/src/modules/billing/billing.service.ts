@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { PlanType } from "../../../generated/prisma";
+import type { PaymentProviderName } from "../payments/providers/payment-provider.interface";
 import type { TenantContext } from "../tenant/tenant.service";
 import { BillingQueueService } from "./billing-queue.service";
 import { BillingRepository } from "./billing.repository";
@@ -42,18 +43,28 @@ export class BillingService {
 
   async checkout(context: TenantContext, plan: Exclude<PlanType, "FREE">) {
     this.assertCanManage(context);
-    if (!this.isConfigured())
+    const provider = await this.providerForOrganization(context.organizationId);
+    if (!provider.isConfigured())
       throw new BadRequestException("Payment provider billing is not configured.");
     const existing = await this.billing.currentSubscription(context.organizationId);
     if (existing && !["CANCELED", "EXPIRED"].includes(existing.status)) {
       throw new BadRequestException("Use change plan for an existing subscription.");
     }
-    const priceId = this.priceForPlan(plan);
-    let customer = await this.billing.findCustomer(context.organizationId);
+    const settings = await this.billing.organizationBillingSettings(context.organizationId);
+    const priceId = this.priceForPlan(plan, provider.name);
+    let customer = await this.billing.findCustomer(context.organizationId, provider.name);
     if (!customer) {
-      const created = await this.provider().createCustomer({
+      const created = await provider.createCustomer({
         organizationId: context.organizationId,
         email: context.email,
+        name: settings?.billingCompanyName ?? undefined,
+        gstNumber: settings?.gstNumber ?? undefined,
+        billingAddress:
+          settings?.billingAddress &&
+          typeof settings.billingAddress === "object" &&
+          !Array.isArray(settings.billingAddress)
+            ? (settings.billingAddress as Record<string, unknown>)
+            : undefined,
       });
       customer = await this.billing.upsertCustomer({
         organizationId: context.organizationId,
@@ -63,7 +74,7 @@ export class BillingService {
       });
     }
     const appUrl = this.config.getOrThrow<string>("api.appUrl").replace(/\/$/, "");
-    const session = await this.provider().createCheckoutSession({
+    const session = await provider.createCheckoutSession({
       organizationId: context.organizationId,
       customerId: customer.providerCustomerId,
       priceId,
@@ -84,10 +95,11 @@ export class BillingService {
 
   async portal(context: TenantContext) {
     this.assertCanManage(context);
-    const customer = await this.billing.findCustomer(context.organizationId);
+    const provider = await this.providerForOrganization(context.organizationId);
+    const customer = await this.billing.findCustomer(context.organizationId, provider.name);
     if (!customer) throw new NotFoundException("Billing customer not found.");
     const returnUrl = `${this.config.getOrThrow<string>("api.appUrl").replace(/\/$/, "")}/billing`;
-    const session = await this.provider().getCustomerPortal({
+    const session = await provider.getCustomerPortal({
       customerId: customer.providerCustomerId,
       returnUrl,
     });
@@ -102,7 +114,7 @@ export class BillingService {
     const entitlements = await this.gates.resolve(context.organizationId);
     const periodStart = new Date(entitlements.periodStart);
     return {
-      provider: subscription?.provider ?? this.provider().name,
+      provider: subscription?.provider ?? (await this.providerForOrganization(context.organizationId)).name,
       plan: entitlements.plan,
       status: publicState(entitlements.state),
       source: entitlements.source,
@@ -154,7 +166,7 @@ export class BillingService {
         "Upgrade to a paid plan before purchasing an additional phone number.",
       );
     }
-    if (!this.config.get<string>("stripe.prices.PHONE_NUMBER")?.trim()) {
+    if (!this.phoneNumberPriceId(subscription.provider)) {
       throw new BadRequestException("Additional phone-number billing is not configured.");
     }
     return { included: false, owned: inventory.total, includedQuantity: included };
@@ -179,7 +191,8 @@ export class BillingService {
   }
 
   async plans() {
-    const prices = this.config.get<Record<string, string>>("stripe.prices") ?? {};
+    const stripePrices = this.config.get<Record<string, string>>("stripe.prices") ?? {};
+    const razorpayPlans = this.config.get<Record<string, string>>("razorpay.plans") ?? {};
     const stored = await this.billing.billingPlans();
     const byPlan = new Map(stored.map((record) => [record.plan, record]));
     return (["STARTER", "PRO", "AGENCY"] as PlanType[]).map((plan) => {
@@ -191,7 +204,7 @@ export class BillingService {
         currency: record?.currency ?? "CAD",
         limits: PLAN_LIMITS[plan],
         capabilities: PLAN_CAPABILITIES[plan],
-        checkoutAvailable: Boolean(prices[plan]),
+        checkoutAvailable: Boolean(stripePrices[plan] || razorpayPlans[plan]),
       };
     });
   }
@@ -215,7 +228,7 @@ export class BillingService {
       throw new BadRequestException("Only an active subscription can change plans.");
     }
     if (subscription.plan === plan) throw new BadRequestException("This plan is already active.");
-    const priceId = this.priceForPlan(plan);
+    const priceId = this.priceForPlan(plan, subscription.provider);
     await this.billing.updatePendingPlan(subscription.id, plan);
     try {
       await this.provider(subscription.provider).updateSubscription({
@@ -323,14 +336,25 @@ export class BillingService {
     return this.queue.depth();
   }
 
-  private priceForPlan(plan: Exclude<PlanType, "FREE">) {
-    const price = this.config.get<string>(`stripe.prices.${plan}`);
+  private priceForPlan(plan: Exclude<PlanType, "FREE">, provider: string = this.provider().name) {
+    const prefix = provider === "RAZORPAY" ? "razorpay.plans" : "stripe.prices";
+    const price = this.config.get<string>(`${prefix}.${plan}`);
     if (!price) throw new BadRequestException(`${plan} pricing is not configured.`);
     return price;
   }
 
   private provider(provider?: string | null) {
     return this.payments.byName(provider);
+  }
+
+  private async providerForOrganization(organizationId: string) {
+    const settings = await this.billing.organizationBillingSettings(organizationId);
+    return this.payments.resolve({ organizationCountry: settings?.countryCode });
+  }
+
+  private phoneNumberPriceId(provider: string | PaymentProviderName) {
+    const prefix = provider === "RAZORPAY" ? "razorpay.plans" : "stripe.prices";
+    return this.config.get<string>(`${prefix}.PHONE_NUMBER`)?.trim() || "";
   }
 
   private async requireSubscription(organizationId: string) {

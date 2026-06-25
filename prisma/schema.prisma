@@ -644,6 +644,12 @@ model Organization {
   personalizedGreetingsEnabled Boolean            @default(true)
   greetingRecencyWindowDays    Int                @default(90)
   greetingConfidenceThreshold  String             @default("MEDIUM")
+  countryCode                  String             @default("CA")
+  currency                     String             @default("CAD")
+  gstNumber                    String?
+  billingCompanyName           String?
+  billingAddress               Json?
+  taxRegion                    String?
   createdAt                    DateTime           @default(now())
   updatedAt                    DateTime           @updatedAt
   deletedAt                    DateTime?
@@ -713,6 +719,7 @@ model Organization {
 
   @@index([slug])
   @@index([status])
+  @@index([countryCode])
   @@index([trialStatus, trialEndsAt])
   @@index([deletedAt])
 }

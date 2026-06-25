@@ -18,6 +18,7 @@ describe("BillingService", () => {
     updatePendingPlan: jest.fn(),
     activePhoneNumberInventory: jest.fn(),
     phoneNumberAddon: jest.fn(),
+    organizationBillingSettings: jest.fn(),
   };
   const gates = { usage: jest.fn(), resolve: jest.fn() };
   const queue = { depth: jest.fn(), enqueuePhoneNumberSync: jest.fn() };
@@ -32,7 +33,7 @@ describe("BillingService", () => {
     pauseSubscription: jest.fn(),
     resumeSubscription: jest.fn(),
   };
-  const payments = { byName: jest.fn(() => provider) };
+  const payments = { byName: jest.fn(() => provider), resolve: jest.fn(() => provider) };
   const service = new BillingService(
     config as never,
     billing as never,
@@ -47,7 +48,17 @@ describe("BillingService", () => {
     role: "OWNER" as const,
   };
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    billing.organizationBillingSettings.mockResolvedValue({
+      countryCode: "CA",
+      currency: "CAD",
+      gstNumber: null,
+      billingCompanyName: null,
+      billingAddress: null,
+      taxRegion: null,
+    });
+  });
 
   it("creates a tenant customer and hosted checkout without changing subscription state", async () => {
     billing.findCustomer.mockResolvedValue(null);
@@ -78,7 +89,7 @@ describe("BillingService", () => {
     await expect(service.portal(context)).resolves.toEqual({
       portalUrl: "https://billing.stripe.com/x",
     });
-    expect(billing.findCustomer).toHaveBeenCalledWith("org-1");
+    expect(billing.findCustomer).toHaveBeenCalledWith("org-1", "STRIPE");
   });
 
   it("rejects portal access when the tenant has no customer", async () => {

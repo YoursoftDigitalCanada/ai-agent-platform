@@ -45,11 +45,25 @@ export class BillingRepository {
     });
   }
 
-  currentSubscription(organizationId: string) {
+  currentSubscription(organizationId: string, provider?: BillingProvider) {
     return this.prisma.subscription.findFirst({
-      where: { organizationId, provider: "STRIPE" },
+      where: { organizationId, ...(provider ? { provider } : {}) },
       include: { billingCustomer: true },
       orderBy: [{ currentPeriodEnd: "desc" }, { createdAt: "desc" }],
+    });
+  }
+
+  organizationBillingSettings(organizationId: string) {
+    return this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        countryCode: true,
+        currency: true,
+        gstNumber: true,
+        billingCompanyName: true,
+        billingAddress: true,
+        taxRegion: true,
+      },
     });
   }
 
@@ -248,7 +262,6 @@ export class BillingRepository {
         trialEndsAt: true,
         trialStatus: true,
         subscriptions: {
-          where: { provider: "STRIPE" },
           orderBy: [{ currentPeriodEnd: "desc" }, { createdAt: "desc" }],
           take: 1,
           select: {

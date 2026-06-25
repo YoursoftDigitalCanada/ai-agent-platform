@@ -36,6 +36,12 @@ export class OrganizationService {
       slug: organization.slug,
       plan: organization.plan,
       status: organization.status,
+      countryCode: organization.countryCode,
+      currency: organization.currency,
+      gstNumber: organization.gstNumber,
+      billingCompanyName: organization.billingCompanyName,
+      billingAddress: organization.billingAddress,
+      taxRegion: organization.taxRegion,
       memberCount: organization._count.members,
       createdAt: organization.createdAt,
       updatedAt: organization.updatedAt,
@@ -49,12 +55,19 @@ export class OrganizationService {
 
   async updateCurrent(context: TenantContext, input: UpdateOrganizationDto) {
     this.assertCanManageOrganization(context.role);
-    const organization = await this.organizations.updateCurrent(
-      context.organizationId,
-      input.name.trim(),
-    );
+    const organization = await this.organizations.updateCurrent(context.organizationId, {
+      name: input.name?.trim(),
+      countryCode: input.countryCode,
+      currency: input.currency ?? (input.countryCode === "IN" ? "INR" : input.countryCode === "CA" ? "CAD" : undefined),
+      gstNumber: input.gstNumber?.trim() || undefined,
+      billingCompanyName: input.billingCompanyName?.trim() || undefined,
+      billingAddress: input.billingAddress as Prisma.InputJsonValue | undefined,
+      taxRegion: input.taxRegion?.trim() || undefined,
+    });
     await this.audit(context, "organization.updated", "Organization", organization.id, {
       name: organization.name,
+      countryCode: organization.countryCode,
+      currency: organization.currency,
     });
     return organization;
   }

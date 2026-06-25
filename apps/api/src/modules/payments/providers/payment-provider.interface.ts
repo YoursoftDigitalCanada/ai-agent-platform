@@ -131,11 +131,17 @@ export interface PaymentProvider {
     organizationId: string;
     email: string;
     name?: string;
+    phone?: string | null;
+    gstNumber?: string | null;
+    billingAddress?: Record<string, unknown> | null;
   }): Promise<CustomerResult>;
   updateCustomer(input: {
     customerId: string;
     email?: string;
     name?: string;
+    phone?: string | null;
+    gstNumber?: string | null;
+    billingAddress?: Record<string, unknown> | null;
   }): Promise<CustomerResult>;
   deleteCustomer(customerId: string): Promise<{ id: string; deleted: boolean; provider: PaymentProviderName }>;
   createCheckoutSession(input: {

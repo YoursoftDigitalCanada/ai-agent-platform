@@ -19,6 +19,7 @@ const SUPPORTED_EVENTS = new Set([
   "customer.subscription.deleted",
   "invoice.payment_succeeded",
   "invoice.payment_failed",
+  "refund.processed",
 ]);
 
 @Injectable()
@@ -53,6 +54,7 @@ export class SubscriptionService {
     if (customer && customer.organizationId !== organizationId) {
       throw new BadRequestException("Billing customer does not belong to this organization.");
     }
+    const organizationCustomer = customer ?? (await this.billing.findCustomer(organizationId, event.provider));
 
     const previous = providerSubscription
       ? await this.billing.findSubscriptionByProviderId(providerSubscription.id, event.provider)
@@ -65,7 +67,7 @@ export class SubscriptionService {
           throw new BadRequestException("Billing event tenant mismatch.");
         }
         if (providerSubscription) {
-          if (!customer) throw new BadRequestException("Billing customer is unknown.");
+          if (!organizationCustomer) throw new BadRequestException("Billing customer is unknown.");
           const previousEventCreated =
             jsonNumber(previous?.metadata, "lastProviderEventCreated") ??
             jsonNumber(previous?.metadata, "lastStripeEventCreated");
@@ -85,7 +87,7 @@ export class SubscriptionService {
           );
           const subscription = await this.billing.upsertSubscription(tx, {
             organizationId,
-            billingCustomerId: customer.id,
+            billingCustomerId: organizationCustomer.id,
             provider: event.provider,
             ...normalized,
           });
@@ -219,12 +221,10 @@ export class SubscriptionService {
   }
 
   private normalizeSubscription(subscription: SubscriptionResult, eventCreated?: number) {
-    const configuredPrices = Object.values(
-      this.config.get<Record<string, string>>("stripe.prices") ?? {},
-    ).filter(Boolean);
+    const configuredPrices = Object.values(this.providerPrices(subscription.provider)).filter(Boolean);
     const baseItem = subscription.items.find((item) =>
       configuredPrices
-        .filter((price) => price !== this.config.get<string>("stripe.prices.PHONE_NUMBER"))
+        .filter((price) => price !== this.providerPrices(subscription.provider).PHONE_NUMBER)
         .includes(item.priceId),
     );
     const priceId = baseItem?.priceId ?? subscription.priceId;
@@ -233,7 +233,7 @@ export class SubscriptionService {
     return {
       providerSubscriptionId: subscription.id,
       providerPriceId: priceId,
-      plan: this.planForPrice(priceId, subscription.plan ?? undefined),
+      plan: this.planForPrice(priceId, subscription.provider, subscription.plan ?? undefined),
       status: subscription.status,
       currentPeriodStart: period.start,
       currentPeriodEnd: period.end,
@@ -254,14 +254,20 @@ export class SubscriptionService {
     };
   }
 
-  private planForPrice(priceId: string, metadataPlan?: string): PlanType {
-    const prices = this.config.get<Record<string, string>>("stripe.prices") ?? {};
+  private planForPrice(priceId: string, provider: string, metadataPlan?: string): PlanType {
+    const prices = this.providerPrices(provider);
     const configured = Object.entries(prices).find(([, value]) => value === priceId)?.[0];
     const candidate = configured || metadataPlan;
     if (candidate === "STARTER" || candidate === "PRO" || candidate === "AGENCY") {
       return candidate;
     }
       throw new BadRequestException("Provider price is not mapped to a billing plan.");
+  }
+
+  private providerPrices(provider: string): Record<string, string> {
+    return provider === "RAZORPAY"
+      ? (this.config.get<Record<string, string>>("razorpay.plans") ?? {})
+      : (this.config.get<Record<string, string>>("stripe.prices") ?? {});
   }
 }
 
@@ -293,6 +299,7 @@ function auditAction(eventType: string) {
     "customer.subscription.deleted": "billing.subscription_cancelled",
     "invoice.payment_succeeded": "billing.payment_succeeded",
     "invoice.payment_failed": "billing.payment_failed",
+    "refund.processed": "billing.refund_processed",
   };
   return actions[eventType] ?? "billing.event_processed";
 }

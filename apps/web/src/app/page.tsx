@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
   BarChart3,
-  Bot,
   CalendarCheck,
   Check,
   ChevronDown,
@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 const siteUrl = "https://agent.zodo.ca";
+const logoSrc = "/brand/zodo-ai-logo.png";
 
 export const metadata: Metadata = {
   title: "Zodo AI Employee Platform | Never Miss Another Customer",
@@ -36,6 +37,7 @@ export const metadata: Metadata = {
     url: siteUrl,
     siteName: "Zodo AI",
     type: "website",
+    images: [{ url: logoSrc, width: 955, height: 290, alt: "Zodo AI" }],
   },
   twitter: {
     card: "summary_large_image",
@@ -289,10 +291,14 @@ function Header() {
     <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#05070d]/70 backdrop-blur-2xl">
       <nav className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10" aria-label="Main navigation">
         <Link href="/" className="flex items-center gap-3 focus:outline-none focus:ring-2 focus:ring-emerald-300">
-          <span className="grid h-9 w-9 place-items-center rounded-2xl bg-white text-slate-950 shadow-lg shadow-emerald-500/20">
-            <Bot className="h-5 w-5" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Zodo AI</span>
+          <Image
+            src={logoSrc}
+            alt="Zodo AI"
+            width={191}
+            height={58}
+            priority
+            className="h-12 w-auto rounded-xl object-contain shadow-lg shadow-emerald-500/10"
+          />
         </Link>
         <div className="hidden items-center gap-7 lg:flex">
           {navItems.map((item) => (
@@ -758,10 +764,13 @@ function Footer() {
       <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[1.1fr_2fr]">
         <div>
           <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 place-items-center rounded-2xl bg-white text-slate-950">
-              <Bot className="h-5 w-5" />
-            </span>
-            <span className="text-lg font-semibold">Zodo AI</span>
+            <Image
+              src={logoSrc}
+              alt="Zodo AI"
+              width={239}
+              height={73}
+              className="h-16 w-auto rounded-2xl object-contain"
+            />
           </div>
           <p className="mt-5 max-w-sm leading-7 text-slate-400">
             AI employees for businesses that want every customer answered, remembered, and followed up.

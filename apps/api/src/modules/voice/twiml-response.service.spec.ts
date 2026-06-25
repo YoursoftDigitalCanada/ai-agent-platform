@@ -7,8 +7,9 @@ describe("TwiMLResponseService", () => {
 
   it("generates Twilio-compatible routing XML", () => {
     expect(service.routing()).toBe(
-      '<?xml version="1.0" encoding="UTF-8"?><Response><Say>Please hold while we connect you.</Say><Connect><Stream url="wss://api.example.com/ws/twilio-media" /></Connect></Response>',
+      '<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="wss://api.example.com/ws/twilio-media" /></Connect></Response>',
     );
+    expect(service.routing()).not.toContain("<Say>");
   });
 
   it("generates a graceful unavailable response", () => {

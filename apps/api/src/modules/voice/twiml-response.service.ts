@@ -10,7 +10,6 @@ export class TwiMLResponseService {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       "<Response>",
-      "<Say>Please hold while we connect you.</Say>",
       "<Connect>",
       `<Stream url="${escapeXml(this.urls.mediaStreamUrl(provider))}" />`,
       "</Connect>",

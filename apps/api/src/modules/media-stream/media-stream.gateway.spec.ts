@@ -5,6 +5,9 @@ describe("MediaStreamGateway security", () => {
   const config = {
     getOrThrow: jest.fn().mockReturnValue("https://agent-api.example.com"),
   };
+  const exotelSignatures = {
+    validateStreamToken: jest.fn().mockReturnValue(true),
+  };
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -15,6 +18,7 @@ describe("MediaStreamGateway security", () => {
       mediaStreams as never,
       config as never,
       signatures as never,
+      exotelSignatures as never,
     );
     const socket = {
       write: jest.fn(),
@@ -57,6 +61,7 @@ describe("MediaStreamGateway security", () => {
         ),
       } as never,
       {} as never,
+      exotelSignatures as never,
     );
     const socket = { writable: true, writableLength: 2048, write: jest.fn() };
 

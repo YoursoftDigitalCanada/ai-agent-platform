@@ -74,14 +74,13 @@ export class OutboundCallService {
             organizationId: context.organizationId,
             status: "ACTIVE",
             deletedAt: null,
-            provider: "TWILIO",
             OR: [{ agentId: input.agentId }, { agentId: null }],
           },
           select: { id: true, phoneNumber: true },
         })
       : await this.selectOutboundNumber(context.organizationId, input.agentId);
     if (!phoneNumber) {
-      throw new BadRequestException("No active Twilio phone number is available for this agent.");
+      throw new BadRequestException("No active phone number is available for this agent.");
     }
 
     const reasonType = input.reasonType ?? "MANUAL_CALL";
@@ -213,7 +212,7 @@ export class OutboundCallService {
     if (!agentId) throw new BadRequestException("No active AI agent is available for outbound call.");
 
     const phoneNumber = await this.selectOutboundNumber(execution.organizationId, agentId);
-    if (!phoneNumber) throw new BadRequestException("No active Twilio phone number is available for outbound call.");
+    if (!phoneNumber) throw new BadRequestException("No active phone number is available for outbound call.");
 
     const customer = await this.customers.resolveCustomer({
       organizationId: execution.organizationId,
@@ -465,7 +464,6 @@ export class OutboundCallService {
         organizationId,
         status: "ACTIVE",
         deletedAt: null,
-        provider: "TWILIO",
         OR: [{ agentId }, { agentId: null }],
       },
       orderBy: [{ agentId: "desc" }, { createdAt: "asc" }],

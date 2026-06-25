@@ -4,6 +4,7 @@ import { RecordingModule } from "../recording/recording.module";
 import { RealtimeModule } from "../realtime/realtime.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { TwilioModule } from "../twilio/twilio.module";
+import { TelephonyModule } from "../telephony/telephony.module";
 import { AudioPacketService } from "./audio-packet.service";
 import { CallSessionController } from "./call-session.controller";
 import { CallSessionService } from "./call-session.service";
@@ -20,6 +21,7 @@ import { ExternalNumberModule } from "../external-number/external-number.module"
     RealtimeModule,
     RecordingModule,
     TwilioModule,
+    TelephonyModule,
     ExternalNumberModule,
   ],
   controllers: [CallSessionController],

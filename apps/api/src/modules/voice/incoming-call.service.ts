@@ -12,6 +12,7 @@ import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
+import type { TelephonyProviderName } from "../telephony/providers/telephony-provider.interface";
 
 @Injectable()
 export class IncomingCallService {
@@ -29,7 +30,10 @@ export class IncomingCallService {
     @Optional() private readonly automations?: AutomationEngineService,
   ) {}
 
-  async handle(payload: Record<string, unknown>): Promise<string> {
+  async handle(
+    payload: Record<string, unknown>,
+    options: { mediaProvider?: TelephonyProviderName } = {},
+  ): Promise<string> {
     const webhookStartedAt = this.metrics.now();
     const input = parseWebhook(payload);
     const outbound = isOutboundDirection(input.Direction);
@@ -160,7 +164,7 @@ export class IncomingCallService {
     });
 
     this.metrics.observe("webhook_processing_ms", webhookStartedAt);
-    return this.twiml.routing();
+    return this.twiml.routing(options.mediaProvider);
   }
 
   private async auditRoutingFailure(calledNumber: string, twilioCallSid: string) {

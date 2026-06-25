@@ -23,7 +23,7 @@ import { CallRoutingService } from "./call-routing.service";
 import { toPhoneNumberResponse } from "./phone-number.service";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 
-const SUPPORTED_COUNTRIES = new Set(["CA", "US", "GB", "AU"]);
+const SUPPORTED_COUNTRIES = new Set(["CA", "US", "GB", "AU", "IN"]);
 
 @Injectable()
 export class PhoneNumberMarketplaceService {
@@ -99,8 +99,8 @@ export class PhoneNumberMarketplaceService {
     const provider = this.telephony.resolve({ organizationCountry: countryCode });
     const purchased = await provider.purchaseNumber(phoneNumber, {
       friendlyName: `Zodo ${phoneNumber}`,
-      voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-      smsWebhookUrl: this.webhookUrls.smsUrl(),
+      voiceWebhookUrl: this.webhookUrls.voiceUrl(provider.name),
+      smsWebhookUrl: this.webhookUrls.smsUrl(provider.name),
     });
 
     const record = await this.phoneNumbers.upsertFromProvider({
@@ -112,8 +112,8 @@ export class PhoneNumberMarketplaceService {
       areaCode: input.areaCode ?? areaCodeFromE164(phoneNumber, countryCode),
       capabilities: purchased.capabilities as Prisma.InputJsonValue,
       twilioSid: purchased.providerSid,
-      voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-      smsWebhookUrl: this.webhookUrls.smsUrl(),
+      voiceWebhookUrl: this.webhookUrls.voiceUrl(provider.name),
+      smsWebhookUrl: this.webhookUrls.smsUrl(provider.name),
       purchaseSource: provider.name === "TWILIO" ? "TWILIO" : "EXTERNAL",
       monthlyCost: pricing.customerPrice,
       providerCost: pricing.providerCost,
@@ -160,7 +160,7 @@ export class PhoneNumberMarketplaceService {
   async release(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     if (!phoneNumber.twilioSid) {
-      throw new BadRequestException("Phone number does not have a Twilio SID.");
+      throw new BadRequestException("Phone number does not have a provider number ID.");
     }
     await this.telephony.byName(phoneNumber.provider).releaseNumber(phoneNumber.twilioSid);
     const released = await this.phoneNumbers.markReleased(context.organizationId, phoneNumberId);
@@ -189,8 +189,8 @@ export class PhoneNumberMarketplaceService {
     const agent = await this.assertAgent(context.organizationId, input.agentId);
     if (phoneNumber.twilioSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
-        voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-        smsWebhookUrl: this.webhookUrls.smsUrl(),
+        voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
+        smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),
       });
     }
     await this.phoneNumbers.assignAgent(context.organizationId, phoneNumberId, agent.id);
@@ -208,8 +208,8 @@ export class PhoneNumberMarketplaceService {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     if (phoneNumber.twilioSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
-        voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-        smsWebhookUrl: this.webhookUrls.smsUrl(),
+        voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
+        smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),
       });
     }
     const status = phoneNumber.agentId ? "ACTIVE" : "UNASSIGNED";
@@ -236,8 +236,8 @@ export class PhoneNumberMarketplaceService {
   private pricing(countryCode: string) {
     const providerCost = numberFromConfig(
       this.config,
-      `TWILIO_NUMBER_PROVIDER_COST_${countryCode}`,
-      defaultProviderCost(countryCode),
+      `PHONE_NUMBER_PROVIDER_COST_${countryCode}`,
+      numberFromConfig(this.config, `TWILIO_NUMBER_PROVIDER_COST_${countryCode}`, defaultProviderCost(countryCode)),
     );
     const customerPrice = numberFromConfig(this.config, "PHONE_NUMBER_CUSTOMER_PRICE_CAD", 4.99);
     return {
@@ -273,7 +273,7 @@ function normalizeCountry(country: string) {
 }
 
 function defaultProviderCost(countryCode: string) {
-  return { CA: 1.15, US: 1.15, GB: 1.5, AU: 1.75 }[countryCode] ?? 1.15;
+  return { CA: 1.15, US: 1.15, GB: 1.5, AU: 1.75, IN: 1.25 }[countryCode] ?? 1.15;
 }
 
 function numberFromConfig(config: ConfigService, key: string, fallback: number) {

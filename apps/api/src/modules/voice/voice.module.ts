@@ -22,6 +22,7 @@ import { IncomingCallController } from "./incoming-call.controller";
 import { IncomingCallService } from "./incoming-call.service";
 import { TwiMLResponseService } from "./twiml-response.service";
 import { TwilioWebhookGuard } from "./twilio-webhook.guard";
+import { ExotelWebhookGuard } from "./exotel-webhook.guard";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
 import { VoiceController } from "./voice.controller";
 import { VoiceService } from "./voice.service";
@@ -33,6 +34,7 @@ import { ExternalNumberModule } from "../external-number/external-number.module"
 import { CustomerModule } from "../customer/customer.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
 import { AutomationModule } from "../automation/automation.module";
+import { ExotelIncomingCallController } from "./exotel-incoming-call.controller";
 
 @Module({
   imports: [
@@ -57,6 +59,7 @@ import { AutomationModule } from "../automation/automation.module";
     PhoneNumberMarketplaceController,
     CallController,
     IncomingCallController,
+    ExotelIncomingCallController,
   ],
   providers: [
     VoiceService,
@@ -73,6 +76,7 @@ import { AutomationModule } from "../automation/automation.module";
     IncomingCallService,
     TwiMLResponseService,
     TwilioWebhookGuard,
+    ExotelWebhookGuard,
     VoiceWebhookUrlService,
   ],
   exports: [VoiceService, PhoneNumberService, CallService, CallLogService],

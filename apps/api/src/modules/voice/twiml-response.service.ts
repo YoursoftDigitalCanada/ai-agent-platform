@@ -1,17 +1,18 @@
 import { Injectable } from "@nestjs/common";
 import { VoiceWebhookUrlService } from "./voice-webhook-url.service";
+import type { TelephonyProviderName } from "../telephony/providers/telephony-provider.interface";
 
 @Injectable()
 export class TwiMLResponseService {
   constructor(private readonly urls: VoiceWebhookUrlService) {}
 
-  routing(): string {
+  routing(provider: TelephonyProviderName = "TWILIO"): string {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       "<Response>",
       "<Say>Please hold while we connect you.</Say>",
       "<Connect>",
-      `<Stream url="${escapeXml(this.urls.mediaStreamUrl())}" />`,
+      `<Stream url="${escapeXml(this.urls.mediaStreamUrl(provider))}" />`,
       "</Connect>",
       "</Response>",
     ].join("");

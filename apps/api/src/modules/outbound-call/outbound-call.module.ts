@@ -6,6 +6,7 @@ import { CustomerModule } from "../customer/customer.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { TelephonyModule } from "../telephony/telephony.module";
 import { UsageModule } from "../usage/usage.module";
+import { VoiceWebhookUrlService } from "../voice/voice-webhook-url.service";
 import { OutboundCallController } from "./outbound-call.controller";
 import { OutboundCallProvider } from "./outbound-call.provider";
 import { OutboundCallService } from "./outbound-call.service";
@@ -24,6 +25,7 @@ import { TwilioOutboundCallProvider } from "./twilio-outbound-call.provider";
   controllers: [OutboundCallController],
   providers: [
     OutboundCallService,
+    VoiceWebhookUrlService,
     TwilioOutboundCallProvider,
     { provide: OutboundCallProvider, useExisting: TwilioOutboundCallProvider },
   ],

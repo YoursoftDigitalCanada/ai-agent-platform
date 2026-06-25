@@ -6,8 +6,10 @@ import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { MediaStreamService } from "./media-stream.service";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
+import { ExotelSignatureService } from "../telephony/exotel-signature.service";
 
 const TWILIO_MEDIA_PATH = "/ws/twilio-media";
+const EXOTEL_MEDIA_PATH = "/ws/exotel-media";
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_WEBSOCKET_FRAME_BYTES = 128 * 1024;
 const MAX_WEBSOCKET_BUFFER_BYTES = 256 * 1024;
@@ -27,13 +29,14 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     private readonly mediaStreams: MediaStreamService,
     private readonly config: ConfigService,
     private readonly signatures: TwilioSignatureService,
+    private readonly exotelSignatures: ExotelSignatureService,
   ) {}
 
   onModuleInit() {
     const httpServer = this.httpAdapterHost.httpAdapter.getHttpServer() as NodeHttpServer;
     this.httpServer = httpServer;
     httpServer.on("upgrade", this.upgradeListener);
-    this.logger.log(`Twilio media stream WebSocket ready at ${TWILIO_MEDIA_PATH}`);
+    this.logger.log(`Telephony media stream WebSocket ready at ${TWILIO_MEDIA_PATH} and ${EXOTEL_MEDIA_PATH}`);
   }
 
   onModuleDestroy() {
@@ -46,26 +49,19 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
   }
 
   private async handleUpgrade(request: IncomingMessage, socket: Socket, head: Buffer) {
-    if (!isTwilioMediaPath(request.url)) {
+    const provider = mediaProviderForPath(request.url);
+    if (!provider) {
       return;
     }
 
-    if (!isAllowedOrigin(request.headers.origin)) {
+    if (!isAllowedOrigin(request.headers.origin, provider)) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
     }
 
-    const signatureHeader = request.headers["x-twilio-signature"];
-    const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
-    if (
-      !this.signatures.validateRequest({
-        url: this.mediaStreamUrl,
-        params: {},
-        signature,
-      })
-    ) {
-      this.logger.warn("Rejected unauthenticated Twilio media WebSocket upgrade.");
+    if (!this.validateMediaUpgrade(provider, request)) {
+      this.logger.warn(`Rejected unauthenticated ${provider} media WebSocket upgrade.`);
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
@@ -88,7 +84,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     let finalized = false;
 
     const enqueueFrame = (frame: WebSocketFrame) => {
-      frameQueue = frameQueue.then(() => this.handleFrame(connectionId, socket, frame));
+      frameQueue = frameQueue.then(() => this.handleFrame(connectionId, socket, frame, provider));
     };
 
     const finalize = () => {
@@ -113,7 +109,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
           enqueueFrame(frame);
         }
       } catch (error) {
-        this.logger.warn(`Closing malformed Twilio media socket: ${readError(error)}`);
+        this.logger.warn(`Closing malformed ${provider} media socket: ${readError(error)}`);
         socket.destroy();
       }
     });
@@ -121,21 +117,40 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     socket.on("close", finalize);
 
     socket.on("error", (error) => {
-      this.logger.warn(`Twilio media socket error: ${error.message}`);
+      this.logger.warn(`${provider} media socket error: ${error.message}`);
       finalize();
     });
   }
 
-  private get mediaStreamUrl(): string {
+  private validateMediaUpgrade(provider: "TWILIO" | "EXOTEL", request: IncomingMessage): boolean {
+    if (provider === "EXOTEL") {
+      const token = new URL(request.url ?? "", "http://localhost").searchParams.get("token");
+      return this.exotelSignatures.validateStreamToken(token);
+    }
+    const signatureHeader = request.headers["x-twilio-signature"];
+    const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+    return this.signatures.validateRequest({
+      url: this.mediaStreamUrl("TWILIO"),
+      params: {},
+      signature,
+    });
+  }
+
+  private mediaStreamUrl(provider: "TWILIO" | "EXOTEL"): string {
     const baseUrl = this.config
       .getOrThrow<string>("voice.webhookBaseUrl")
       .replace(/\/$/, "")
       .replace(/^https:\/\//, "wss://")
       .replace(/^http:\/\//, "ws://");
-    return `${baseUrl}${TWILIO_MEDIA_PATH}`;
+    return `${baseUrl}${provider === "EXOTEL" ? EXOTEL_MEDIA_PATH : TWILIO_MEDIA_PATH}`;
   }
 
-  private async handleFrame(connectionId: string, socket: Socket, frame: WebSocketFrame) {
+  private async handleFrame(
+    connectionId: string,
+    socket: Socket,
+    frame: WebSocketFrame,
+    provider: "TWILIO" | "EXOTEL",
+  ) {
     if (frame.opcode === 0x8) {
       socket.end(encodeFrame(Buffer.alloc(0), 0x8));
       return;
@@ -152,14 +167,16 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
 
     try {
       const event = JSON.parse(frame.payload.toString("utf8")) as unknown;
+      const normalizedEvent =
+        provider === "EXOTEL" ? normalizeExotelMediaEvent(event, connectionId) : event;
       await this.mediaStreams.handleEvent(
         connectionId,
-        event,
-        (outboundEvent) => this.writeOutboundEvent(connectionId, socket, outboundEvent),
+        normalizedEvent,
+        (outboundEvent) => this.writeOutboundEvent(connectionId, socket, outboundEvent, provider),
         () => socket.end(encodeFrame(Buffer.alloc(0), 0x8)),
       );
     } catch (error) {
-      this.logger.warn(`Invalid Twilio media frame: ${readError(error)}`);
+      this.logger.warn(`Invalid ${provider} media frame: ${readError(error)}`);
       socket.write(encodeFrame(Buffer.from(JSON.stringify({ error: "Invalid media frame" })), 0x1));
       socket.end(encodeFrame(Buffer.alloc(0), 0x8));
     }
@@ -169,6 +186,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     connectionId: string,
     socket: Socket,
     event: Record<string, unknown>,
+    provider: "TWILIO" | "EXOTEL" = "TWILIO",
   ): boolean {
     if (!socket.writable) {
       return false;
@@ -179,14 +197,15 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     const maxPackets = this.config.get<number>("openai.realtimeMaxBufferedAudioPackets") ?? 100;
     const maxBytes = this.config.get<number>("openai.realtimeMaxBufferedAudioBytes") ?? 65_536;
     if (isAudio && (pending >= maxPackets || socket.writableLength >= maxBytes)) {
-      this.logger.warn("Dropping stale OpenAI audio due to Twilio backpressure.");
+      this.logger.warn(`Dropping stale OpenAI audio due to ${provider} backpressure.`);
       return false;
     }
 
     if (isAudio) {
       this.pendingAudioPackets.set(connectionId, pending + 1);
     }
-    socket.write(encodeFrame(Buffer.from(JSON.stringify(event)), 0x1), () => {
+    const payloadEvent = provider === "EXOTEL" ? toExotelOutboundEvent(event) : event;
+    socket.write(encodeFrame(Buffer.from(JSON.stringify(payloadEvent)), 0x1), () => {
       if (isAudio) {
         this.pendingAudioPackets.set(
           connectionId,
@@ -209,25 +228,158 @@ interface WebSocketFrame {
   payload: Buffer<ArrayBufferLike>;
 }
 
-function isTwilioMediaPath(url?: string): boolean {
+function mediaProviderForPath(url?: string): "TWILIO" | "EXOTEL" | null {
   if (!url) {
-    return false;
+    return null;
   }
 
-  return url.split("?")[0] === TWILIO_MEDIA_PATH;
+  const path = url.split("?")[0];
+  if (path === TWILIO_MEDIA_PATH) return "TWILIO";
+  if (path === EXOTEL_MEDIA_PATH) return "EXOTEL";
+  return null;
 }
 
-function isAllowedOrigin(origin?: string): boolean {
+function isAllowedOrigin(origin: string | undefined, provider: "TWILIO" | "EXOTEL"): boolean {
   if (!origin) {
     return true;
   }
 
   try {
     const hostname = new URL(origin).hostname;
-    return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".twilio.com");
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname.endsWith(".twilio.com") ||
+      (provider === "EXOTEL" && hostname.endsWith(".exotel.com"))
+    );
   } catch {
     return false;
   }
+}
+
+function normalizeExotelMediaEvent(event: unknown, connectionId: string): Record<string, unknown> {
+  if (!event || typeof event !== "object") return {};
+  const source = event as Record<string, unknown>;
+  const eventName = stringFrom(source.event ?? source.Event ?? source.type) ?? "";
+  if (eventName === "connected") return { event: "connected" };
+  if (eventName === "start") {
+    const start = recordFrom(source.start) ?? source;
+    const streamSid =
+      stringFrom(start.streamSid ?? start.stream_sid ?? source.streamSid ?? source.stream_sid) ??
+      connectionId;
+    const callSid =
+      stringFrom(start.callSid ?? start.call_sid ?? start.CallSid ?? source.CallSid ?? source.call_sid) ??
+      streamSid;
+    return {
+      event: "start",
+      sequenceNumber: stringFrom(source.sequenceNumber ?? source.sequence_number) ?? "1",
+      streamSid,
+      start: {
+        streamSid,
+        callSid,
+        tracks: ["inbound"],
+        mediaFormat: {
+          encoding: "audio/pcmu",
+          sampleRate: 8000,
+          channels: 1,
+        },
+      },
+    };
+  }
+  if (eventName === "media") {
+    const media = recordFrom(source.media) ?? source;
+    const payload = stringFrom(media.payload);
+    return {
+      event: "media",
+      sequenceNumber: stringFrom(source.sequenceNumber ?? source.sequence_number) ?? "1",
+      streamSid:
+        stringFrom(source.streamSid ?? source.stream_sid ?? media.streamSid ?? media.stream_sid) ??
+        connectionId,
+      media: {
+        track: "inbound",
+        chunk: stringFrom(media.chunk) ?? "1",
+        timestamp: stringFrom(media.timestamp) ?? String(Date.now()),
+        payload: payload ? pcm16leBase64ToPcmuBase64(payload) : "",
+      },
+    };
+  }
+  if (eventName === "dtmf") return { event: "dtmf", streamSid: connectionId };
+  if (eventName === "stop") {
+    return {
+      event: "stop",
+      sequenceNumber: stringFrom(source.sequenceNumber ?? source.sequence_number) ?? "1",
+      streamSid: stringFrom(source.streamSid ?? source.stream_sid) ?? connectionId,
+      stop: {},
+    };
+  }
+  return { event: eventName };
+}
+
+function toExotelOutboundEvent(event: Record<string, unknown>): Record<string, unknown> {
+  if (event.event !== "media") return event;
+  const media = recordFrom(event.media);
+  const payload = stringFrom(media?.payload);
+  return {
+    event: "media",
+    media: {
+      payload: payload ? pcmuBase64ToPcm16leBase64(payload) : "",
+    },
+  };
+}
+
+function recordFrom(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function stringFrom(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number") return String(value);
+  return null;
+}
+
+function pcm16leBase64ToPcmuBase64(payload: string): string {
+  const input = Buffer.from(payload, "base64");
+  const output = Buffer.alloc(Math.floor(input.length / 2));
+  for (let offset = 0; offset + 1 < input.length; offset += 2) {
+    output[offset / 2] = linear16ToUlaw(input.readInt16LE(offset));
+  }
+  return output.toString("base64");
+}
+
+function pcmuBase64ToPcm16leBase64(payload: string): string {
+  const input = Buffer.from(payload, "base64");
+  const output = Buffer.alloc(input.length * 2);
+  for (let index = 0; index < input.length; index += 1) {
+    output.writeInt16LE(ulawToLinear16(input[index]), index * 2);
+  }
+  return output.toString("base64");
+}
+
+function linear16ToUlaw(sample: number): number {
+  const BIAS = 0x84;
+  const CLIP = 32635;
+  const sign = (sample >> 8) & 0x80;
+  if (sign !== 0) sample = -sample;
+  if (sample > CLIP) sample = CLIP;
+  sample += BIAS;
+  let exponent = 7;
+  for (let mask = 0x4000; (sample & mask) === 0 && exponent > 0; mask >>= 1) {
+    exponent -= 1;
+  }
+  const mantissa = (sample >> (exponent + 3)) & 0x0f;
+  return ~(sign | (exponent << 4) | mantissa) & 0xff;
+}
+
+function ulawToLinear16(value: number): number {
+  const sample = ~value & 0xff;
+  const sign = sample & 0x80;
+  const exponent = (sample >> 4) & 0x07;
+  const mantissa = sample & 0x0f;
+  let decoded = ((mantissa << 3) + 0x84) << exponent;
+  decoded -= 0x84;
+  return sign ? -decoded : decoded;
 }
 
 function createHandshakeResponse(websocketKey: string): string {

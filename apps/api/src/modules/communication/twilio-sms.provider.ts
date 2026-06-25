@@ -9,7 +9,9 @@ export class TwilioSMSProvider implements SMSProvider {
   constructor(private readonly telephony: TelephonyProviderFactory) {}
 
   async send(input: SendSmsProviderInput): Promise<SendSmsProviderResult> {
-    const result = await this.telephony.resolve().sendSms(input);
+    const result = await this.telephony
+      .resolve({ organizationCountry: input.from.startsWith("+91") ? "IN" : undefined })
+      .sendSms(input);
     return {
       provider: result.provider,
       providerMessageId: result.providerMessageId,

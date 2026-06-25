@@ -48,8 +48,8 @@ export class PhoneNumberService {
           country: number.country,
           capabilities: number.capabilities as Prisma.InputJsonValue,
           twilioSid: number.providerSid,
-          voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-          smsWebhookUrl: this.webhookUrls.smsUrl(),
+          voiceWebhookUrl: this.webhookUrls.voiceUrl(number.provider),
+          smsWebhookUrl: this.webhookUrls.smsUrl(number.provider),
           provider: number.provider,
         });
       }),
@@ -118,8 +118,8 @@ export class PhoneNumberService {
     const agent = await this.assertAgent(context.organizationId, input.agentId);
     if (phoneNumber.twilioSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
-        voiceWebhookUrl: this.webhookUrls.voiceUrl(),
-        smsWebhookUrl: this.webhookUrls.smsUrl(),
+        voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
+        smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),
       });
     }
     await this.phoneNumbers.assignAgent(context.organizationId, phoneNumberId, agent.id);

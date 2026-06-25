@@ -69,12 +69,20 @@ describe("AuthService", () => {
       firstName: "Ada",
       lastName: "Lovelace",
       email: "ADA@example.com",
+      organizationName: "Analytical Engines Inc.",
+      industry: "Technology",
+      companySize: "2-10",
       country: "CA",
       password: "password123",
     });
 
     expect(users.createWithDefaultOrganization).toHaveBeenCalledWith(
-      expect.objectContaining({ email: "ada@example.com", country: "CA" }),
+      expect.objectContaining({
+        email: "ada@example.com",
+        country: "CA",
+        organizationName: "Analytical Engines Inc.",
+        industry: "Technology",
+      }),
     );
     expect(result.accessToken).toBe("signed-access-token");
     expect(result.refreshToken).toMatch(/^refresh-1\./);
@@ -90,6 +98,8 @@ describe("AuthService", () => {
         firstName: "Ada",
         lastName: "Lovelace",
         email: "ada@example.com",
+        organizationName: "Analytical Engines Inc.",
+        industry: "Technology",
         country: "CA",
         password: "password123",
       }),
@@ -134,6 +144,8 @@ describe("AuthService", () => {
       firstName: "Ada",
       lastName: "Lovelace",
       email: "ada@example.com",
+      organizationName: "Analytical Engines Inc.",
+      industry: "Technology",
       country: "CA",
       password: "password123",
     });

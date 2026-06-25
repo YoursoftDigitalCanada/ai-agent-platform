@@ -2,11 +2,14 @@ import { Injectable } from "@nestjs/common";
 import { randomBytes } from "crypto";
 import type { Prisma } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
-import { defaultsForCountry } from "../../organization-locale/organization-locale.defaults";
+import { OrganizationProvisioningService } from "../../organization-locale/organization-provisioning.service";
 
 @Injectable()
 export class UserRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly provisioning: OrganizationProvisioningService,
+  ) {}
 
   findByEmail(email: string) {
     return this.prisma.user.findFirst({
@@ -39,33 +42,25 @@ export class UserRepository {
     email: string;
     passwordHash: string;
     country: "CA" | "IN";
+    organizationName: string;
+    industry: string;
+    companySize?: string | null;
   }) {
     return this.prisma.$transaction(async (tx) => {
-      const organizationName = `${input.firstName}'s Workspace`;
+      const organizationName = input.organizationName.trim();
       const trialStartsAt = new Date();
       const trialEndsAt = new Date(trialStartsAt.getTime() + 14 * 24 * 60 * 60 * 1_000);
-      const locale = defaultsForCountry(input.country);
+      const locale = this.provisioning.metadata(input.country);
       const organization = await tx.organization.create({
-        data: {
+        data: this.provisioning.buildCreateData({
           name: organizationName,
           slug: `${slugify(organizationName)}-${cryptoRandomSuffix()}`,
-          plan: "STARTER",
+          country: input.country,
+          industry: input.industry,
+          companySize: input.companySize,
           trialStartsAt,
           trialEndsAt,
-          trialStatus: "ACTIVE",
-          country: locale.country,
-          countryCode: locale.countryCode,
-          currency: locale.currency,
-          timezone: locale.timezone,
-          language: locale.language,
-          telephonyProvider: locale.telephonyProvider,
-          paymentProvider: locale.paymentProvider,
-          dateFormat: locale.dateFormat,
-          timeFormat: locale.timeFormat,
-          numberFormat: locale.numberFormat,
-          businessHoursTimezone: locale.businessHoursTimezone,
-          taxRegion: locale.taxRegion,
-        },
+        }),
       });
 
       const user = await tx.user.create({
@@ -105,6 +100,87 @@ export class UserRepository {
         },
       });
 
+      await tx.auditEvent.createMany({
+        data: [
+          {
+            organizationId: organization.id,
+            actorUserId: user.id,
+            action: "organization.created",
+            entityType: "Organization",
+            entityId: organization.id,
+            metadata: {
+              industry: input.industry,
+              companySize: input.companySize ?? null,
+              provisionStatus: organization.provisionStatus,
+            },
+          },
+          {
+            organizationId: organization.id,
+            actorUserId: user.id,
+            action: "organization.country_selected",
+            entityType: "Organization",
+            entityId: organization.id,
+            metadata: locale,
+          },
+          {
+            organizationId: organization.id,
+            actorUserId: user.id,
+            action: "organization.providers_assigned",
+            entityType: "Organization",
+            entityId: organization.id,
+            metadata: {
+              telephonyProvider: locale.telephonyProvider,
+              paymentProvider: locale.paymentProvider,
+            },
+          },
+          {
+            organizationId: organization.id,
+            actorUserId: user.id,
+            action: "organization.owner_created",
+            entityType: "OrganizationMember",
+            metadata: { userId: user.id, role: "OWNER" },
+          },
+          {
+            organizationId: organization.id,
+            actorUserId: user.id,
+            action: "organization.subscription_initialized",
+            entityType: "Organization",
+            entityId: organization.id,
+            metadata: { plan: "STARTER", trialStartsAt, trialEndsAt, source: "TRIAL" },
+          },
+        ],
+      });
+
+      await tx.analyticsEvent.createMany({
+        data: [
+          {
+            organizationId: organization.id,
+            eventType: "ORGANIZATION_CREATED",
+            idempotencyKey: `signup:organization:${organization.id}`,
+            metricDate: day(new Date()),
+            metadata: {
+              country: locale.country,
+              currency: locale.currency,
+              telephonyProvider: locale.telephonyProvider,
+              paymentProvider: locale.paymentProvider,
+              industry: input.industry,
+            },
+          },
+          {
+            organizationId: organization.id,
+            eventType: "SIGNUP_COMPLETED",
+            idempotencyKey: `signup:completed:${user.id}`,
+            metricDate: day(new Date()),
+            metadata: {
+              country: locale.country,
+              step: "FINISH",
+              completionRate: 100,
+            },
+          },
+        ],
+        skipDuplicates: true,
+      });
+
       return { user, organization };
     });
   }
@@ -131,4 +207,8 @@ function slugify(value: string): string {
 
 function cryptoRandomSuffix(): string {
   return randomBytes(4).toString("hex");
+}
+
+function day(value: Date) {
+  return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
 }

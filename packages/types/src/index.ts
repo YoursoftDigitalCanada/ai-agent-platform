@@ -540,6 +540,9 @@ export interface OrganizationSummary {
 }
 
 export interface CurrentOrganization extends OrganizationSummary {
+  industry: string | null;
+  companySize: string | null;
+  provisionStatus: string;
   country: Country;
   countryCode: Country;
   currency: Currency;
@@ -2339,6 +2342,9 @@ export interface RegisterInput {
   firstName: string;
   lastName: string;
   email: string;
+  organizationName: string;
+  industry: string;
+  companySize?: string;
   password: string;
   country: Country;
 }

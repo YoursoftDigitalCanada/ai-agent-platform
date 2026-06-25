@@ -21,7 +21,10 @@ export type AnalyticsEventType =
   | "WORKFLOW_TEMPLATE_ACTIVATED"
   | "OUTBOUND_CALL_STARTED"
   | "OUTBOUND_CALL_COMPLETED"
-  | "CAMPAIGN_CALL_CREATED";
+  | "CAMPAIGN_CALL_CREATED"
+  | "SIGNUP_STARTED"
+  | "ORGANIZATION_CREATED"
+  | "SIGNUP_COMPLETED";
 
 export interface AnalyticsEventInput {
   organizationId: string;

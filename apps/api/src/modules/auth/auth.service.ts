@@ -54,6 +54,9 @@ export class AuthService {
       email,
       passwordHash,
       country: input.country,
+      organizationName: input.organizationName.trim(),
+      industry: input.industry.trim(),
+      companySize: input.companySize?.trim(),
     });
 
     return this.createAuthResponse(

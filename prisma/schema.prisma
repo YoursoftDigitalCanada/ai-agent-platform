@@ -654,6 +654,9 @@ model Organization {
   slug                         String              @unique
   plan                         OrganizationPlan    @default(FREE)
   status                       OrganizationStatus  @default(ACTIVE)
+  industry                     String?
+  companySize                  String?
+  provisionStatus              String              @default("PROVISIONED")
   trialStartsAt                DateTime?
   trialEndsAt                  DateTime?
   trialStatus                  TrialStatus?

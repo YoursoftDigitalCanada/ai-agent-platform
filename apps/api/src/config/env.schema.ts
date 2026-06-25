@@ -34,6 +34,8 @@ const envSchema = z.object({
   EXOTEL_API_TOKEN: z.string().optional().default(""),
   EXOTEL_SUBDOMAIN: z.string().optional().default("api.in.exotel.com"),
   EXOTEL_WEBHOOK_SECRET: z.string().optional().default(""),
+  EXOTEL_VOICE_FLOW_URL: z.string().url().optional().or(z.literal("")).default(""),
+  EXOTEL_SMS_FLOW_URL: z.string().url().optional().or(z.literal("")).default(""),
   EXTERNAL_NUMBER_OTP_SECRET: z.string().min(16).optional().or(z.literal("")).default(""),
   VOICE_WEBHOOK_BASE_URL: z
     .preprocess((value) => (value === "" ? undefined : value), z.string().url().optional())
@@ -167,6 +169,8 @@ export const envConfig = () => {
       apiToken: env.EXOTEL_API_TOKEN,
       subdomain: env.EXOTEL_SUBDOMAIN,
       webhookSecret: env.EXOTEL_WEBHOOK_SECRET,
+      voiceFlowUrl: env.EXOTEL_VOICE_FLOW_URL || undefined,
+      smsFlowUrl: env.EXOTEL_SMS_FLOW_URL || undefined,
     },
     externalNumber: {
       otpSecret: env.EXTERNAL_NUMBER_OTP_SECRET || env.JWT_ACCESS_SECRET,

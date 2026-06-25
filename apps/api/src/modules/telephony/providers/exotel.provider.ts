@@ -99,8 +99,7 @@ export class ExotelProvider implements TelephonyProvider {
     const response = await this.requestJson("POST", this.v2Path("IncomingPhoneNumbers"), {
       PhoneNumber: normalized,
       FriendlyName: input.friendlyName,
-      VoiceUrl: input.voiceWebhookUrl,
-      SMSUrl: input.smsWebhookUrl,
+      ...this.flowUrlBody(),
     });
     const payload = readObject(response, "incoming_phone_number", "IncomingPhoneNumber", "ExoPhone") ?? response;
     const mapped = this.mapPhoneNumber(payload, { phoneNumber: normalized });
@@ -122,9 +121,9 @@ export class ExotelProvider implements TelephonyProvider {
     providerNumberSid: string,
     input: { voiceWebhookUrl?: string; smsWebhookUrl?: string },
   ): Promise<void> {
-    await this.requestJson("POST", this.v2Path(`IncomingPhoneNumbers/${encodeURIComponent(providerNumberSid)}`), {
-      VoiceUrl: input.voiceWebhookUrl,
-      SMSUrl: input.smsWebhookUrl,
+    void input;
+    await this.requestJson("PUT", this.v2Path(`IncomingPhoneNumbers/${encodeURIComponent(providerNumberSid)}`), {
+      ...this.flowUrlBody(),
     });
     this.metrics.increment("telephony_exotel_numbers_assigned");
   }
@@ -354,6 +353,21 @@ export class ExotelProvider implements TelephonyProvider {
 
   private get apiToken() {
     return this.config.get<string>("exotel.apiToken") ?? "";
+  }
+
+  private get voiceFlowUrl() {
+    return this.config.get<string>("exotel.voiceFlowUrl") ?? "";
+  }
+
+  private get smsFlowUrl() {
+    return this.config.get<string>("exotel.smsFlowUrl") ?? "";
+  }
+
+  private flowUrlBody() {
+    return {
+      VoiceUrl: this.voiceFlowUrl || undefined,
+      SMSUrl: this.smsFlowUrl || undefined,
+    };
   }
 }
 

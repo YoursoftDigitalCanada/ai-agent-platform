@@ -1,36 +1,47 @@
 import { Injectable } from "@nestjs/common";
-import type { PlanType, Prisma, SubscriptionStatus } from "../../../generated/prisma";
+import type {
+  BillingProvider,
+  PlanType,
+  Prisma,
+  SubscriptionStatus,
+} from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 
 @Injectable()
 export class BillingRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findCustomer(organizationId: string) {
+  findCustomer(organizationId: string, provider: BillingProvider = "STRIPE") {
     return this.prisma.billingCustomer.findUnique({
-      where: { organizationId_provider: { organizationId, provider: "STRIPE" } },
+      where: { organizationId_provider: { organizationId, provider } },
     });
   }
 
-  findCustomerByProviderId(providerCustomerId: string) {
+  findCustomerByProviderId(providerCustomerId: string, provider: BillingProvider = "STRIPE") {
     return this.prisma.billingCustomer.findUnique({
       where: {
-        provider_providerCustomerId: { provider: "STRIPE", providerCustomerId },
+        provider_providerCustomerId: { provider, providerCustomerId },
       },
     });
   }
 
-  upsertCustomer(input: { organizationId: string; providerCustomerId: string; email: string }) {
+  upsertCustomer(input: {
+    organizationId: string;
+    provider?: BillingProvider;
+    providerCustomerId: string;
+    email: string;
+  }) {
+    const provider = input.provider ?? "STRIPE";
     return this.prisma.billingCustomer.upsert({
       where: {
-        organizationId_provider: { organizationId: input.organizationId, provider: "STRIPE" },
+        organizationId_provider: { organizationId: input.organizationId, provider },
       },
       update: {
         providerCustomerId: input.providerCustomerId,
         email: input.email,
         status: "ACTIVE",
       },
-      create: { ...input, provider: "STRIPE", status: "ACTIVE" },
+      create: { ...input, provider, status: "ACTIVE" },
     });
   }
 
@@ -114,11 +125,14 @@ export class BillingRepository {
     });
   }
 
-  findSubscriptionByProviderId(providerSubscriptionId: string) {
+  findSubscriptionByProviderId(
+    providerSubscriptionId: string,
+    provider: BillingProvider = "STRIPE",
+  ) {
     return this.prisma.subscription.findUnique({
       where: {
         provider_providerSubscriptionId: {
-          provider: "STRIPE",
+          provider,
           providerSubscriptionId,
         },
       },
@@ -294,7 +308,7 @@ export class BillingRepository {
   duePausedSubscriptions(now = new Date()) {
     return this.prisma.subscription.findMany({
       where: { pausedAt: { not: null }, pauseResumesAt: { lte: now } },
-      select: { id: true, organizationId: true, providerSubscriptionId: true },
+      select: { id: true, organizationId: true, provider: true, providerSubscriptionId: true },
     });
   }
 
@@ -303,7 +317,7 @@ export class BillingRepository {
       where: { status: { in: ["ACTIVE", "TRIALING", "PAST_DUE", "UNPAID", "INCOMPLETE"] } },
       orderBy: { updatedAt: "asc" },
       take,
-      select: { organizationId: true, providerSubscriptionId: true },
+      select: { organizationId: true, provider: true, providerSubscriptionId: true },
     });
   }
 
@@ -340,34 +354,37 @@ export class BillingRepository {
 
   reserveEvent(input: {
     organizationId: string;
+    provider?: BillingProvider;
     eventId: string;
     eventType: string;
     payload: Prisma.InputJsonValue;
   }) {
+    const provider = input.provider ?? "STRIPE";
     return this.prisma.billingEvent.upsert({
-      where: { provider_eventId: { provider: "STRIPE", eventId: input.eventId } },
+      where: { provider_eventId: { provider, eventId: input.eventId } },
       update: {},
-      create: { ...input, provider: "STRIPE", processed: false },
+      create: { ...input, provider, processed: false },
     });
   }
 
-  findEvent(eventId: string) {
+  findEvent(eventId: string, provider: BillingProvider = "STRIPE") {
     return this.prisma.billingEvent.findUnique({
-      where: { provider_eventId: { provider: "STRIPE", eventId } },
+      where: { provider_eventId: { provider, eventId } },
     });
   }
 
   async processReservedEvent(
     eventId: string,
+    provider: BillingProvider,
     handler: (
       tx: Prisma.TransactionClient,
       event: { id: string; organizationId: string; processed: boolean },
     ) => Promise<void>,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe:${eventId}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${provider.toLowerCase()}:${eventId}`}))`;
       const event = await tx.billingEvent.findUnique({
-        where: { provider_eventId: { provider: "STRIPE", eventId } },
+        where: { provider_eventId: { provider, eventId } },
         select: { id: true, organizationId: true, processed: true },
       });
       if (!event) throw new Error("Reserved billing event was not found.");
@@ -386,6 +403,7 @@ export class BillingRepository {
     input: {
       organizationId: string;
       billingCustomerId: string;
+      provider?: BillingProvider;
       providerSubscriptionId: string;
       providerPriceId: string;
       plan: PlanType;
@@ -400,15 +418,16 @@ export class BillingRepository {
       metadata: Prisma.InputJsonValue;
     },
   ) {
+    const provider = input.provider ?? "STRIPE";
     return tx.subscription.upsert({
       where: {
         provider_providerSubscriptionId: {
-          provider: "STRIPE",
+          provider,
           providerSubscriptionId: input.providerSubscriptionId,
         },
       },
       update: { ...input, pendingPlan: null },
-      create: { ...input, provider: "STRIPE" },
+      create: { ...input, provider },
     });
   }
 

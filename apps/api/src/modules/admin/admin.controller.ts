@@ -43,6 +43,7 @@ import { WorkflowTemplateService } from "../workflow-builder/workflow-template.s
 import { CampaignService } from "../campaign/campaign.service";
 import { PerformanceAuditService } from "../performance/performance-audit.service";
 import { TelephonyHealthService } from "../telephony/telephony-health.service";
+import { PaymentProviderHealthService } from "../payments/payment-provider-health.service";
 
 @Controller("admin/auth")
 export class AdminAuthController {
@@ -73,6 +74,7 @@ export class AdminController {
     private readonly campaigns: CampaignService,
     private readonly performanceAudit: PerformanceAuditService,
     private readonly telephonyHealth: TelephonyHealthService,
+    private readonly paymentProviderHealth: PaymentProviderHealthService,
   ) {}
 
   @Get("dashboard")
@@ -88,6 +90,11 @@ export class AdminController {
   @Get("providers")
   providers() {
     return this.telephonyHealth.providers();
+  }
+
+  @Get("payment-providers")
+  paymentProviders() {
+    return this.paymentProviderHealth.providers();
   }
 
   @Get("performance/report.md")

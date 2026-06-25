@@ -76,6 +76,9 @@ const envSchema = z.object({
   RAG_TOP_K: z.coerce.number().int().positive().default(5),
   RAG_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.2),
   RAG_MAX_CONTEXT_LENGTH: z.coerce.number().int().positive().default(6000),
+  PAYMENT_DEFAULT_PROVIDER: z.enum(["STRIPE", "RAZORPAY"]).default("STRIPE"),
+  PAYMENT_PROVIDER_CA: z.enum(["STRIPE", "RAZORPAY"]).optional(),
+  PAYMENT_PROVIDER_IN: z.enum(["STRIPE", "RAZORPAY"]).optional(),
   STRIPE_SECRET_KEY: z.string().optional().default(""),
   STRIPE_WEBHOOK_SECRET: z.string().optional().default(""),
   STRIPE_PRICE_STARTER: z.string().optional().default(""),
@@ -83,6 +86,9 @@ const envSchema = z.object({
   STRIPE_PRICE_AGENCY: z.string().optional().default(""),
   STRIPE_PRICE_PHONE_NUMBER: z.string().optional().default(""),
   STRIPE_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().positive().max(900).default(300),
+  RAZORPAY_KEY_ID: z.string().optional().default(""),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(""),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(""),
   S3_ENDPOINT: z.string().optional().default(""),
   S3_REGION: z.string().default("us-east-1"),
   S3_BUCKET: z.string().optional().default(""),
@@ -209,6 +215,18 @@ export const envConfig = () => {
         PRO: env.STRIPE_PRICE_PRO,
         AGENCY: env.STRIPE_PRICE_AGENCY,
         PHONE_NUMBER: env.STRIPE_PRICE_PHONE_NUMBER,
+      },
+    },
+    razorpay: {
+      keyId: env.RAZORPAY_KEY_ID,
+      keySecret: env.RAZORPAY_KEY_SECRET,
+      webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+    },
+    payments: {
+      defaultProvider: env.PAYMENT_DEFAULT_PROVIDER,
+      providers: {
+        CA: env.PAYMENT_PROVIDER_CA,
+        IN: env.PAYMENT_PROVIDER_IN,
       },
     },
     storage: {

@@ -16,6 +16,7 @@ enum OrganizationPlan {
 
 enum BillingProvider {
   STRIPE
+  RAZORPAY
 }
 
 enum BillingAddonType {

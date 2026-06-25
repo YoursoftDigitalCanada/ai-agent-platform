@@ -69,6 +69,9 @@ export const adminApi = {
   providers() {
     return adminRequest<TelephonyProvidersReport>("/admin/providers");
   },
+  paymentProviders() {
+    return adminRequest<PaymentProvidersReport>("/admin/payment-providers");
+  },
   patch(path: string, body: unknown) {
     return adminRequest<unknown>(path, { method: "PATCH", body: JSON.stringify(body) });
   },
@@ -149,6 +152,22 @@ export interface TelephonyProvidersReport {
     status?: string | null;
     accountSid?: string | null;
     error?: string | null;
+  }>;
+}
+
+export interface PaymentProvidersReport {
+  generatedAt: string;
+  data: Array<{
+    provider: "STRIPE" | "RAZORPAY";
+    configured: boolean;
+    healthy: boolean;
+    latencyMs: number;
+    status?: string | null;
+    accountId?: string | null;
+    error?: string | null;
+    customers?: number | null;
+    subscriptions?: number | null;
+    revenueCents?: number | null;
   }>;
 }
 

@@ -15,6 +15,7 @@ import { WorkflowBuilderModule } from "../workflow-builder/workflow-builder.modu
 import { CampaignModule } from "../campaign/campaign.module";
 import { PerformanceModule } from "../performance/performance.module";
 import { TelephonyModule } from "../telephony/telephony.module";
+import { PaymentModule } from "../payments/payment.module";
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { TelephonyModule } from "../telephony/telephony.module";
     CampaignModule,
     PerformanceModule,
     TelephonyModule,
+    PaymentModule,
   ],
   controllers: [AdminAuthController, AdminController],
   providers: [AdminService, AdminAuditService, AdminAuthGuard, AdminBootstrapService],

@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import { StripeProvider } from "./stripe.provider";
+import { StripeProvider } from "../payments/providers/stripe.provider";
 
 describe("StripeProvider webhook verification", () => {
   const webhookSecret = "whsec_test_secret";
@@ -14,13 +14,18 @@ describe("StripeProvider webhook verification", () => {
   const provider = new StripeProvider(config as never);
 
   it("accepts a correctly signed raw payload", () => {
-    const payload = JSON.stringify({ id: "evt_1", object: "event", type: "invoice.payment_succeeded" });
+    const payload = JSON.stringify({
+      id: "evt_1",
+      object: "event",
+      type: "invoice.payment_succeeded",
+      data: { object: { id: "in_1", object: "invoice", amount_paid: 1000 } },
+    });
     const signature = Stripe.webhooks.generateTestHeaderString({
       payload,
       secret: webhookSecret,
       timestamp: Math.floor(Date.now() / 1000),
     });
-    expect(provider.constructWebhookEvent(Buffer.from(payload), signature).id).toBe("evt_1");
+    expect(provider.verifyWebhook(Buffer.from(payload), signature).id).toBe("evt_1");
   });
 
   it("rejects a modified payload", () => {
@@ -30,6 +35,6 @@ describe("StripeProvider webhook verification", () => {
       secret: webhookSecret,
       timestamp: Math.floor(Date.now() / 1000),
     });
-    expect(() => provider.constructWebhookEvent(Buffer.from(`${payload} `), signature)).toThrow();
+    expect(() => provider.verifyWebhook(Buffer.from(`${payload} `), signature)).toThrow();
   });
 });

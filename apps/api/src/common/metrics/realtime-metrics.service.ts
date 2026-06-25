@@ -35,7 +35,8 @@ export type RealtimeMetricName =
   | "total_first_response_ms"
   | "total_first_response_cold_ms"
   | "total_first_response_warm_ms"
-  | "telephony_provider_health_ms";
+  | "telephony_provider_health_ms"
+  | "payment_provider_health_ms";
 
 export interface MetricSummary {
   count: number;

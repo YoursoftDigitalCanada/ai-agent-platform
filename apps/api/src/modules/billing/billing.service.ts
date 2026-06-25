@@ -1,17 +1,16 @@
 import {
   BadRequestException,
   ForbiddenException,
-  Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { PlanType } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
-import { BILLING_PROVIDER, type BillingProvider } from "./billing.provider";
 import { BillingQueueService } from "./billing-queue.service";
 import { BillingRepository } from "./billing.repository";
 import { FeatureGateService, PLAN_CAPABILITIES, PLAN_LIMITS } from "./feature-gate.service";
+import { PaymentProviderFactory } from "../payments/payment-provider.factory";
 
 @Injectable()
 export class BillingService {
@@ -20,16 +19,16 @@ export class BillingService {
     private readonly billing: BillingRepository,
     private readonly gates: FeatureGateService,
     private readonly queue: BillingQueueService,
-    @Inject(BILLING_PROVIDER) private readonly provider: BillingProvider,
+    private readonly payments: PaymentProviderFactory,
   ) {}
 
   isConfigured() {
-    return this.provider.isConfigured();
+    return this.provider().isConfigured();
   }
 
   capabilities() {
     return {
-      provider: this.provider.providerName,
+      provider: this.provider().name,
       configured: this.isConfigured(),
       checkout: true,
       portal: true,
@@ -43,7 +42,8 @@ export class BillingService {
 
   async checkout(context: TenantContext, plan: Exclude<PlanType, "FREE">) {
     this.assertCanManage(context);
-    if (!this.isConfigured()) throw new BadRequestException("Stripe billing is not configured.");
+    if (!this.isConfigured())
+      throw new BadRequestException("Payment provider billing is not configured.");
     const existing = await this.billing.currentSubscription(context.organizationId);
     if (existing && !["CANCELED", "EXPIRED"].includes(existing.status)) {
       throw new BadRequestException("Use change plan for an existing subscription.");
@@ -51,18 +51,19 @@ export class BillingService {
     const priceId = this.priceForPlan(plan);
     let customer = await this.billing.findCustomer(context.organizationId);
     if (!customer) {
-      const created = await this.provider.createCustomer({
+      const created = await this.provider().createCustomer({
         organizationId: context.organizationId,
         email: context.email,
       });
       customer = await this.billing.upsertCustomer({
         organizationId: context.organizationId,
+        provider: created.provider,
         providerCustomerId: created.id,
         email: created.email,
       });
     }
     const appUrl = this.config.getOrThrow<string>("api.appUrl").replace(/\/$/, "");
-    const session = await this.provider.createCheckoutSession({
+    const session = await this.provider().createCheckoutSession({
       organizationId: context.organizationId,
       customerId: customer.providerCustomerId,
       priceId,
@@ -76,7 +77,7 @@ export class BillingService {
       action: "billing.checkout_started",
       entityType: "BillingCustomer",
       entityId: customer.id,
-      metadata: { provider: "STRIPE", plan, checkoutSessionId: session.id },
+      metadata: { provider: session.provider, plan, checkoutSessionId: session.id },
     });
     return { checkoutUrl: session.url };
   }
@@ -86,7 +87,7 @@ export class BillingService {
     const customer = await this.billing.findCustomer(context.organizationId);
     if (!customer) throw new NotFoundException("Billing customer not found.");
     const returnUrl = `${this.config.getOrThrow<string>("api.appUrl").replace(/\/$/, "")}/billing`;
-    const session = await this.provider.createPortalSession({
+    const session = await this.provider().getCustomerPortal({
       customerId: customer.providerCustomerId,
       returnUrl,
     });
@@ -101,7 +102,7 @@ export class BillingService {
     const entitlements = await this.gates.resolve(context.organizationId);
     const periodStart = new Date(entitlements.periodStart);
     return {
-      provider: "STRIPE" as const,
+      provider: subscription?.provider ?? this.provider().name,
       plan: entitlements.plan,
       status: publicState(entitlements.state),
       source: entitlements.source,
@@ -217,8 +218,8 @@ export class BillingService {
     const priceId = this.priceForPlan(plan);
     await this.billing.updatePendingPlan(subscription.id, plan);
     try {
-      await this.provider.changeSubscriptionPlan({
-        providerSubscriptionId: subscription.providerSubscriptionId,
+      await this.provider(subscription.provider).updateSubscription({
+        subscriptionId: subscription.providerSubscriptionId,
         priceId,
         plan,
       });
@@ -252,7 +253,10 @@ export class BillingService {
     actorUserId?: string,
   ) {
     const subscription = await this.requireSubscription(organizationId);
-    await this.provider.cancelSubscription(subscription.providerSubscriptionId, mode);
+    await this.provider(subscription.provider).cancelSubscription(
+      subscription.providerSubscriptionId,
+      mode,
+    );
     await this.billing.createAudit({
       organizationId,
       actorUserId,
@@ -274,7 +278,10 @@ export class BillingService {
       throw new BadRequestException("Only an active, unpaused subscription can be paused.");
     }
     const resumesAt = new Date(Date.now() + days * 24 * 60 * 60 * 1_000);
-    await this.provider.pauseSubscription(subscription.providerSubscriptionId, resumesAt);
+    await this.provider(subscription.provider).pauseSubscription(
+      subscription.providerSubscriptionId,
+      resumesAt,
+    );
     await this.billing.createAudit({
       organizationId: context.organizationId,
       actorUserId: context.userId,
@@ -297,7 +304,7 @@ export class BillingService {
 
   private async requestResume(organizationId: string, actorUserId?: string) {
     const subscription = await this.requireSubscription(organizationId);
-    await this.provider.resumeSubscription(subscription.providerSubscriptionId);
+    await this.provider(subscription.provider).resumeSubscription(subscription.providerSubscriptionId);
     await this.billing.createAudit({
       organizationId,
       actorUserId,
@@ -320,6 +327,10 @@ export class BillingService {
     const price = this.config.get<string>(`stripe.prices.${plan}`);
     if (!price) throw new BadRequestException(`${plan} pricing is not configured.`);
     return price;
+  }
+
+  private provider(provider?: string | null) {
+    return this.payments.byName(provider);
   }
 
   private async requireSubscription(organizationId: string) {

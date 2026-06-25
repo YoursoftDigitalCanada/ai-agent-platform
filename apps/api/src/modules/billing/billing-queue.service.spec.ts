@@ -7,6 +7,7 @@ describe("BillingQueueService phone-number add-ons", () => {
       id: "sub-local",
       plan: "STARTER",
       status: "ACTIVE",
+      provider: "STRIPE",
       providerSubscriptionId: "sub_stripe",
     });
     deps.billing.activePhoneNumberInventory.mockResolvedValue({ total: 3, purchased: 3 });
@@ -20,7 +21,7 @@ describe("BillingQueueService phone-number add-ons", () => {
     await service.syncPhoneNumberAddon("org-1");
 
     expect(deps.provider.syncSubscriptionAddon).toHaveBeenCalledWith({
-      providerSubscriptionId: "sub_stripe",
+      subscriptionId: "sub_stripe",
       priceId: "price_phone",
       quantity: 2,
     });
@@ -35,6 +36,7 @@ describe("BillingQueueService phone-number add-ons", () => {
       id: "sub-local",
       plan: "PRO",
       status: "ACTIVE",
+      provider: "STRIPE",
       providerSubscriptionId: "sub_stripe",
     });
     deps.billing.activePhoneNumberInventory.mockResolvedValue({ total: 1, purchased: 1 });
@@ -58,6 +60,7 @@ describe("BillingQueueService phone-number add-ons", () => {
       id: "sub-local",
       plan: "STARTER",
       status: "ACTIVE",
+      provider: "STRIPE",
       providerSubscriptionId: "sub_stripe",
     });
     deps.billing.activePhoneNumberInventory.mockResolvedValue({ total: 2, purchased: 2 });
@@ -77,13 +80,13 @@ function createService(deps: ReturnType<typeof createDependencies>) {
     deps.subscriptions as never,
     deps.billing as never,
     deps.gates as never,
-    deps.provider as never,
+    deps.payments as never,
     deps.metrics as never,
   );
 }
 
 function createDependencies() {
-  return {
+  const deps = {
     config: {
       get: jest.fn((key: string) =>
         key === "stripe.prices.PHONE_NUMBER" ? "price_phone" : undefined,
@@ -98,7 +101,10 @@ function createDependencies() {
       createAudit: jest.fn(),
     },
     gates: {},
-    provider: { syncSubscriptionAddon: jest.fn() },
+    provider: { isConfigured: jest.fn(() => true), syncSubscriptionAddon: jest.fn() },
+    payments: { byName: jest.fn() },
     metrics: {},
   };
+  deps.payments.byName.mockReturnValue(deps.provider);
+  return deps;
 }

@@ -5,9 +5,13 @@ describe("StripeWebhookService", () => {
   const event = {
     id: "evt_1",
     type: "customer.subscription.updated",
-    data: { object: { id: "sub_1", customer: "cus_1" } },
+    provider: "STRIPE",
+    customerId: "cus_1",
+    subscriptionId: "sub_1",
+    payload: {},
   };
-  const provider = { constructWebhookEvent: jest.fn() };
+  const provider = { verifyWebhook: jest.fn() };
+  const payments = { byName: jest.fn(() => provider) };
   const billing = {
     findCustomerByProviderId: jest.fn(),
     findSubscriptionByProviderId: jest.fn(),
@@ -15,7 +19,7 @@ describe("StripeWebhookService", () => {
   const subscriptions = { supports: jest.fn(() => true), processVerifiedEvent: jest.fn() };
   const queue = { enqueue: jest.fn() };
   const service = new StripeWebhookService(
-    provider as never,
+    payments as never,
     billing as never,
     subscriptions as never,
     queue as never,
@@ -25,7 +29,7 @@ describe("StripeWebhookService", () => {
 
   it("rejects missing and invalid signatures", async () => {
     await expect(service.handle(Buffer.from("{}"))).rejects.toBeInstanceOf(ForbiddenException);
-    provider.constructWebhookEvent.mockImplementation(() => {
+    provider.verifyWebhook.mockImplementation(() => {
       throw new Error("bad signature");
     });
     await expect(service.handle(Buffer.from("{}"), "bad")).rejects.toBeInstanceOf(
@@ -34,7 +38,7 @@ describe("StripeWebhookService", () => {
   });
 
   it("derives the tenant from the stored Stripe customer and reports duplicates", async () => {
-    provider.constructWebhookEvent.mockReturnValue(event);
+    provider.verifyWebhook.mockReturnValue(event);
     billing.findCustomerByProviderId.mockResolvedValue({ organizationId: "org-1" });
     subscriptions.processVerifiedEvent.mockResolvedValue({ duplicate: true });
     await expect(service.handle(Buffer.from("{}"), "sig")).resolves.toEqual({
@@ -45,7 +49,7 @@ describe("StripeWebhookService", () => {
   });
 
   it("rejects an event that cannot be mapped to a tenant", async () => {
-    provider.constructWebhookEvent.mockReturnValue(event);
+    provider.verifyWebhook.mockReturnValue(event);
     billing.findCustomerByProviderId.mockResolvedValue(null);
     billing.findSubscriptionByProviderId.mockResolvedValue(null);
     await expect(service.handle(Buffer.from("{}"), "sig")).rejects.toBeInstanceOf(

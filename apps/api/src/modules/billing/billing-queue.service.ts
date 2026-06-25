@@ -4,10 +4,9 @@ import { Job, Queue, Worker } from "bullmq";
 import { SubscriptionService } from "./subscription.service";
 import { BillingRepository } from "./billing.repository";
 import { FeatureGateService, PLAN_LIMITS } from "./feature-gate.service";
-import { BILLING_PROVIDER, type BillingProvider } from "./billing.provider";
-import { Inject } from "@nestjs/common";
 import { Optional } from "@nestjs/common";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
+import { PaymentProviderFactory } from "../payments/payment-provider.factory";
 
 export type BillingJobName =
   | "RetryFailedWebhooks"
@@ -35,7 +34,7 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
     private readonly subscriptions: SubscriptionService,
     private readonly billing: BillingRepository,
     private readonly gates: FeatureGateService,
-    @Inject(BILLING_PROVIDER) private readonly provider: BillingProvider,
+    private readonly payments: PaymentProviderFactory,
     @Optional() private readonly metrics?: RealtimeMetricsService,
   ) {}
 
@@ -56,7 +55,7 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
       "stripe-billing",
       async (job: Job<BillingJobData, void, BillingJobName>) => {
         if (job.name === "SubscriptionSync" && !job.data.eventId) {
-          if (!this.provider.isConfigured()) return;
+          if (!this.payments.byName("STRIPE").isConfigured()) return;
           await this.subscriptions.reconcileAll();
           return;
         }
@@ -71,10 +70,12 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         if (job.name === "PauseResumeCheck") {
-          if (!this.provider.isConfigured()) return;
+          if (!this.payments.byName("STRIPE").isConfigured()) return;
           const due = await this.billing.duePausedSubscriptions();
           for (const subscription of due) {
-            await this.provider.resumeSubscription(subscription.providerSubscriptionId);
+            await this.payments
+              .byName(subscription.provider)
+              .resumeSubscription(subscription.providerSubscriptionId);
           }
           return;
         }
@@ -141,8 +142,8 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
     }
     const unitAmountCents = 499;
     try {
-      const result = await this.provider.syncSubscriptionAddon({
-        providerSubscriptionId: subscription.providerSubscriptionId,
+      const result = await this.payments.byName(subscription.provider).syncSubscriptionAddon({
+        subscriptionId: subscription.providerSubscriptionId,
         priceId,
         quantity,
       });

@@ -22,22 +22,23 @@ describe("BillingService", () => {
   const gates = { usage: jest.fn(), resolve: jest.fn() };
   const queue = { depth: jest.fn(), enqueuePhoneNumberSync: jest.fn() };
   const provider = {
-    providerName: "STRIPE",
+    name: "STRIPE",
     isConfigured: jest.fn(() => true),
     createCustomer: jest.fn(),
     createCheckoutSession: jest.fn(),
-    createPortalSession: jest.fn(),
+    getCustomerPortal: jest.fn(),
     cancelSubscription: jest.fn(),
-    changeSubscriptionPlan: jest.fn(),
+    updateSubscription: jest.fn(),
     pauseSubscription: jest.fn(),
     resumeSubscription: jest.fn(),
   };
+  const payments = { byName: jest.fn(() => provider) };
   const service = new BillingService(
     config as never,
     billing as never,
     gates as never,
     queue as never,
-    provider as never,
+    payments as never,
   );
   const context = {
     organizationId: "org-1",
@@ -50,11 +51,12 @@ describe("BillingService", () => {
 
   it("creates a tenant customer and hosted checkout without changing subscription state", async () => {
     billing.findCustomer.mockResolvedValue(null);
-    provider.createCustomer.mockResolvedValue({ id: "cus_1", email: context.email });
+    provider.createCustomer.mockResolvedValue({ id: "cus_1", email: context.email, provider: "STRIPE" });
     billing.upsertCustomer.mockResolvedValue({ id: "bc-1", providerCustomerId: "cus_1" });
     provider.createCheckoutSession.mockResolvedValue({
       id: "cs_1",
       url: "https://checkout.stripe.com/x",
+      provider: "STRIPE",
     });
     billing.currentSubscription.mockResolvedValue(null);
 
@@ -69,7 +71,7 @@ describe("BillingService", () => {
 
   it("creates a portal only for the scoped billing customer", async () => {
     billing.findCustomer.mockResolvedValue({ id: "bc-1", providerCustomerId: "cus_1" });
-    provider.createPortalSession.mockResolvedValue({
+    provider.getCustomerPortal.mockResolvedValue({
       id: "bps_1",
       url: "https://billing.stripe.com/x",
     });
@@ -94,6 +96,7 @@ describe("BillingService", () => {
     billing.currentSubscription.mockResolvedValue({
       id: "sub-local",
       providerSubscriptionId: "sub_1",
+      provider: "STRIPE",
     });
     await expect(service.cancel(context)).resolves.toEqual({
       accepted: true,
@@ -107,6 +110,7 @@ describe("BillingService", () => {
     billing.currentSubscription.mockResolvedValue({
       id: "sub-local",
       providerSubscriptionId: "sub_1",
+      provider: "STRIPE",
       plan: "STARTER",
       status: "ACTIVE",
     });
@@ -119,8 +123,8 @@ describe("BillingService", () => {
       pendingWebhook: true,
       plan: "PRO",
     });
-    expect(provider.changeSubscriptionPlan).toHaveBeenCalledWith({
-      providerSubscriptionId: "sub_1",
+    expect(provider.updateSubscription).toHaveBeenCalledWith({
+      subscriptionId: "sub_1",
       priceId: "price_pro",
       plan: "PRO",
     });
@@ -131,6 +135,7 @@ describe("BillingService", () => {
     billing.currentSubscription.mockResolvedValue({
       id: "sub-local",
       providerSubscriptionId: "sub_1",
+      provider: "STRIPE",
       plan: "PRO",
       status: "ACTIVE",
       pausedAt: null,

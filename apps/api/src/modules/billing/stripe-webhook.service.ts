@@ -1,17 +1,16 @@
 import {
   BadRequestException,
   ForbiddenException,
-  Inject,
   Injectable,
   Logger,
   Optional,
 } from "@nestjs/common";
-import type Stripe from "stripe";
-import { BILLING_PROVIDER, type BillingProvider } from "./billing.provider";
 import { BillingQueueService } from "./billing-queue.service";
 import { BillingRepository } from "./billing.repository";
 import { SubscriptionService } from "./subscription.service";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
+import { PaymentProviderFactory } from "../payments/payment-provider.factory";
+import type { WebhookEvent } from "../payments/providers/payment-provider.interface";
 
 @Injectable()
 export class StripeWebhookService {
@@ -19,7 +18,7 @@ export class StripeWebhookService {
   private readonly counters = { received: 0, processed: 0, duplicate: 0, failed: 0 };
 
   constructor(
-    @Inject(BILLING_PROVIDER) private readonly provider: BillingProvider,
+    private readonly payments: PaymentProviderFactory,
     private readonly billing: BillingRepository,
     private readonly subscriptions: SubscriptionService,
     private readonly queue: BillingQueueService,
@@ -30,9 +29,9 @@ export class StripeWebhookService {
     this.counters.received += 1;
     this.metricsService?.increment("billing_webhooks_received");
     if (!signature) throw new ForbiddenException("Stripe signature is required.");
-    let event: Stripe.Event;
+    let event: WebhookEvent;
     try {
-      event = this.provider.constructWebhookEvent(payload, signature);
+      event = this.payments.byName("STRIPE").verifyWebhook(payload, signature);
     } catch {
       this.counters.failed += 1;
       throw new ForbiddenException("Invalid Stripe signature.");
@@ -62,31 +61,18 @@ export class StripeWebhookService {
     return { ...this.counters };
   }
 
-  private async resolveOrganization(event: Stripe.Event) {
-    const object = event.data.object as {
-      customer?: string | { id: string } | null;
-      subscription?: string | { id: string } | null;
-      parent?: { subscription_details?: { subscription?: string | { id: string } | null } };
-    };
-    const customerId = stripeId(object.customer);
-    if (customerId) {
-      const customer = await this.billing.findCustomerByProviderId(customerId);
+  private async resolveOrganization(event: WebhookEvent) {
+    if (event.customerId) {
+      const customer = await this.billing.findCustomerByProviderId(event.customerId, event.provider);
       if (customer) return customer.organizationId;
     }
-    const subscriptionId =
-      stripeId(object.subscription) ??
-      stripeId(object.parent?.subscription_details?.subscription) ??
-      (event.type.startsWith("customer.subscription.")
-        ? (event.data.object as Stripe.Subscription).id
-        : undefined);
-    if (subscriptionId) {
-      const subscription = await this.billing.findSubscriptionByProviderId(subscriptionId);
+    if (event.subscriptionId) {
+      const subscription = await this.billing.findSubscriptionByProviderId(
+        event.subscriptionId,
+        event.provider,
+      );
       if (subscription) return subscription.organizationId;
     }
     throw new BadRequestException("Stripe event is not linked to a billing tenant.");
   }
-}
-
-function stripeId(value: string | { id: string } | null | undefined) {
-  return typeof value === "string" ? value : value?.id;
 }

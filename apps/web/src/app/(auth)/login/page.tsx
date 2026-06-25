@@ -67,7 +67,11 @@ export default function LoginPage() {
         <div className="flex justify-end">
           <AuthLink href="/forgot-password">Forgot password?</AuthLink>
         </div>
-        <Button className="w-full" type="submit" disabled={form.formState.isSubmitting}>
+        <Button
+          className="h-12 w-full rounded-2xl bg-white font-semibold text-slate-950 shadow-lg shadow-emerald-500/10 transition hover:bg-emerald-100"
+          type="submit"
+          disabled={form.formState.isSubmitting}
+        >
           {form.formState.isSubmitting ? "Signing in..." : "Sign in"}
         </Button>
       </form>

@@ -13,25 +13,32 @@ export function AuthPanel({
   footer?: React.ReactNode;
 }) {
   return (
-    <div className="w-full max-w-sm">
-      <h1 className="text-2xl font-semibold tracking-normal">{title}</h1>
-      <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{description}</p>
+    <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-white/[0.065] p-6 shadow-2xl shadow-black/40 backdrop-blur-2xl sm:p-8">
+      <div className="mb-7">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.24em] text-emerald-200">
+          Zodo AI Platform
+        </p>
+        <h1 className="text-balance text-3xl font-semibold tracking-[-0.04em] text-white sm:text-4xl">
+          {title}
+        </h1>
+        <p className="mt-3 text-sm leading-6 text-slate-400">{description}</p>
+      </div>
       <div className="mt-6">{children}</div>
-      {footer ? <div className="mt-5 text-sm text-zinc-500">{footer}</div> : null}
+      {footer ? <div className="mt-6 text-sm text-slate-400">{footer}</div> : null}
     </div>
   );
 }
 
 export function AuthLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link className="font-medium text-teal-700 dark:text-teal-300" href={href}>
+    <Link className="font-semibold text-emerald-200 transition hover:text-emerald-100" href={href}>
       {children}
     </Link>
   );
 }
 
 export function FieldError({ message }: { message?: string }) {
-  return message ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{message}</p> : null;
+  return message ? <p className="mt-1.5 text-xs text-red-300">{message}</p> : null;
 }
 
 export function Notice({
@@ -45,8 +52,8 @@ export function Notice({
     <div
       className={
         tone === "error"
-          ? "rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
-          : "rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-700 dark:border-teal-900 dark:bg-teal-950/40 dark:text-teal-300"
+          ? "rounded-2xl border border-red-400/25 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          : "rounded-2xl border border-emerald-300/25 bg-emerald-300/10 px-4 py-3 text-sm text-emerald-100"
       }
     >
       {children}
@@ -63,10 +70,10 @@ export function TextField(
   const { label, error, ...inputProps } = props;
 
   return (
-    <label className="block text-sm font-medium">
+    <label className="block text-sm font-medium text-slate-200">
       {label}
       <input
-        className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+        className="mt-2 h-12 w-full rounded-2xl border border-white/10 bg-slate-950/55 px-4 text-sm text-white outline-none transition placeholder:text-slate-600 hover:border-white/20 focus:border-emerald-300/60 focus:ring-4 focus:ring-emerald-300/10"
         {...inputProps}
       />
       <FieldError message={error} />

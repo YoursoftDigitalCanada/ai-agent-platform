@@ -130,7 +130,7 @@ export default function RegisterPage() {
               {...form.register("confirmPassword")}
             />
             <Button
-              className="w-full"
+              className="h-12 w-full rounded-2xl bg-white font-semibold text-slate-950 shadow-lg shadow-emerald-500/10 transition hover:bg-emerald-100"
               type="button"
               onClick={() =>
                 void next(["firstName", "lastName", "email", "password", "confirmPassword"])
@@ -158,7 +158,7 @@ export default function RegisterPage() {
             <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-200">
               Company size optional
               <select
-                className="mt-2 h-11 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-zinc-800 dark:bg-zinc-950"
+                className="mt-2 h-12 w-full rounded-2xl border border-white/10 bg-slate-950/55 px-4 text-sm text-white outline-none transition hover:border-white/20 focus:border-emerald-300/60 focus:ring-4 focus:ring-emerald-300/10"
                 {...form.register("companySize")}
               >
                 <option value="">Select size</option>
@@ -170,11 +170,12 @@ export default function RegisterPage() {
               </select>
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Button type="button" variant="outline" onClick={() => setStep(0)}>
+              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(0)}>
                 Back
               </Button>
               <Button
                 type="button"
+                className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100"
                 onClick={() => void next(["organizationName", "industry"])}
               >
                 Choose country
@@ -191,10 +192,10 @@ export default function RegisterPage() {
                   key={option.code}
                   type="button"
                   className={cn(
-                    "rounded-2xl border p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-teal-500",
+                    "rounded-[1.35rem] border p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-emerald-300",
                     country === option.code
-                      ? "border-teal-500 bg-teal-50 dark:bg-teal-950/30"
-                      : "border-zinc-200 bg-white hover:border-teal-300 dark:border-zinc-800 dark:bg-zinc-950",
+                      ? "border-emerald-300/60 bg-emerald-300/10 shadow-lg shadow-emerald-950/20"
+                      : "border-white/10 bg-slate-950/55 hover:border-emerald-300/30 hover:bg-white/[0.07]",
                   )}
                   onClick={() => form.setValue("country", option.code, { shouldValidate: true })}
                   aria-pressed={country === option.code}
@@ -202,9 +203,9 @@ export default function RegisterPage() {
                   <div className="text-3xl" aria-hidden="true">
                     {option.flag}
                   </div>
-                  <h3 className="mt-3 font-semibold">{option.name}</h3>
-                  <p className="mt-1 text-xs text-zinc-500">{option.recommendation}</p>
-                  <div className="mt-4 grid gap-1 text-xs text-zinc-600 dark:text-zinc-300">
+                  <h3 className="mt-3 font-semibold text-white">{option.name}</h3>
+                  <p className="mt-1 text-xs text-slate-500">{option.recommendation}</p>
+                  <div className="mt-4 grid gap-1 text-xs text-slate-300">
                     <span>{option.telephony}</span>
                     <span>{option.payments}</span>
                     <span>{option.currency}</span>
@@ -214,10 +215,10 @@ export default function RegisterPage() {
             </div>
             <CountryPreview option={selectedCountry} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Button type="button" variant="outline" onClick={() => setStep(1)}>
+              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(1)}>
                 Back
               </Button>
-              <Button type="button" onClick={() => setStep(3)}>
+              <Button type="button" className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100" onClick={() => setStep(3)}>
                 Review setup
               </Button>
             </div>
@@ -226,8 +227,8 @@ export default function RegisterPage() {
 
         {step === 3 ? (
           <section className="space-y-5">
-            <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900/40">
-              <h3 className="font-semibold">Ready to provision</h3>
+            <div className="rounded-[1.35rem] border border-white/10 bg-slate-950/55 p-4 text-sm">
+              <h3 className="font-semibold text-white">Ready to provision</h3>
               <dl className="mt-4 grid gap-3 sm:grid-cols-2">
                 <Summary label="Organization" value={form.getValues("organizationName")} />
                 <Summary label="Industry" value={form.getValues("industry")} />
@@ -239,10 +240,10 @@ export default function RegisterPage() {
             </div>
             <CountryPreview option={selectedCountry} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Button type="button" variant="outline" onClick={() => setStep(2)}>
+              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(2)}>
                 Back
               </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Button type="submit" className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting ? "Provisioning..." : "Create workspace"}
               </Button>
             </div>
@@ -295,17 +296,17 @@ function StepIndicator({ active }: { active: number }) {
         <li key={label} className="space-y-2">
           <div
             className={cn(
-              "mx-auto flex h-8 w-8 items-center justify-center rounded-full border font-semibold",
+              "mx-auto flex h-8 w-8 items-center justify-center rounded-full border font-semibold transition",
               index < active
-                ? "border-teal-600 bg-teal-600 text-white"
+                ? "border-emerald-300 bg-emerald-300 text-slate-950"
                 : index === active
-                  ? "border-teal-600 text-teal-700 dark:text-teal-300"
-                  : "border-zinc-200 text-zinc-400 dark:border-zinc-800",
+                  ? "border-emerald-300/70 bg-emerald-300/10 text-emerald-100"
+                  : "border-white/10 text-slate-500",
             )}
           >
             {index < active ? "✓" : index + 1}
           </div>
-          <span className={index <= active ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400"}>
+          <span className={index <= active ? "text-slate-100" : "text-slate-500"}>
             {label}
           </span>
         </li>
@@ -316,8 +317,8 @@ function StepIndicator({ active }: { active: number }) {
 
 function CountryPreview({ option }: { option: (typeof countryOptions)[number] }) {
   return (
-    <div className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 text-sm dark:border-teal-900 dark:bg-teal-950/20">
-      <h3 className="font-semibold">{option.flag} Auto-configuration preview</h3>
+    <div className="rounded-[1.35rem] border border-emerald-300/20 bg-emerald-300/10 p-4 text-sm">
+      <h3 className="font-semibold text-emerald-50">{option.flag} Auto-configuration preview</h3>
       <dl className="mt-4 grid gap-3 sm:grid-cols-2">
         <Summary label="Telephony" value={option.telephony} />
         <Summary label="Payments" value={option.payments} />
@@ -335,8 +336,8 @@ function CountryPreview({ option }: { option: (typeof countryOptions)[number] })
 function Summary({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs uppercase text-zinc-500">{label}</dt>
-      <dd className="mt-1 font-medium text-zinc-900 dark:text-zinc-100">{value}</dd>
+      <dt className="text-xs uppercase tracking-[0.18em] text-slate-500">{label}</dt>
+      <dd className="mt-1 font-medium text-slate-100">{value}</dd>
     </div>
   );
 }

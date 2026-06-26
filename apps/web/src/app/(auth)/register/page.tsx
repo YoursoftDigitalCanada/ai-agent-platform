@@ -66,13 +66,17 @@ export default function RegisterPage() {
         password: values.password,
       });
       setSession(session);
+      if (values.country === "IN") {
+        router.replace(`/billing?manualBilling=india&plan=${values.selectedPlan}`);
+        return;
+      }
       try {
         const checkout = await authApi.createBillingCheckout(values.selectedPlan);
         window.location.assign(checkout.checkoutUrl);
       } catch (checkoutError) {
         setError(
           checkoutError instanceof Error
-            ? `${checkoutError.message} Workspace created. Add Stripe/Razorpay plan IDs, then retry from Billing.`
+            ? `${checkoutError.message} Workspace created. Add Stripe plan IDs, then retry from Billing.`
             : "Workspace created, but checkout is not configured yet. Retry from Billing.",
         );
         router.replace("/billing");
@@ -280,7 +284,7 @@ export default function RegisterPage() {
               ))}
             </div>
             <div className="rounded-[1.35rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
-              After account creation, payment opens through Stripe for Canada or Razorpay for India.
+              Canada opens Stripe Checkout after account creation. India billing is activated manually because Razorpay does not support this business category.
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(2)}>

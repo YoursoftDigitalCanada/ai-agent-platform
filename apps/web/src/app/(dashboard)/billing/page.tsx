@@ -15,6 +15,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
 import { authApi } from "@/lib/auth-api";
@@ -34,10 +35,15 @@ type PaidPlan = "STARTER" | "PRO" | "AGENCY";
 
 export default function BillingPage() {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
   const subscription = useQuery({
     queryKey: ["billing", "subscription"],
     queryFn: authApi.billingSubscription,
     refetchInterval: 15_000,
+  });
+  const organization = useQuery({
+    queryKey: ["organization", "current"],
+    queryFn: authApi.currentOrganization,
   });
   const plans = useQuery({ queryKey: ["billing", "plans"], queryFn: authApi.billingPlans });
   const centralizedUsage = useQuery({
@@ -70,9 +76,11 @@ export default function BillingPage() {
     void queryClient.invalidateQueries({ queryKey: ["billing"] });
   }
 
-  if (subscription.isLoading || plans.isLoading) return <SkeletonBlock className="h-[760px]" />;
+  if (subscription.isLoading || plans.isLoading || organization.isLoading) return <SkeletonBlock className="h-[760px]" />;
 
   const current = subscription.data;
+  const isIndiaBilling = organization.data?.country === "IN";
+  const manualRequested = searchParams.get("manualBilling") === "india";
   const isPaid = current?.source === "SUBSCRIPTION";
   const isPaused = current?.status === "PAUSED";
   const pending = checkout.isPending || planChange.isPending;
@@ -85,6 +93,10 @@ export default function BillingPage() {
     resume.error;
 
   const selectPlan = (plan: PaidPlan) => {
+    if (isIndiaBilling) {
+      window.location.href = `mailto:support@zodo.ca?subject=Activate%20${plan}%20India%20plan`;
+      return;
+    }
     if (isPaid) planChange.mutate(plan);
     else checkout.mutate(plan);
   };
@@ -93,7 +105,7 @@ export default function BillingPage() {
     <div className="space-y-9">
       <PageHeader
         title="Billing"
-        description="Subscription status, included usage, and account controls."
+        description={isIndiaBilling ? "India billing is activated manually while we use an approved payment route." : "Subscription status, included usage, and account controls."}
         action={
           <div className="flex gap-2">
             <Button asChild variant="outline">
@@ -108,6 +120,23 @@ export default function BillingPage() {
           </div>
         }
       />
+
+      {isIndiaBilling ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <p className="font-semibold">
+            {manualRequested ? "Your workspace is created. Activate your selected India plan manually." : "India billing requires manual activation."}
+          </p>
+          <p className="mt-1">
+            Razorpay declined this business category, so India checkout is disabled. Contact support to activate Starter, Pro, or Agency after payment/invoice confirmation.
+          </p>
+          <a
+            href={`mailto:support@zodo.ca?subject=Activate%20India%20plan${searchParams.get("plan") ? `%20${searchParams.get("plan")}` : ""}`}
+            className="mt-3 inline-flex font-semibold text-amber-950 underline underline-offset-4 dark:text-amber-100"
+          >
+            Contact support to activate plan
+          </a>
+        </section>
+      ) : null}
 
       <section className="overflow-hidden rounded-xl bg-zinc-950 text-white ring-1 ring-zinc-900 dark:ring-zinc-800">
         <div className="grid gap-8 p-7 md:grid-cols-[1fr_auto] md:items-end">
@@ -215,7 +244,9 @@ export default function BillingPage() {
           <div>
             <h2 className="text-base font-semibold">Change plan</h2>
             <p className="mt-1 text-sm text-zinc-500">
-              Changes are prorated immediately and activate after Stripe confirms them.
+            {isIndiaBilling
+              ? "India plan changes are handled by manual activation."
+              : "Changes are prorated immediately and activate after Stripe confirms them."}
             </p>
           </div>
           <Link href="/plans" className="text-sm font-medium text-teal-700 hover:text-teal-600">
@@ -231,6 +262,7 @@ export default function BillingPage() {
               pending={
                 pending && (checkout.variables === plan.plan || planChange.variables === plan.plan)
               }
+              manualBilling={isIndiaBilling}
               overLimit={Boolean(
                 isPaid &&
                 current &&
@@ -244,9 +276,9 @@ export default function BillingPage() {
             />
           ))}
         </div>
-        {plans.data?.some((plan) => !plan.checkoutAvailable) ? (
+        {!isIndiaBilling && plans.data?.some((plan) => !plan.checkoutAvailable) ? (
           <p className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-            Checkout is disabled until production Stripe/Razorpay plan IDs are configured.
+            Checkout is disabled until production Stripe plan IDs are configured.
           </p>
         ) : null}
       </section>
@@ -332,12 +364,14 @@ function PlanOption({
   current,
   pending,
   overLimit,
+  manualBilling,
   onSelect,
 }: {
   plan: BillingPlanSummary;
   current: boolean;
   pending: boolean;
   overLimit: boolean;
+  manualBilling: boolean;
   onSelect: () => void;
 }) {
   const highlights = ["agents", "voiceMinutes", "sms", "knowledgeBases"] as BillableFeature[];
@@ -376,7 +410,7 @@ function PlanOption({
       <Button
         className="mt-7 w-full"
         variant={plan.plan === "PRO" ? "default" : "outline"}
-        disabled={current || !plan.checkoutAvailable || pending}
+        disabled={current || (!manualBilling && !plan.checkoutAvailable) || pending}
         onClick={onSelect}
       >
         {pending ? (
@@ -386,7 +420,9 @@ function PlanOption({
         )}
         {current
           ? "Current plan"
-          : plan.checkoutAvailable
+          : manualBilling
+            ? `Contact sales for ${plan.displayName}`
+            : plan.checkoutAvailable
             ? `Choose ${plan.displayName}`
             : "Checkout setup required"}
       </Button>

@@ -38,6 +38,10 @@ export default function PlansPage() {
     queryKey: ["billing", "subscription"],
     queryFn: authApi.billingSubscription,
   });
+  const organization = useQuery({
+    queryKey: ["organization", "current"],
+    queryFn: authApi.currentOrganization,
+  });
   const plans = useQuery({ queryKey: ["billing", "plans"], queryFn: authApi.billingPlans });
   const checkout = useMutation({
     mutationFn: authApi.createBillingCheckout,
@@ -48,18 +52,31 @@ export default function PlansPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["billing"] }),
   });
 
-  if (subscription.isLoading || plans.isLoading) return <SkeletonBlock className="h-[760px]" />;
+  if (subscription.isLoading || plans.isLoading || organization.isLoading) return <SkeletonBlock className="h-[760px]" />;
   const current = subscription.data;
+  const manualBilling = organization.data?.country === "IN";
   const isPaid = current?.source === "SUBSCRIPTION";
-  const select = (plan: PaidPlan) => (isPaid ? change.mutate(plan) : checkout.mutate(plan));
+  const select = (plan: PaidPlan) => {
+    if (manualBilling) {
+      window.location.href = `mailto:support@zodo.ca?subject=Activate%20${plan}%20India%20plan`;
+      return;
+    }
+    return isPaid ? change.mutate(plan) : checkout.mutate(plan);
+  };
   const error = subscription.error || plans.error || checkout.error || change.error;
 
   return (
     <div className="space-y-10">
       <PageHeader
         title="Plans"
-        description="Monthly CAD pricing with immediate, prorated plan changes."
+        description={manualBilling ? "India plans are activated manually while we use an approved payment route." : "Monthly CAD pricing with immediate, prorated plan changes."}
       />
+
+      {manualBilling ? (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          Razorpay declined this business category, so India checkout is disabled. Choose a plan and contact support for manual activation.
+        </p>
+      ) : null}
 
       <section className="grid gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 dark:border-zinc-800 dark:bg-zinc-800 lg:grid-cols-3">
         {plans.data?.map((plan) => (
@@ -68,6 +85,7 @@ export default function PlansPage() {
             plan={plan}
             current={isPaid && plan.plan === current?.plan}
             busy={checkout.isPending || change.isPending}
+            manualBilling={manualBilling}
             overLimit={Boolean(
               isPaid &&
               current &&
@@ -142,9 +160,9 @@ export default function PlansPage() {
           {error.message}
         </p>
       ) : null}
-      {plans.data?.some((plan) => !plan.checkoutAvailable) ? (
+      {!manualBilling && plans.data?.some((plan) => !plan.checkoutAvailable) ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          Checkout is not active until production Stripe/Razorpay plan IDs are configured.
+          Checkout is not active until production Stripe plan IDs are configured.
         </p>
       ) : null}
     </div>
@@ -156,12 +174,14 @@ function PricingColumn({
   current,
   busy,
   overLimit,
+  manualBilling,
   onSelect,
 }: {
   plan: BillingPlanSummary;
   current: boolean;
   busy: boolean;
   overLimit: boolean;
+  manualBilling: boolean;
   onSelect: () => void;
 }) {
   return (
@@ -200,13 +220,15 @@ function PricingColumn({
       <Button
         className="mt-7 w-full"
         variant={plan.plan === "PRO" ? "default" : "outline"}
-        disabled={current || busy || !plan.checkoutAvailable}
+        disabled={current || busy || (!manualBilling && !plan.checkoutAvailable)}
         onClick={onSelect}
       >
         {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : null}
         {current
           ? "Current plan"
-          : plan.checkoutAvailable
+          : manualBilling
+            ? `Contact sales for ${plan.displayName}`
+            : plan.checkoutAvailable
             ? `Choose ${plan.displayName}`
             : "Checkout setup required"}
       </Button>

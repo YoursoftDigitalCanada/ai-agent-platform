@@ -284,7 +284,7 @@ export default function RegisterPage() {
               ))}
             </div>
             <div className="rounded-[1.35rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
-              Canada opens Stripe Checkout after account creation. India billing is activated manually because Razorpay does not support this business category.
+              Canada opens online checkout after account creation. India plans are activated through our onboarding team for a smoother local setup.
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(2)}>

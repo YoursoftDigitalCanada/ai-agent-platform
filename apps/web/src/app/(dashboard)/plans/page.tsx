@@ -69,12 +69,12 @@ export default function PlansPage() {
     <div className="space-y-10">
       <PageHeader
         title="Plans"
-        description={manualBilling ? "India plans are activated manually while we use an approved payment route." : "Monthly CAD pricing with immediate, prorated plan changes."}
+        description={manualBilling ? "Choose a plan and our onboarding team will help activate it for your workspace." : "Monthly CAD pricing with immediate, prorated plan changes."}
       />
 
       {manualBilling ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          Razorpay declined this business category, so India checkout is disabled. Choose a plan and contact support for manual activation.
+          India plans are activated with help from our onboarding team. Choose the plan that fits your business and contact support to complete setup.
         </p>
       ) : null}
 

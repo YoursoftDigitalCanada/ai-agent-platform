@@ -105,7 +105,7 @@ export default function BillingPage() {
     <div className="space-y-9">
       <PageHeader
         title="Billing"
-        description={isIndiaBilling ? "India billing is activated manually while we use an approved payment route." : "Subscription status, included usage, and account controls."}
+        description={isIndiaBilling ? "India plans are activated by our onboarding team." : "Subscription status, included usage, and account controls."}
         action={
           <div className="flex gap-2">
             <Button asChild variant="outline">
@@ -124,10 +124,10 @@ export default function BillingPage() {
       {isIndiaBilling ? (
         <section className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           <p className="font-semibold">
-            {manualRequested ? "Your workspace is created. Activate your selected India plan manually." : "India billing requires manual activation."}
+            {manualRequested ? "Your workspace is created. Complete your plan activation." : "Complete your India plan activation."}
           </p>
           <p className="mt-1">
-            Razorpay declined this business category, so India checkout is disabled. Contact support to activate Starter, Pro, or Agency after payment/invoice confirmation.
+            Our team will confirm your selected plan, share the local payment instructions, and activate your workspace after payment confirmation.
           </p>
           <a
             href={`mailto:support@zodo.ca?subject=Activate%20India%20plan${searchParams.get("plan") ? `%20${searchParams.get("plan")}` : ""}`}
@@ -245,7 +245,7 @@ export default function BillingPage() {
             <h2 className="text-base font-semibold">Change plan</h2>
             <p className="mt-1 text-sm text-zinc-500">
             {isIndiaBilling
-              ? "India plan changes are handled by manual activation."
+              ? "Our onboarding team can help you activate or change an India plan."
               : "Changes are prorated immediately and activate after Stripe confirms them."}
             </p>
           </div>

@@ -21,7 +21,7 @@ describe("RealtimeAudioBridge", () => {
     jest.clearAllMocks();
   });
 
-  it("forwards Twilio PCMU payloads to OpenAI without persisting raw audio", () => {
+  it("forwards Twilio PCMU payloads to OpenAI before recording the caller audio", () => {
     bridge.forwardTwilioAudio({
       streamSid: "MZ123",
       realtimeSessionId: "realtime-1",
@@ -36,7 +36,7 @@ describe("RealtimeAudioBridge", () => {
     );
   });
 
-  it("forwards OpenAI PCMU payloads to the matching Twilio stream", () => {
+  it("forwards OpenAI PCMU payloads to the matching Twilio stream and records assistant audio", () => {
     const sendToTwilio = jest.fn().mockReturnValue(true);
 
     bridge.forwardOpenAiAudio({
@@ -51,7 +51,11 @@ describe("RealtimeAudioBridge", () => {
       streamSid: "MZ123",
       media: { payload: "base64-response" },
     });
+    expect(recordings.capture).toHaveBeenCalledWith("MZ123", "base64-response");
     expect(sessions.recordAudioReceived).toHaveBeenCalledWith("realtime-1");
+    expect(sendToTwilio.mock.invocationCallOrder[0]).toBeLessThan(
+      recordings.capture.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it("drops audio metrics when either transport applies backpressure", () => {
@@ -73,5 +77,6 @@ describe("RealtimeAudioBridge", () => {
     expect(sessions.recordAudioSent).not.toHaveBeenCalled();
     expect(sessions.recordAudioReceived).not.toHaveBeenCalled();
     expect(recordings.capture).toHaveBeenCalledWith("MZ123", "stale-input");
+    expect(recordings.capture).not.toHaveBeenCalledWith("MZ123", "stale-output");
   });
 });

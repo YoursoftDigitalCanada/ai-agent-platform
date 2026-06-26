@@ -142,6 +142,11 @@ export default function PlansPage() {
           {error.message}
         </p>
       ) : null}
+      {plans.data?.some((plan) => !plan.checkoutAvailable) ? (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          Checkout is not active until production Stripe/Razorpay plan IDs are configured.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -203,7 +208,7 @@ function PricingColumn({
           ? "Current plan"
           : plan.checkoutAvailable
             ? `Choose ${plan.displayName}`
-            : "Coming soon"}
+            : "Checkout setup required"}
       </Button>
     </article>
   );

@@ -19,6 +19,7 @@ const registerSchema = z
     industry: z.string().trim().min(1, "Industry is required."),
     companySize: z.string().optional(),
     country: z.enum(["CA", "IN"]),
+    selectedPlan: z.enum(["STARTER", "PRO", "AGENCY"]),
     password: z.string().min(8, "Password must be at least 8 characters.").max(100),
     confirmPassword: z.string().min(8, "Confirm your password."),
   })
@@ -44,6 +45,7 @@ export default function RegisterPage() {
       industry: "",
       companySize: "",
       country: "CA",
+      selectedPlan: "STARTER",
       password: "",
       confirmPassword: "",
     },
@@ -64,14 +66,27 @@ export default function RegisterPage() {
         password: values.password,
       });
       setSession(session);
-      router.replace("/dashboard");
+      try {
+        const checkout = await authApi.createBillingCheckout(values.selectedPlan);
+        window.location.assign(checkout.checkoutUrl);
+      } catch (checkoutError) {
+        setError(
+          checkoutError instanceof Error
+            ? `${checkoutError.message} Workspace created. Add Stripe/Razorpay plan IDs, then retry from Billing.`
+            : "Workspace created, but checkout is not configured yet. Retry from Billing.",
+        );
+        router.replace("/billing");
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to create account.");
     }
   }
 
   const country = form.watch("country");
+  const selectedPlan = form.watch("selectedPlan");
   const selectedCountry = countryOptions.find((option) => option.code === country) ?? countryOptions[0];
+  const selectedPlanOption =
+    planOptions.find((option) => option.plan === selectedPlan) ?? planOptions[0];
 
   async function next(fields: Array<keyof RegisterForm>) {
     const valid = await form.trigger(fields);
@@ -219,13 +234,66 @@ export default function RegisterPage() {
                 Back
               </Button>
               <Button type="button" className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100" onClick={() => setStep(3)}>
-                Review setup
+                Choose plan
               </Button>
             </div>
           </section>
         ) : null}
 
         {step === 3 ? (
+          <section className="space-y-5">
+            <div className="grid gap-3 lg:grid-cols-3">
+              {planOptions.map((option) => (
+                <button
+                  key={option.plan}
+                  type="button"
+                  className={cn(
+                    "rounded-[1.35rem] border p-4 text-left transition focus:outline-none focus:ring-2 focus:ring-emerald-300",
+                    selectedPlan === option.plan
+                      ? "border-emerald-300/60 bg-emerald-300/10 shadow-lg shadow-emerald-950/20"
+                      : "border-white/10 bg-slate-950/55 hover:border-emerald-300/30 hover:bg-white/[0.07]",
+                  )}
+                  onClick={() =>
+                    form.setValue("selectedPlan", option.plan, { shouldValidate: true })
+                  }
+                  aria-pressed={selectedPlan === option.plan}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="font-semibold text-white">{option.name}</h3>
+                    {option.recommended ? (
+                      <span className="rounded-full bg-emerald-300 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-950">
+                        Best
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-4 text-3xl font-semibold tracking-tight text-white">
+                    {option.price}
+                    <span className="text-xs font-normal text-slate-500">/mo</span>
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">{option.currencyNote}</p>
+                  <ul className="mt-4 space-y-2 text-xs text-slate-300">
+                    {option.features.map((feature) => (
+                      <li key={feature}>✓ {feature}</li>
+                    ))}
+                  </ul>
+                </button>
+              ))}
+            </div>
+            <div className="rounded-[1.35rem] border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-100">
+              After account creation, payment opens through Stripe for Canada or Razorpay for India.
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(2)}>
+                Back
+              </Button>
+              <Button type="button" className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100" onClick={() => setStep(4)}>
+                Review setup
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
+        {step === 4 ? (
           <section className="space-y-5">
             <div className="rounded-[1.35rem] border border-white/10 bg-slate-950/55 p-4 text-sm">
               <h3 className="font-semibold text-white">Ready to provision</h3>
@@ -236,15 +304,19 @@ export default function RegisterPage() {
                 <Summary label="Telephony" value={selectedCountry.telephony} />
                 <Summary label="Payments" value={selectedCountry.payments} />
                 <Summary label="Currency" value={selectedCountry.currency} />
+                <Summary
+                  label="Selected plan"
+                  value={`${selectedPlanOption.name} ${selectedPlanOption.price}/mo`}
+                />
               </dl>
             </div>
             <CountryPreview option={selectedCountry} />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(2)}>
+              <Button type="button" variant="outline" className="h-12 rounded-2xl border-white/15 text-white hover:bg-white/10" onClick={() => setStep(3)}>
                 Back
               </Button>
               <Button type="submit" className="h-12 rounded-2xl bg-white font-semibold text-slate-950 hover:bg-emerald-100" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting ? "Provisioning..." : "Create workspace"}
+                {form.formState.isSubmitting ? "Opening checkout..." : "Create workspace and pay"}
               </Button>
             </div>
           </section>
@@ -254,7 +326,32 @@ export default function RegisterPage() {
   );
 }
 
-const steps = ["Account", "Organization", "Country", "Finish"] as const;
+const steps = ["Account", "Organization", "Country", "Plan", "Finish"] as const;
+
+const planOptions = [
+  {
+    plan: "STARTER" as const,
+    name: "Starter",
+    price: "$99",
+    currencyNote: "Billed monthly in CAD for Canadian organizations.",
+    features: ["1 AI agent", "500 voice minutes", "500 SMS", "5,000 chat messages"],
+  },
+  {
+    plan: "PRO" as const,
+    name: "Pro",
+    price: "$199",
+    currencyNote: "Billed monthly in CAD for Canadian organizations.",
+    features: ["5 AI agents", "2,500 voice minutes", "2,500 SMS", "Advanced analytics"],
+    recommended: true,
+  },
+  {
+    plan: "AGENCY" as const,
+    name: "Agency",
+    price: "$399",
+    currencyNote: "Billed monthly in CAD for Canadian organizations.",
+    features: ["Unlimited AI agents", "10,000 voice minutes", "10,000 SMS", "Priority support"],
+  },
+];
 
 const countryOptions = [
   {
@@ -291,7 +388,7 @@ const countryOptions = [
 
 function StepIndicator({ active }: { active: number }) {
   return (
-    <ol className="grid grid-cols-4 gap-2 text-center text-xs">
+    <ol className="grid grid-cols-5 gap-2 text-center text-xs">
       {steps.map((label, index) => (
         <li key={label} className="space-y-2">
           <div

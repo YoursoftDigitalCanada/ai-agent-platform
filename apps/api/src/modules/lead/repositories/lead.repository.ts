@@ -184,6 +184,33 @@ export class LeadRepository {
     });
   }
 
+  countLeads(options: {
+    organizationId: string;
+    status?: LeadStatus;
+    source?: LeadSource;
+    search?: string;
+    includeDeleted?: boolean;
+  }) {
+    return this.prisma.lead.count({
+      where: {
+        organizationId: options.organizationId,
+        ...(options.includeDeleted ? {} : { deletedAt: null }),
+        ...(options.status ? { status: options.status } : {}),
+        ...(options.source ? { source: options.source } : {}),
+        ...(options.search
+          ? {
+              OR: [
+                { contact: { name: { contains: options.search, mode: "insensitive" } } },
+                { contact: { email: { contains: options.search, mode: "insensitive" } } },
+                { contact: { phone: { contains: options.search, mode: "insensitive" } } },
+                { contact: { company: { contains: options.search, mode: "insensitive" } } },
+              ],
+            }
+          : {}),
+      },
+    });
+  }
+
   findLeadById(organizationId: string, leadId: string) {
     return this.prisma.lead.findFirst({
       where: { id: leadId, organizationId, deletedAt: null },

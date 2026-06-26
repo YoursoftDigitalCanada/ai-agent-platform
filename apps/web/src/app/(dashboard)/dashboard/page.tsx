@@ -1,3 +1,5 @@
+"use client";
+
 import {
   BarChart3,
   BookOpen,
@@ -11,15 +13,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@ai-agent-platform/ui";
+import { useQuery } from "@tanstack/react-query";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
-
-const metrics = [
-  { label: "Total Agents", value: "0", detail: "Ready to create", icon: Bot },
-  { label: "Total Calls", value: "0", detail: "No calls yet", icon: PhoneCall },
-  { label: "Total Leads", value: "0", detail: "Lead capture pending", icon: UsersRound },
-  { label: "Total Appointments", value: "0", detail: "No bookings yet", icon: CalendarDays },
-];
+import { SkeletonBlock } from "@/components/layout/page-loader";
+import { authApi } from "@/lib/auth-api";
 
 const quickActions = [
   { label: "Create Agent", href: "/agents/create", icon: Plus },
@@ -29,6 +27,59 @@ const quickActions = [
 ];
 
 export default function DashboardPage() {
+  const agents = useQuery({
+    queryKey: ["dashboard", "agents"],
+    queryFn: () => authApi.agents({ limit: 1 }),
+    staleTime: 30_000,
+  });
+  const voice = useQuery({
+    queryKey: ["dashboard", "voice"],
+    queryFn: () => authApi.voiceDashboard(),
+    staleTime: 30_000,
+  });
+  const leads = useQuery({
+    queryKey: ["dashboard", "leads"],
+    queryFn: () => authApi.leads({ limit: 1 }),
+    staleTime: 30_000,
+  });
+  const appointments = useQuery({
+    queryKey: ["dashboard", "appointments"],
+    queryFn: () => authApi.appointments({ limit: 1 }),
+    staleTime: 30_000,
+  });
+
+  const metrics = [
+    {
+      label: "Total Agents",
+      value: agents.data?.total,
+      detail: agents.data?.total ? `${agents.data.total} agent${agents.data.total === 1 ? "" : "s"} configured` : "Ready to create",
+      icon: Bot,
+      loading: agents.isLoading,
+    },
+    {
+      label: "Total Calls",
+      value: voice.data?.totalCalls,
+      detail: voice.data?.todayCalls ? `${voice.data.todayCalls} call${voice.data.todayCalls === 1 ? "" : "s"} today` : "No calls today",
+      icon: PhoneCall,
+      loading: voice.isLoading,
+    },
+    {
+      label: "Total Leads",
+      value: leads.data?.total,
+      detail: leads.data?.total ? `${leads.data.total} lead${leads.data.total === 1 ? "" : "s"} captured` : "Lead capture pending",
+      icon: UsersRound,
+      loading: leads.isLoading,
+    },
+    {
+      label: "Total Appointments",
+      value: appointments.data?.total,
+      detail: appointments.data?.total ? `${appointments.data.total} booking${appointments.data.total === 1 ? "" : "s"} created` : "No bookings yet",
+      icon: CalendarDays,
+      loading: appointments.isLoading,
+    },
+  ];
+  const hasAgents = (agents.data?.total ?? 0) > 0;
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -55,7 +106,13 @@ export default function DashboardPage() {
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm text-zinc-500 dark:text-zinc-400">{metric.label}</p>
-                  <p className="mt-2 text-3xl font-semibold tracking-normal">{metric.value}</p>
+                  {metric.loading ? (
+                    <SkeletonBlock className="mt-3 h-8 w-16" />
+                  ) : (
+                    <p className="mt-2 text-3xl font-semibold tracking-normal">
+                      {formatNumber(metric.value ?? 0)}
+                    </p>
+                  )}
                 </div>
                 <span className="flex h-10 w-10 items-center justify-center rounded-md bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300">
                   <Icon className="h-5 w-5" aria-hidden="true" />
@@ -119,19 +176,25 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <EmptyState
-        icon={BookOpen}
-        title="No agents are live yet"
-        description="Create your first voice agent, add knowledge, and connect a phone number to start handling customer conversations from this workspace."
-        action={
-          <Button asChild>
-            <Link href="/agents/create">
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Create Agent
-            </Link>
-          </Button>
-        }
-      />
+      {!agents.isLoading && !hasAgents ? (
+        <EmptyState
+          icon={BookOpen}
+          title="No agents are live yet"
+          description="Create your first voice agent, add knowledge, and connect a phone number to start handling customer conversations from this workspace."
+          action={
+            <Button asChild>
+              <Link href="/agents/create">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create Agent
+              </Link>
+            </Button>
+          }
+        />
+      ) : null}
     </div>
   );
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat("en").format(value);
 }

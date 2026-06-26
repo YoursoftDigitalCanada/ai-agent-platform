@@ -1624,6 +1624,7 @@ export interface LeadSummary {
 }
 
 export interface LeadListResponse {
+  total: number;
   data: LeadSummary[];
   nextCursor: string | null;
 }

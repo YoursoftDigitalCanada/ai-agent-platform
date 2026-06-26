@@ -123,8 +123,12 @@ export class LeadService {
 
   async list(context: TenantContext, query: { limit?: number; cursor?: string; status?: LeadStatus; source?: LeadSource; search?: string; includeDeleted?: boolean }) {
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
-    const data = await this.repository.listLeads({ organizationId: context.organizationId, limit, cursor: query.cursor, status: query.status, source: query.source, search: query.search?.trim() || undefined, includeDeleted: query.includeDeleted });
-    return { data, nextCursor: data.length === limit ? (data[data.length - 1]?.id ?? null) : null };
+    const search = query.search?.trim() || undefined;
+    const [data, total] = await Promise.all([
+      this.repository.listLeads({ organizationId: context.organizationId, limit, cursor: query.cursor, status: query.status, source: query.source, search, includeDeleted: query.includeDeleted }),
+      this.repository.countLeads({ organizationId: context.organizationId, status: query.status, source: query.source, search, includeDeleted: query.includeDeleted }),
+    ]);
+    return { total, data, nextCursor: data.length === limit ? (data[data.length - 1]?.id ?? null) : null };
   }
 
   async getById(context: TenantContext, leadId: string) {

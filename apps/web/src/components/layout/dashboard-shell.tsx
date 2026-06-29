@@ -127,6 +127,7 @@ const navigation: NavSection[] = [
         children: [
           { href: "/voice/calls", label: "Calls", icon: PhoneCall },
           { href: "/outbound-calls", label: "Outbound AI Calls", icon: PhoneCall },
+          { href: "/bulk-calling", label: "Bulk Calling", icon: UsersRound },
           { href: "/campaigns", label: "Campaigns", icon: UsersRound },
           { href: "/voice/recordings", label: "Recordings", icon: FileAudio },
           { href: "/voice/transcripts", label: "Transcripts", icon: FileText },
@@ -244,6 +245,7 @@ const pageTitles = new Map<string, string>([
   ["/appointments/bookings", "Bookings"],
   ["/analytics", "Analytics"],
   ["/billing", "Billing"],
+  ["/bulk-calling", "Bulk Calling"],
   ["/plans", "Plans"],
   ["/usage", "Usage"],
   ["/settings", "Settings"],

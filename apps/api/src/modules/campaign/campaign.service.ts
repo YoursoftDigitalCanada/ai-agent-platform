@@ -199,8 +199,9 @@ export class CampaignService {
       await this.audit(organizationId, "campaign.paused_usage_limit", campaign.id);
       return { dispatched: false, reason: "VOICE_LIMIT" };
     }
-    const globalActiveCall = await this.prisma.campaignTarget.findFirst({
+    const organizationActiveCall = await this.prisma.campaignTarget.findFirst({
       where: {
+        campaign: { organizationId },
         status: "CALL_CREATED",
         outboundCall: {
           status: { notIn: ["COMPLETED", "FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"] },
@@ -208,7 +209,7 @@ export class CampaignService {
       },
       select: { id: true },
     });
-    if (globalActiveCall) return { dispatched: false, reason: "GLOBAL_ACTIVE_CALL" };
+    if (organizationActiveCall) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
     const active = campaign.targets.some(
       (target) => target.outboundCall && !["COMPLETED", "FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"].includes(target.outboundCall.status),
     );

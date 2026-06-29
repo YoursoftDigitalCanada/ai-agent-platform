@@ -1,5 +1,5 @@
 -- Organization-level editable business prompt fields.
-ALTER TABLE "organizations"
+ALTER TABLE "Organization"
   ADD COLUMN "businessDescription" TEXT,
   ADD COLUMN "brandVoice" TEXT,
   ADD COLUMN "valueProposition" TEXT,

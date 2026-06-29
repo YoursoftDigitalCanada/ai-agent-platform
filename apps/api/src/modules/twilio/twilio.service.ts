@@ -266,8 +266,10 @@ export class TwilioService implements TelephonyProvider {
     body.set("StatusCallback", input.statusCallbackUrl);
     body.set("StatusCallbackMethod", "POST");
     body.set("StatusCallbackEvent", "initiated ringing answered completed");
-    body.set("MachineDetection", "Enable");
-    body.set("MachineDetectionTimeout", "5");
+    if (this.config.get<string>("TWILIO_ENABLE_SYNC_AMD") === "true") {
+      body.set("MachineDetection", "Enable");
+      body.set("MachineDetectionTimeout", this.config.get<string>("TWILIO_MACHINE_DETECTION_TIMEOUT") ?? "3");
+    }
     const result = await this.request<TwilioCallResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
       { method: "POST", body },

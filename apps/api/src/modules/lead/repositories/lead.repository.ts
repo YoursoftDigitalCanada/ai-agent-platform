@@ -236,6 +236,7 @@ export class LeadRepository {
     leadId: string;
     contact: Partial<ResolveContactInput>;
     status?: LeadStatus;
+    source?: LeadSource;
     agentId?: string | null;
     notes?: string | null;
     metadata?: Prisma.InputJsonValue;
@@ -272,6 +273,7 @@ export class LeadRepository {
         where: { id: input.leadId },
         data: {
           ...(input.status ? { status: input.status } : {}),
+          ...(input.source ? { source: input.source } : {}),
           ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
           ...(input.notes !== undefined ? { notes: input.notes } : {}),
           ...(input.metadata ? { metadata: input.metadata } : {}),

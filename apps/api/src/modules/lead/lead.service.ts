@@ -163,6 +163,7 @@ export class LeadService {
         ...(input.customFields !== undefined || input.address !== undefined ? { metadata } : {}),
       },
       status: input.status,
+      source: input.source ? normalizeLeadSource(input.source) : undefined,
       agentId: input.assignedAgentId,
       notes: input.notes,
       metadata,

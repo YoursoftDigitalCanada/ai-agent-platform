@@ -140,6 +140,10 @@ export class UpdateLeadDto {
   status?: LeadStatusDto;
 
   @IsOptional()
+  @IsEnum(LeadSourceDto)
+  source?: LeadSourceDto;
+
+  @IsOptional()
   @IsUUID()
   assignedAgentId?: string | null;
 

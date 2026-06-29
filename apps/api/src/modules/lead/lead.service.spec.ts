@@ -1,4 +1,5 @@
 import { LeadService } from "./lead.service";
+import { LeadSourceDto } from "./dto/lead.dto";
 
 const context = {
   userId: "user-1",
@@ -59,6 +60,22 @@ describe("LeadService", () => {
 
     expect(deps.repository.softDeleteLead).toHaveBeenCalledWith("org-1", "lead-1", "user-1");
   });
+
+  it("allows editing lead source without rejecting the PATCH payload", async () => {
+    const deps = createDependencies();
+    deps.repository.findLeadById.mockResolvedValue(lead());
+    deps.repository.updateLead.mockResolvedValue({ ...lead(), source: "MANUAL" });
+    const service = createService(deps);
+
+    await service.update(context, "lead-1", { source: LeadSourceDto.MANUAL });
+
+    expect(deps.repository.updateLead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leadId: "lead-1",
+        source: "MANUAL",
+      }),
+    );
+  });
 });
 
 function createDependencies() {
@@ -69,6 +86,8 @@ function createDependencies() {
     repository: {
       upsertLead: jest.fn().mockResolvedValue(lead()),
       findLeadById: jest.fn(),
+      findContactByPhoneOrEmail: jest.fn(),
+      updateLead: jest.fn().mockResolvedValue(lead()),
       softDeleteLead: jest.fn().mockResolvedValue(lead()),
       createAuditEvent: jest.fn().mockResolvedValue({ id: "audit-1" }),
     },

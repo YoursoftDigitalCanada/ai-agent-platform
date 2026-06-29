@@ -14,6 +14,14 @@ export default function CampaignsPage() {
   const client = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [promptInstructions, setPromptInstructions] = useState("");
+  const [offer, setOffer] = useState("");
+  const [callObjective, setCallObjective] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [qualificationQuestions, setQualificationQuestions] = useState("");
+  const [objectionHandling, setObjectionHandling] = useState("");
+  const [callToAction, setCallToAction] = useState("");
   const [campaignType, setCampaignType] = useState<CampaignType>("FOLLOW_UP");
   const [agentId, setAgentId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -23,6 +31,14 @@ export default function CampaignsPage() {
   const create = useMutation({
     mutationFn: () => authApi.createCampaign({
       name,
+      description,
+      promptInstructions,
+      offer,
+      callObjective,
+      targetAudience,
+      qualificationQuestions: lines(qualificationQuestions),
+      objectionHandling: objectionMap(objectionHandling),
+      callToAction,
       campaignType,
       assignedAgentId: agentId,
       scheduleType: "IMMEDIATE",
@@ -31,6 +47,14 @@ export default function CampaignsPage() {
     onSuccess: async () => {
       setShowCreate(false);
       setName("");
+      setDescription("");
+      setPromptInstructions("");
+      setOffer("");
+      setCallObjective("");
+      setTargetAudience("");
+      setQualificationQuestions("");
+      setObjectionHandling("");
+      setCallToAction("");
       setSelected([]);
       await client.invalidateQueries({ queryKey: ["campaigns"] });
     },
@@ -48,6 +72,7 @@ export default function CampaignsPage() {
         <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
           <div className="grid gap-4 md:grid-cols-3">
             <Field label="Campaign name"><input className={inputClass} value={name} maxLength={120} onChange={(event) => setName(event.target.value)} /></Field>
+            <Field label="Description"><input className={inputClass} value={description} maxLength={1000} onChange={(event) => setDescription(event.target.value)} /></Field>
             <Field label="Type">
               <select className={inputClass} value={campaignType} onChange={(event) => setCampaignType(event.target.value as CampaignType)}>
                 {types.map((type) => <option key={type} value={type}>{format(type)}</option>)}
@@ -59,6 +84,15 @@ export default function CampaignsPage() {
                 {(agents.data?.data ?? []).map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select>
             </Field>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Campaign Prompt Instructions"><textarea className={textareaClass} value={promptInstructions} rows={4} onChange={(event) => setPromptInstructions(event.target.value)} /></Field>
+            <Field label="Offer"><textarea className={textareaClass} value={offer} rows={4} onChange={(event) => setOffer(event.target.value)} /></Field>
+            <Field label="Call Objective"><textarea className={textareaClass} value={callObjective} rows={3} onChange={(event) => setCallObjective(event.target.value)} /></Field>
+            <Field label="Target Audience"><textarea className={textareaClass} value={targetAudience} rows={3} onChange={(event) => setTargetAudience(event.target.value)} /></Field>
+            <Field label="Qualification Questions"><textarea className={textareaClass} value={qualificationQuestions} rows={4} placeholder="One question per line" onChange={(event) => setQualificationQuestions(event.target.value)} /></Field>
+            <Field label="Objection Handling"><textarea className={textareaClass} value={objectionHandling} rows={4} placeholder="Too busy: Offer a 15-minute demo" onChange={(event) => setObjectionHandling(event.target.value)} /></Field>
+            <Field label="Call To Action"><textarea className={textareaClass} value={callToAction} rows={3} onChange={(event) => setCallToAction(event.target.value)} /></Field>
           </div>
           <div>
             <p className="mb-2 text-sm font-medium">Targets ({selected.length})</p>
@@ -113,4 +147,12 @@ function Status({ value }: { value: CampaignStatus }) {
   return <span className="w-fit rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium dark:bg-zinc-900">{format(value)}</span>;
 }
 const inputClass = "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950";
+const textareaClass = "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950";
 function format(value: string) { return value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
+function lines(value: string) { return value.split("\n").map((item) => item.trim()).filter(Boolean); }
+function objectionMap(value: string) {
+  return Object.fromEntries(lines(value).map((line) => {
+    const [key, ...rest] = line.split(":");
+    return [key.trim(), rest.join(":").trim()];
+  }).filter(([key, response]) => key && response));
+}

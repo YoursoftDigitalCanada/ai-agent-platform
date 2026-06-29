@@ -22,6 +22,7 @@ import { PromptOrchestrationPanel } from "@/components/agents/prompt-orchestrati
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLoader } from "@/components/layout/page-loader";
+import { RealtimePromptPreview } from "@/components/prompts/realtime-prompt-preview";
 import { formatAgentLanguage, formatAgentStatus, formatAgentVoice } from "@/lib/agent-options";
 import { authApi } from "@/lib/auth-api";
 import { useAgentStore } from "@/store/agent-store";
@@ -65,6 +66,14 @@ export default function AgentDetailsPage() {
       void queryClient.invalidateQueries({ queryKey: ["agents"] });
       router.push("/agents");
     },
+  });
+  const preview = useMutation({
+    mutationFn: (callDirection: "INBOUND" | "OUTBOUND") =>
+      authApi.previewRealtimePrompt({
+        agentId,
+        callDirection,
+        outboundReasonType: callDirection === "OUTBOUND" ? "MANUAL_CALL" : undefined,
+      }),
   });
 
   if (agentQuery.isLoading) {
@@ -144,6 +153,27 @@ export default function AgentDetailsPage() {
       </section>
 
       <PromptOrchestrationPanel />
+
+      <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold">Prompt preview</h2>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+              Render the layered realtime prompt for basic inbound or outbound scenarios.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => preview.mutate("INBOUND")} disabled={preview.isPending}>
+              Preview inbound
+            </Button>
+            <Button variant="outline" onClick={() => preview.mutate("OUTBOUND")} disabled={preview.isPending}>
+              Preview outbound
+            </Button>
+          </div>
+        </div>
+        {preview.data ? <div className="mt-4"><RealtimePromptPreview preview={preview.data} /></div> : null}
+        {preview.error ? <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{preview.error.message}</p> : null}
+      </section>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {futureSections.map((section) => {

@@ -8,7 +8,7 @@ import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
 import { CampaignTargetService } from "./campaign-target.service";
-import type { CreateCampaignDto } from "./dto/campaign.dto";
+import type { CreateCampaignDto, UpdateCampaignDto } from "./dto/campaign.dto";
 
 @Injectable()
 export class CampaignService {
@@ -50,7 +50,14 @@ export class CampaignService {
         data: {
           organizationId: context.organizationId,
           name: input.name.trim(),
-          description: input.description?.trim(),
+          description: cleanNullableText(input.description),
+          promptInstructions: cleanNullableText(input.promptInstructions),
+          offer: cleanNullableText(input.offer),
+          callObjective: cleanNullableText(input.callObjective),
+          targetAudience: cleanNullableText(input.targetAudience),
+          qualificationQuestions: (input.qualificationQuestions ?? []) as Prisma.InputJsonValue,
+          objectionHandling: (input.objectionHandling ?? {}) as Prisma.InputJsonValue,
+          callToAction: cleanNullableText(input.callToAction),
           campaignType: input.campaignType,
           assignedAgentId: input.assignedAgentId,
           scheduleType: input.scheduleType,
@@ -97,6 +104,36 @@ export class CampaignService {
   async get(context: TenantContext, id: string) {
     const campaign = await this.findOwned(context.organizationId, id);
     return serializeCampaign(campaign, true);
+  }
+
+  async update(context: TenantContext, id: string, input: UpdateCampaignDto) {
+    const campaign = await this.findOwned(context.organizationId, id);
+    if (["COMPLETED", "CANCELLED"].includes(campaign.status)) {
+      throw new BadRequestException("Completed or cancelled campaigns cannot be edited.");
+    }
+    const updated = await this.prisma.campaign.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.description !== undefined ? { description: cleanNullableText(input.description) } : {}),
+        ...(input.promptInstructions !== undefined
+          ? { promptInstructions: cleanNullableText(input.promptInstructions) }
+          : {}),
+        ...(input.offer !== undefined ? { offer: cleanNullableText(input.offer) } : {}),
+        ...(input.callObjective !== undefined ? { callObjective: cleanNullableText(input.callObjective) } : {}),
+        ...(input.targetAudience !== undefined ? { targetAudience: cleanNullableText(input.targetAudience) } : {}),
+        ...(input.qualificationQuestions !== undefined
+          ? { qualificationQuestions: input.qualificationQuestions as Prisma.InputJsonValue }
+          : {}),
+        ...(input.objectionHandling !== undefined
+          ? { objectionHandling: input.objectionHandling as Prisma.InputJsonValue }
+          : {}),
+        ...(input.callToAction !== undefined ? { callToAction: cleanNullableText(input.callToAction) } : {}),
+      },
+      include: campaignInclude,
+    });
+    await this.audit(context.organizationId, "campaign.updated", id);
+    return serializeCampaign(updated, true);
   }
 
   async customerHistory(context: TenantContext, customerProfileId: string) {
@@ -404,6 +441,16 @@ function serializeCampaign(campaign: CampaignSummary | LoadedCampaign, includeTa
     organizationId: campaign.organizationId,
     name: campaign.name,
     description: campaign.description,
+    promptInstructions: campaign.promptInstructions,
+    offer: campaign.offer,
+    callObjective: campaign.callObjective,
+    targetAudience: campaign.targetAudience,
+    qualificationQuestions: Array.isArray(campaign.qualificationQuestions) ? campaign.qualificationQuestions : [],
+    objectionHandling:
+      campaign.objectionHandling && typeof campaign.objectionHandling === "object" && !Array.isArray(campaign.objectionHandling)
+        ? campaign.objectionHandling
+        : {},
+    callToAction: campaign.callToAction,
     campaignType: campaign.campaignType,
     status: campaign.status,
     scheduleType: campaign.scheduleType,
@@ -437,4 +484,10 @@ function formatType(value: string) {
 
 function safeError(error: unknown) {
   return (error instanceof Error ? error.message : "Outbound call creation failed.").slice(0, 1000);
+}
+
+function cleanNullableText(value?: string) {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
 }

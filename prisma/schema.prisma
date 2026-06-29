@@ -687,6 +687,10 @@ model Organization {
   status                       OrganizationStatus  @default(ACTIVE)
   industry                     String?
   companySize                  String?
+  businessDescription          String?             @db.Text
+  brandVoice                   String?             @db.Text
+  valueProposition             String?             @db.Text
+  promptInstructions           String?             @db.Text
   provisionStatus              String              @default("PROVISIONED")
   trialStartsAt                DateTime?
   trialEndsAt                  DateTime?
@@ -1629,29 +1633,36 @@ model OutboundCall {
 }
 
 model Campaign {
-  id                 String               @id @default(uuid())
-  organizationId     String
-  name               String
-  description        String?              @db.Text
-  campaignType       CampaignType
-  status             CampaignStatus       @default(DRAFT)
-  assignedAgentId    String
-  scheduleType       CampaignScheduleType @default(IMMEDIATE)
-  scheduledAt        DateTime?
-  recurrence         Json?
-  targetingFilters   Json                 @default("{}")
-  maxAttempts        Int                  @default(1)
-  targetCount        Int                  @default(0)
-  callsCreated       Int                  @default(0)
-  callsCompleted     Int                  @default(0)
-  connectedCalls     Int                  @default(0)
-  qualifiedLeads     Int                  @default(0)
-  appointmentsBooked Int                  @default(0)
-  startedAt          DateTime?
-  completedAt        DateTime?
-  cancelledAt        DateTime?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  id                     String               @id @default(uuid())
+  organizationId         String
+  name                   String
+  description            String?              @db.Text
+  promptInstructions     String?              @db.Text
+  offer                  String?              @db.Text
+  callObjective          String?              @db.Text
+  targetAudience         String?              @db.Text
+  qualificationQuestions Json                 @default("[]")
+  objectionHandling      Json                 @default("{}")
+  callToAction           String?              @db.Text
+  campaignType           CampaignType
+  status                 CampaignStatus       @default(DRAFT)
+  assignedAgentId        String
+  scheduleType           CampaignScheduleType @default(IMMEDIATE)
+  scheduledAt            DateTime?
+  recurrence             Json?
+  targetingFilters       Json                 @default("{}")
+  maxAttempts            Int                  @default(1)
+  targetCount            Int                  @default(0)
+  callsCreated           Int                  @default(0)
+  callsCompleted         Int                  @default(0)
+  connectedCalls         Int                  @default(0)
+  qualifiedLeads         Int                  @default(0)
+  appointmentsBooked     Int                  @default(0)
+  startedAt              DateTime?
+  completedAt            DateTime?
+  cancelledAt            DateTime?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
 
   organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   assignedAgent Agent            @relation(fields: [assignedAgentId], references: [id], onDelete: Restrict)

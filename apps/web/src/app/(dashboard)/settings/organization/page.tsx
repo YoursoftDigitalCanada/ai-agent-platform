@@ -14,6 +14,10 @@ import { useAuthStore } from "@/store/auth-store";
 
 const updateOrganizationSchema = z.object({
   name: z.string().trim().min(1, "Organization name is required."),
+  businessDescription: z.string().optional(),
+  brandVoice: z.string().optional(),
+  valueProposition: z.string().optional(),
+  promptInstructions: z.string().optional(),
   country: z.enum(["CA", "IN"]),
   currency: z.enum(["CAD", "INR"]),
   timezone: z.string().trim().min(1),
@@ -70,6 +74,10 @@ export default function OrganizationSettingsPage() {
     resolver: zodResolver(updateOrganizationSchema),
     values: {
       name: organizationQuery.data?.name ?? "",
+      businessDescription: organizationQuery.data?.businessDescription ?? "",
+      brandVoice: organizationQuery.data?.brandVoice ?? "",
+      valueProposition: organizationQuery.data?.valueProposition ?? "",
+      promptInstructions: organizationQuery.data?.promptInstructions ?? "",
       country: organizationQuery.data?.country ?? "CA",
       currency: organizationQuery.data?.currency ?? "CAD",
       timezone: organizationQuery.data?.timezone ?? "America/Toronto",
@@ -208,6 +216,51 @@ export default function OrganizationSettingsPage() {
             <Button type="submit" disabled={!canManage || updateOrganization.isPending}>
               {updateOrganization.isPending ? "Saving..." : "Save organization"}
             </Button>
+          </form>
+        </div>
+      </section>
+
+      <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="max-w-xl">
+            <h2 className="text-base font-semibold">Organization prompt</h2>
+            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+              These business instructions are injected as the Organization Prompt layer for all AI employees in this tenant.
+              Keep this about your company, offer, tone, and global rules.
+            </p>
+          </div>
+          <form
+            className="grid w-full max-w-2xl gap-4"
+            onSubmit={updateOrganizationForm.handleSubmit((values) =>
+              updateOrganization.mutate(values),
+            )}
+          >
+            <TextareaInput
+              label="Business description"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("businessDescription")}
+            />
+            <TextareaInput
+              label="Brand voice"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("brandVoice")}
+            />
+            <TextareaInput
+              label="Value proposition"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("valueProposition")}
+            />
+            <TextareaInput
+              label="Organization prompt instructions"
+              disabled={!canManage || organizationQuery.isLoading}
+              register={updateOrganizationForm.register("promptInstructions")}
+              rows={5}
+            />
+            <div>
+              <Button type="submit" disabled={!canManage || updateOrganization.isPending}>
+                {updateOrganization.isPending ? "Saving..." : "Save organization prompt"}
+              </Button>
+            </div>
           </form>
         </div>
       </section>
@@ -544,6 +597,30 @@ function TextInput({
         className="mt-2 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-teal-600 read-only:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:read-only:bg-zinc-900"
         disabled={disabled}
         readOnly={readOnly}
+        {...register}
+      />
+    </label>
+  );
+}
+
+function TextareaInput({
+  label,
+  register,
+  disabled,
+  rows = 4,
+}: {
+  label: string;
+  register: UseFormRegisterReturn;
+  disabled?: boolean;
+  rows?: number;
+}) {
+  return (
+    <label className="block text-sm font-medium">
+      {label}
+      <textarea
+        className="mt-2 w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 dark:border-zinc-800 dark:bg-zinc-950"
+        disabled={disabled}
+        rows={rows}
         {...register}
       />
     </label>

@@ -45,13 +45,36 @@ export class RealtimeAgentContextService {
       organizationIndustry: callSession.call.organization.industry,
       organizationCountry: callSession.call.organization.country,
       organizationTimezone: callSession.call.organization.timezone,
+      organizationBusinessDescription: callSession.call.organization.businessDescription,
+      organizationBrandVoice: callSession.call.organization.brandVoice,
+      organizationValueProposition: callSession.call.organization.valueProposition,
+      organizationPromptInstructions: callSession.call.organization.promptInstructions,
       customerName: callSession.call.outboundCall?.customerProfile?.name ?? null,
+      customerCompany: callSession.call.outboundCall?.customerProfile?.company ?? null,
+      customerNotes: callSession.call.outboundCall?.customerProfile?.notes ?? null,
       customerRecognized: Boolean(callSession.call.outboundCall?.customerProfile?.name),
       leadId: callSession.call.outboundCall?.lead?.id ?? null,
       leadName: callSession.call.outboundCall?.lead?.contact.name ?? null,
+      leadCompany: callSession.call.outboundCall?.lead?.contact.company ?? null,
+      leadPhone: callSession.call.outboundCall?.lead?.contact.phone ?? null,
+      leadEmail: callSession.call.outboundCall?.lead?.contact.email ?? null,
+      leadSource: callSession.call.outboundCall?.lead?.source ?? null,
+      leadNotes: callSession.call.outboundCall?.lead?.notes ?? null,
       leadStatus: callSession.call.outboundCall?.lead?.status ?? null,
       campaignName: callSession.call.outboundCall?.campaignTarget?.campaign.name ?? null,
       campaignType: callSession.call.outboundCall?.campaignTarget?.campaign.campaignType ?? null,
+      campaignDescription: callSession.call.outboundCall?.campaignTarget?.campaign.description ?? null,
+      campaignPromptInstructions: callSession.call.outboundCall?.campaignTarget?.campaign.promptInstructions ?? null,
+      campaignOffer: callSession.call.outboundCall?.campaignTarget?.campaign.offer ?? null,
+      campaignObjective: callSession.call.outboundCall?.campaignTarget?.campaign.callObjective ?? null,
+      campaignTargetAudience: callSession.call.outboundCall?.campaignTarget?.campaign.targetAudience ?? null,
+      campaignCallToAction: callSession.call.outboundCall?.campaignTarget?.campaign.callToAction ?? null,
+      campaignQualificationQuestions: jsonStringArray(
+        callSession.call.outboundCall?.campaignTarget?.campaign.qualificationQuestions,
+      ),
+      campaignObjectionHandling: jsonRecord(
+        callSession.call.outboundCall?.campaignTarget?.campaign.objectionHandling,
+      ),
       upcomingAppointmentAt:
         callSession.call.appointments[0]?.startTime.toISOString() ?? null,
       agentId: agent.id,
@@ -160,6 +183,16 @@ function jsonString(value: unknown, key: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const result = (value as Record<string, unknown>)[key];
   return typeof result === "string" ? result : null;
+}
+
+function jsonStringArray(value: unknown) {
+  if (!Array.isArray(value)) return null;
+  return value.filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+}
+
+function jsonRecord(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
 }
 
 export function mapRealtimeVoice(voice: string): RealtimeVoice {

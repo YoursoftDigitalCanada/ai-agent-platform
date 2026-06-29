@@ -8,9 +8,11 @@ import {
   CreatePromptTemplateDto,
   ListPromptTemplatesDto,
   PreviewPromptTemplateDto,
+  PreviewRealtimePromptDto,
   UpdatePromptBlockDto,
   UpdatePromptTemplateDto,
 } from "./dto/prompt-template.dto";
+import { RealtimePromptPreviewService } from "./preview/realtime-prompt-preview.service";
 import { PromptTemplateService } from "./templates/prompt-template.service";
 
 @UseGuards(JwtAuthGuard)
@@ -18,6 +20,7 @@ import { PromptTemplateService } from "./templates/prompt-template.service";
 export class PromptTemplateController {
   constructor(
     private readonly templates: PromptTemplateService,
+    private readonly realtimePreview: RealtimePromptPreviewService,
     private readonly tenant: TenantService,
   ) {}
 
@@ -29,6 +32,11 @@ export class PromptTemplateController {
   @Get("variables")
   variables() {
     return this.templates.variables();
+  }
+
+  @Post("preview/realtime")
+  previewRealtime(@CurrentUser() user: JwtPayload, @Body() body: PreviewRealtimePromptDto) {
+    return this.realtimePreview.preview(this.tenant.fromUser(user), body);
   }
 
   @Get(":id")

@@ -41,6 +41,10 @@ export class RealtimeSessionRepository {
                 industry: true,
                 country: true,
                 timezone: true,
+                businessDescription: true,
+                brandVoice: true,
+                valueProposition: true,
+                promptInstructions: true,
               },
             },
             agent: {
@@ -63,12 +67,14 @@ export class RealtimeSessionRepository {
               select: {
                 reasonType: true,
                 reasonDescription: true,
-                customerProfile: { select: { name: true } },
+                customerProfile: { select: { name: true, company: true, notes: true } },
                 lead: {
                   select: {
                     id: true,
+                    source: true,
                     status: true,
-                    contact: { select: { name: true } },
+                    notes: true,
+                    contact: { select: { name: true, phone: true, email: true, company: true } },
                   },
                 },
                 campaignTarget: {
@@ -76,6 +82,14 @@ export class RealtimeSessionRepository {
                     campaign: {
                       select: {
                         name: true,
+                        description: true,
+                        promptInstructions: true,
+                        offer: true,
+                        callObjective: true,
+                        targetAudience: true,
+                        qualificationQuestions: true,
+                        objectionHandling: true,
+                        callToAction: true,
                         campaignType: true,
                       },
                     },

@@ -73,6 +73,41 @@ export class CreateCampaignDto {
   @MaxLength(1000)
   description?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  promptInstructions?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  offer?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  callObjective?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  targetAudience?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(20)
+  qualificationQuestions?: string[];
+
+  @IsOptional()
+  @IsObject()
+  objectionHandling?: Record<string, string>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  callToAction?: string;
+
   @IsEnum(CampaignTypeDto)
   campaignType!: CampaignTypeDto;
 
@@ -106,6 +141,53 @@ export class CreateCampaignDto {
   @ValidateNested()
   @Type(() => CampaignTargetingDto)
   targeting?: CampaignTargetingDto;
+}
+
+export class UpdateCampaignDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  promptInstructions?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  offer?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  callObjective?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  targetAudience?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMaxSize(20)
+  qualificationQuestions?: string[];
+
+  @IsOptional()
+  @IsObject()
+  objectionHandling?: Record<string, string>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  callToAction?: string;
 }
 
 export class ListCampaignsDto {

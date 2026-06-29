@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from "class-validator";
 import { CallDirection, Language, PromptTemplateCategory, PromptTemplateStatus } from "../../../../generated/prisma";
 
 export class ListPromptTemplatesDto {
@@ -173,4 +173,32 @@ export class PreviewPromptTemplateDto {
 
   @IsOptional()
   variables?: Record<string, string>;
+}
+
+export class PreviewRealtimePromptDto {
+  @IsUUID()
+  agentId!: string;
+
+  @IsOptional()
+  @IsUUID()
+  campaignId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  leadId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  customerProfileId?: string;
+
+  @IsEnum(CallDirection)
+  callDirection!: CallDirection;
+
+  @IsOptional()
+  @IsString()
+  outboundReasonType?: string;
+
+  @IsOptional()
+  @IsString()
+  campaignType?: string;
 }

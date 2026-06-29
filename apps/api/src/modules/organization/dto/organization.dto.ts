@@ -25,6 +25,22 @@ export class UpdateOrganizationDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  businessDescription?: string;
+
+  @IsOptional()
+  @IsString()
+  brandVoice?: string;
+
+  @IsOptional()
+  @IsString()
+  valueProposition?: string;
+
+  @IsOptional()
+  @IsString()
+  promptInstructions?: string;
+
+  @IsOptional()
   @IsIn(["CA", "IN"])
   country?: "CA" | "IN";
 

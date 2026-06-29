@@ -153,6 +153,8 @@ import type {
   WorkflowTemplateSummary,
   PromptTemplateSummary,
   PromptPreviewResult,
+  RealtimePromptPreviewInput,
+  RealtimePromptPreviewResult,
   PromptVariableDefinition,
 } from "@ai-agent-platform/types";
 import { webEnv } from "@/config/env";
@@ -342,6 +344,12 @@ export const authApi = {
   },
   previewPromptTemplate(id: string, input: PreviewPromptTemplateInput) {
     return apiRequest<PromptPreviewResult>(`/prompt-templates/${id}/preview`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  previewRealtimePrompt(input: RealtimePromptPreviewInput) {
+    return apiRequest<RealtimePromptPreviewResult>("/prompt-templates/preview/realtime", {
       method: "POST",
       body: JSON.stringify(input),
     });
@@ -1026,6 +1034,13 @@ export const authApi = {
   createCampaign(input: {
     name: string;
     description?: string;
+    promptInstructions?: string;
+    offer?: string;
+    callObjective?: string;
+    targetAudience?: string;
+    qualificationQuestions?: string[];
+    objectionHandling?: Record<string, string>;
+    callToAction?: string;
     campaignType: CampaignType;
     assignedAgentId: string;
     scheduleType: CampaignScheduleType;
@@ -1035,6 +1050,9 @@ export const authApi = {
     targeting?: Record<string, unknown>;
   }) {
     return apiRequest<Campaign>("/campaigns", { method: "POST", body: JSON.stringify(input) });
+  },
+  updateCampaign(id: string, input: Partial<Pick<Campaign, "name" | "description" | "promptInstructions" | "offer" | "callObjective" | "targetAudience" | "qualificationQuestions" | "callToAction">> & { objectionHandling?: Record<string, string> }) {
+    return apiRequest<Campaign>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(input) });
   },
   startCampaign(id: string) {
     return apiRequest<Campaign>(`/campaigns/${id}/start`, { method: "POST" });

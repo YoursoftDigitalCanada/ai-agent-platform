@@ -117,6 +117,38 @@ describe("CampaignService", () => {
     expect(prisma.campaign.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "campaign-1", organizationId: "org-1" } }));
     expect(result.status).toBe("CANCELLED");
   });
+
+  it("updates campaign prompt fields only inside the owning tenant", async () => {
+    prisma.campaign.findFirst.mockResolvedValue(campaign());
+    prisma.campaign.update.mockResolvedValue(campaign({
+      offer: "Generate roof estimates in minutes.",
+      callObjective: "Book a demo.",
+      qualificationQuestions: ["How many estimates do you send weekly?"],
+      objectionHandling: { "too busy": "Offer a shorter demo." },
+    }));
+
+    const result = await service.update({ organizationId: "org-1" } as never, "campaign-1", {
+      offer: "Generate roof estimates in minutes.",
+      callObjective: "Book a demo.",
+      qualificationQuestions: ["How many estimates do you send weekly?"],
+      objectionHandling: { "too busy": "Offer a shorter demo." },
+    });
+
+    expect(prisma.campaign.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "campaign-1", organizationId: "org-1" },
+    }));
+    expect(prisma.campaign.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "campaign-1" },
+      data: expect.objectContaining({
+        offer: "Generate roof estimates in minutes.",
+        callObjective: "Book a demo.",
+        qualificationQuestions: ["How many estimates do you send weekly?"],
+        objectionHandling: { "too busy": "Offer a shorter demo." },
+      }),
+    }));
+    expect(result.offer).toBe("Generate roof estimates in minutes.");
+    expect(result.qualificationQuestions).toEqual(["How many estimates do you send weekly?"]);
+  });
 });
 
 function campaign(overrides: Record<string, unknown> = {}) {
@@ -126,6 +158,13 @@ function campaign(overrides: Record<string, unknown> = {}) {
     organizationId: "org-1",
     name: "Lead follow-up",
     description: null,
+    promptInstructions: null,
+    offer: null,
+    callObjective: null,
+    targetAudience: null,
+    qualificationQuestions: [],
+    objectionHandling: {},
+    callToAction: null,
     campaignType: "FOLLOW_UP",
     status: "RUNNING",
     assignedAgentId: "agent-1",

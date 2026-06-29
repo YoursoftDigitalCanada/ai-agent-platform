@@ -132,6 +132,7 @@ export class RealtimeGateway implements OnModuleDestroy {
         context,
         memoryInstructions: memoryBundle.instructions,
         startupKnowledge: startupKnowledge.text,
+        availableToolNames: realtimeTools.map((tool) => tool.name),
       });
       this.connections.send(input.streamSid, {
         type: "session.update",

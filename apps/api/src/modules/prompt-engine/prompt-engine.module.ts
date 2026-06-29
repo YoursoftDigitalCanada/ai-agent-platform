@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { TenantModule } from "../tenant/tenant.module";
+import { ToolModule } from "../tool/tool.module";
 import { PromptAuditService } from "./audit/prompt-audit.service";
 import { PromptCacheService } from "./cache/prompt-cache.service";
 import { PromptMemoryInjector } from "./memory/prompt-memory-injector.service";
@@ -10,10 +11,11 @@ import { PromptResolver } from "./orchestrator/prompt-resolver.service";
 import { PromptTemplateService } from "./templates/prompt-template.service";
 import { PromptVariableService } from "./variables/prompt-variable.service";
 import { PromptVersionService } from "./versioning/prompt-version.service";
+import { RealtimePromptPreviewService } from "./preview/realtime-prompt-preview.service";
 
 @Global()
 @Module({
-  imports: [AuthModule, TenantModule],
+  imports: [AuthModule, TenantModule, ToolModule],
   controllers: [PromptTemplateController],
   providers: [
     PromptOrchestrator,
@@ -24,6 +26,7 @@ import { PromptVersionService } from "./versioning/prompt-version.service";
     PromptCacheService,
     PromptAuditService,
     PromptVersionService,
+    RealtimePromptPreviewService,
   ],
   exports: [
     PromptOrchestrator,
@@ -34,6 +37,7 @@ import { PromptVersionService } from "./versioning/prompt-version.service";
     PromptCacheService,
     PromptAuditService,
     PromptVersionService,
+    RealtimePromptPreviewService,
   ],
 })
 export class PromptEngineModule {}

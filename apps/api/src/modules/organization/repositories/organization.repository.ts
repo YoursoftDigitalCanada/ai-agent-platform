@@ -36,6 +36,10 @@ export class OrganizationRepository {
     organizationId: string,
     input: {
       name?: string;
+      businessDescription?: string | null;
+      brandVoice?: string | null;
+      valueProposition?: string | null;
+      promptInstructions?: string | null;
       country?: Country;
       countryCode?: Country;
       currency?: Currency;
@@ -57,6 +61,10 @@ export class OrganizationRepository {
       where: { id: organizationId },
       data: {
         ...(input.name ? { name: input.name } : {}),
+        ...(input.businessDescription !== undefined ? { businessDescription: input.businessDescription } : {}),
+        ...(input.brandVoice !== undefined ? { brandVoice: input.brandVoice } : {}),
+        ...(input.valueProposition !== undefined ? { valueProposition: input.valueProposition } : {}),
+        ...(input.promptInstructions !== undefined ? { promptInstructions: input.promptInstructions } : {}),
         ...(input.country ? { country: input.country } : {}),
         ...(input.countryCode ? { countryCode: input.countryCode } : {}),
         ...(input.currency ? { currency: input.currency } : {}),

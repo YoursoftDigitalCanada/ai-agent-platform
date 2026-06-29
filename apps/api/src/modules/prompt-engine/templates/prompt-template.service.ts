@@ -551,9 +551,28 @@ function interpolate(template: string, vars: PromptVariables) {
     agent_system_prompt: vars.agentSystemPrompt || "Follow the business instructions configured for this agent.",
     customer_name: vars.customerName ?? "",
     lead_name: vars.leadName ?? vars.customerName ?? "the right person",
+    lead_company: vars.leadCompany ?? "",
+    lead_phone: vars.leadPhone ?? "",
+    lead_email: vars.leadEmail ?? "",
+    lead_source: vars.leadSource ?? "",
+    lead_notes: vars.leadNotes ?? "",
     lead_status: vars.leadStatus ?? "",
+    customer_company: vars.customerCompany ?? "",
+    customer_notes: vars.customerNotes ?? "",
     industry: vars.industry ?? "",
+    business_description: vars.businessDescription ?? "",
+    brand_voice: vars.brandVoice ?? "",
+    value_proposition: vars.valueProposition ?? "",
+    organization_prompt_instructions: vars.organizationPromptInstructions ?? "",
     campaign_name: vars.campaignName ?? "",
+    campaign_description: vars.campaignDescription ?? "",
+    campaign_prompt_instructions: vars.campaignPromptInstructions ?? "",
+    campaign_offer: vars.campaignOffer ?? "",
+    campaign_objective: vars.campaignObjective ?? "",
+    campaign_target_audience: vars.campaignTargetAudience ?? "",
+    campaign_call_to_action: vars.campaignCallToAction ?? "",
+    campaign_qualification_questions: formatList(vars.campaignQualificationQuestions),
+    campaign_objection_handling: formatRecord(vars.campaignObjectionHandling),
     appointment_time: vars.appointmentTime ?? "",
     call_reason: vars.callReasonDescription ?? "",
     country: vars.country ?? "",
@@ -572,9 +591,34 @@ function previewVariables(input: Record<string, string> | undefined): PromptVari
       "You represent Zodo CRM, a business operating system for roofing companies that can generate roof estimates in minutes.",
     customerName: input?.customer_name || "John Smith",
     leadName: input?.lead_name || input?.customer_name || "John Smith",
+    leadCompany: input?.lead_company || "ABC Roofing",
+    leadPhone: input?.lead_phone || "+14165550100",
+    leadEmail: input?.lead_email || "john@example.com",
+    leadSource: input?.lead_source || "IMPORT",
+    leadNotes: input?.lead_notes || "Interested in generating roof estimates faster.",
     leadStatus: input?.lead_status || "NEW",
+    customerCompany: input?.customer_company || "ABC Roofing",
+    customerNotes: input?.customer_notes || "Prefers concise calls.",
     industry: input?.industry || "Roofing",
+    businessDescription: input?.business_description || "We help roofing companies generate accurate estimates faster.",
+    brandVoice: input?.brand_voice || "Confident, helpful, concise, and human.",
+    valueProposition: input?.value_proposition || "Generate roof estimates in minutes.",
+    organizationPromptInstructions: input?.organization_prompt_instructions || "Focus on qualifying interest and booking demos.",
     campaignName: input?.campaign_name || "Roof Estimate Follow-up",
+    campaignDescription: input?.campaign_description || "Outbound campaign for roofing estimate demos.",
+    campaignPromptInstructions:
+      input?.campaign_prompt_instructions ||
+      "Confirm the right person, ask if now is a good time, explain the offer briefly, and book a demo if interested.",
+    campaignOffer: input?.campaign_offer || "Generate roof estimates in minutes.",
+    campaignObjective: input?.campaign_objective || "Book a demo.",
+    campaignTargetAudience: input?.campaign_target_audience || "Roofing company owners and estimators.",
+    campaignCallToAction: input?.campaign_call_to_action || "Would you be open to a quick demo?",
+    campaignQualificationQuestions: input?.campaign_qualification_questions
+      ? input.campaign_qualification_questions.split(";").map((item) => item.trim()).filter(Boolean)
+      : ["How many roof estimates do you send weekly?", "What are you using today?"],
+    campaignObjectionHandling: input?.campaign_objection_handling
+      ? { custom: input.campaign_objection_handling }
+      : { "too busy": "Offer a short demo slot.", "not interested": "Ask permission to send details." },
     appointmentTime: input?.appointment_time || "Tuesday at 10:00 AM",
     callReasonDescription: input?.call_reason || "Customer requested a roofing estimate follow-up.",
     country: input?.country || "CA",
@@ -600,15 +644,46 @@ function variableValueMap(vars: PromptVariables): Record<string, string | null |
     agent_system_prompt: vars.agentSystemPrompt,
     customer_name: vars.customerName,
     lead_name: vars.leadName,
+    lead_company: vars.leadCompany,
+    lead_phone: vars.leadPhone,
+    lead_email: vars.leadEmail,
+    lead_source: vars.leadSource,
+    lead_notes: vars.leadNotes,
     lead_status: vars.leadStatus,
+    customer_company: vars.customerCompany,
+    customer_notes: vars.customerNotes,
     industry: vars.industry,
+    business_description: vars.businessDescription,
+    brand_voice: vars.brandVoice,
+    value_proposition: vars.valueProposition,
+    organization_prompt_instructions: vars.organizationPromptInstructions,
     campaign_name: vars.campaignName,
+    campaign_description: vars.campaignDescription,
+    campaign_prompt_instructions: vars.campaignPromptInstructions,
+    campaign_offer: vars.campaignOffer,
+    campaign_objective: vars.campaignObjective,
+    campaign_target_audience: vars.campaignTargetAudience,
+    campaign_call_to_action: vars.campaignCallToAction,
+    campaign_qualification_questions: formatList(vars.campaignQualificationQuestions),
+    campaign_objection_handling: formatRecord(vars.campaignObjectionHandling),
     appointment_time: vars.appointmentTime,
     call_reason: vars.callReasonDescription,
     country: vars.country,
     timezone: vars.timezone,
     phone_number: vars.phoneNumber,
   };
+}
+
+function formatList(values?: string[] | null) {
+  return values?.filter((value) => value.trim()).join("; ") ?? "";
+}
+
+function formatRecord(value?: Record<string, unknown> | null) {
+  if (!value) return "";
+  return Object.entries(value)
+    .filter(([, answer]) => answer !== undefined && answer !== null && String(answer).trim())
+    .map(([objection, response]) => `${objection}: ${String(response).trim()}`)
+    .join("; ");
 }
 
 function renderedTemplateSource(

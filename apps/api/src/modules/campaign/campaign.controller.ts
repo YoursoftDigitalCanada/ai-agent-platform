@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import type { JwtPayload } from "../auth/auth.types";
 import { TenantService } from "../tenant/tenant.service";
 import { CampaignSchedulerService } from "./campaign-scheduler.service";
 import { CampaignService } from "./campaign.service";
-import { CreateCampaignDto, ListCampaignsDto } from "./dto/campaign.dto";
+import { CreateCampaignDto, ListCampaignsDto, UpdateCampaignDto } from "./dto/campaign.dto";
 
 @UseGuards(JwtAuthGuard)
 @Controller()
@@ -29,6 +29,11 @@ export class CampaignController {
   @Get("campaigns/:id")
   get(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string) {
     return this.campaigns.get(this.tenant.fromUser(user), id);
+  }
+
+  @Patch("campaigns/:id")
+  update(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() body: UpdateCampaignDto) {
+    return this.campaigns.update(this.tenant.fromUser(user), id, body);
   }
 
   @Post("campaigns/:id/start")

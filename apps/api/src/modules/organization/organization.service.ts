@@ -40,6 +40,10 @@ export class OrganizationService {
       status: organization.status,
       industry: organization.industry,
       companySize: organization.companySize,
+      businessDescription: organization.businessDescription,
+      brandVoice: organization.brandVoice,
+      valueProposition: organization.valueProposition,
+      promptInstructions: organization.promptInstructions,
       provisionStatus: organization.provisionStatus,
       country: organization.country,
       countryCode: organization.countryCode,
@@ -77,6 +81,10 @@ export class OrganizationService {
     const defaults = targetCountry ? this.locales.defaults(targetCountry) : undefined;
     const organization = await this.organizations.updateCurrent(context.organizationId, {
       name: input.name?.trim(),
+      businessDescription: cleanNullableText(input.businessDescription),
+      brandVoice: cleanNullableText(input.brandVoice),
+      valueProposition: cleanNullableText(input.valueProposition),
+      promptInstructions: cleanNullableText(input.promptInstructions),
       country: defaults?.country,
       countryCode: defaults?.countryCode ?? input.countryCode,
       currency: countryChanged ? defaults?.currency : (input.currency ?? defaults?.currency),
@@ -109,6 +117,12 @@ export class OrganizationService {
       timezone: organization.timezone,
       telephonyProvider: organization.telephonyProvider,
       paymentProvider: organization.paymentProvider,
+      businessPromptUpdated: Boolean(
+        input.businessDescription !== undefined ||
+          input.brandVoice !== undefined ||
+          input.valueProposition !== undefined ||
+          input.promptInstructions !== undefined,
+      ),
     });
     return organization;
   }
@@ -258,4 +272,10 @@ export class OrganizationService {
       metadata,
     });
   }
+}
+
+function cleanNullableText(value?: string) {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
 }

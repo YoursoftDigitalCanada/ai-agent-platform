@@ -102,6 +102,30 @@ export interface PromptPreviewResult {
   charCount: number;
   validation: PromptValidationResult;
 }
+export interface PromptLayerSummary {
+  key: string;
+  title: string;
+  content: string;
+  source: string;
+  enabled: boolean;
+}
+export interface RealtimePromptPreviewInput {
+  agentId: string;
+  campaignId?: string;
+  leadId?: string;
+  customerProfileId?: string;
+  callDirection: CallDirection;
+  outboundReasonType?: string;
+  campaignType?: string;
+}
+export interface RealtimePromptPreviewResult {
+  promptType: string;
+  version: string;
+  layers: PromptLayerSummary[];
+  finalInstructions: string;
+  variables: Record<string, unknown>;
+  warnings: string[];
+}
 export interface CreatePromptTemplateInput {
   name: string;
   description?: string;
@@ -488,6 +512,13 @@ export interface Campaign {
   organizationId: string;
   name: string;
   description: string | null;
+  promptInstructions: string | null;
+  offer: string | null;
+  callObjective: string | null;
+  targetAudience: string | null;
+  qualificationQuestions: string[];
+  objectionHandling: Record<string, unknown>;
+  callToAction: string | null;
   campaignType: CampaignType;
   status: CampaignStatus;
   scheduleType: CampaignScheduleType;
@@ -667,6 +698,10 @@ export interface OrganizationSummary {
 export interface CurrentOrganization extends OrganizationSummary {
   industry: string | null;
   companySize: string | null;
+  businessDescription: string | null;
+  brandVoice: string | null;
+  valueProposition: string | null;
+  promptInstructions: string | null;
   provisionStatus: string;
   country: Country;
   countryCode: Country;
@@ -947,6 +982,10 @@ export interface InviteMemberInput {
 
 export interface UpdateOrganizationInput {
   name?: string;
+  businessDescription?: string;
+  brandVoice?: string;
+  valueProposition?: string;
+  promptInstructions?: string;
   country?: Country;
   countryCode?: Country;
   currency?: Currency;

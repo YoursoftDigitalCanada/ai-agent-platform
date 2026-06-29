@@ -27,6 +27,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { RealtimePromptPreview } from "@/components/prompts/realtime-prompt-preview";
 import { authApi } from "@/lib/auth-api";
 
 const categories: PromptTemplateCategory[] = [
@@ -93,6 +94,10 @@ export function PromptTemplateManager() {
   const variables = useQuery({
     queryKey: ["prompt-variables"],
     queryFn: () => authApi.promptVariables(),
+  });
+  const agents = useQuery({
+    queryKey: ["agents", "prompt-preview"],
+    queryFn: () => authApi.agents({ status: "ACTIVE", limit: 1 }),
   });
 
   const selected = useMemo(
@@ -230,6 +235,16 @@ export function PromptTemplateManager() {
   const preview = useMutation({
     mutationFn: () => authApi.previewPromptTemplate(selected!.id, { systemPrompt: draft }),
   });
+  const realtimePreview = useMutation({
+    mutationFn: () => {
+      const agent = agents.data?.data[0];
+      if (!agent) throw new Error("Create an active agent before previewing realtime prompts.");
+      return authApi.previewRealtimePrompt({
+        agentId: agent.id,
+        callDirection: selected?.callDirection || "INBOUND",
+      });
+    },
+  });
 
   if (templates.isLoading) {
     return (
@@ -361,6 +376,10 @@ export function PromptTemplateManager() {
               <Eye className="h-4 w-4" aria-hidden />
               {preview.isPending ? "Rendering..." : "Preview / test"}
             </Button>
+            <Button type="button" variant="outline" onClick={() => realtimePreview.mutate()} disabled={realtimePreview.isPending}>
+              <Eye className="h-4 w-4" aria-hidden />
+              {realtimePreview.isPending ? "Rendering..." : "Preview realtime"}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -378,8 +397,10 @@ export function PromptTemplateManager() {
           {publish.error ? <ErrorLine error={publish.error} /> : null}
           {archive.error ? <ErrorLine error={archive.error} /> : null}
           {preview.error ? <ErrorLine error={preview.error} /> : null}
+          {realtimePreview.error ? <ErrorLine error={realtimePreview.error} /> : null}
 
           {preview.data ? <PromptPreviewPanel preview={preview.data} /> : null}
+          {realtimePreview.data ? <RealtimePromptPreview preview={realtimePreview.data} /> : null}
 
           <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
             <h3 className="text-sm font-semibold">Reusable prompt blocks</h3>

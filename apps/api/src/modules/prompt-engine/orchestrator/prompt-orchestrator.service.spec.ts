@@ -55,6 +55,27 @@ describe("PromptOrchestrator", () => {
     expect(result.instructions).not.toContain("Greet the caller briefly and ask how you can help");
   });
 
+  it("prioritizes the agent business offer over generic startup knowledge", async () => {
+    const result = await orchestrator.build({
+      context: context({
+        callDirection: "OUTBOUND",
+        leadId: "lead-1",
+        leadName: "John",
+        organizationName: "Zodo AI",
+        systemPrompt:
+          "You represent Zodo CRM, a business operating system for roofing companies that can generate roof estimates in minutes.",
+      }),
+      startupKnowledge: "Zodo AI is an AI Employee Platform for businesses.",
+    });
+
+    expect(result.instructions.indexOf("Zodo CRM")).toBeGreaterThanOrEqual(0);
+    expect(result.instructions.indexOf("Zodo CRM")).toBeLessThan(
+      result.instructions.indexOf("Zodo AI is an AI Employee Platform"),
+    );
+    expect(result.instructions).toContain("agent-specific instructions are the source of truth");
+    expect(result.instructions).toContain("roof estimates in minutes");
+  });
+
   it("uses cached base prompt while still injecting per-call memory", async () => {
     cache.get.mockResolvedValue("Cached base prompt");
 
@@ -92,4 +113,3 @@ function context(overrides: Partial<RealtimeAgentContext>): RealtimeAgentContext
     ...overrides,
   };
 }
-

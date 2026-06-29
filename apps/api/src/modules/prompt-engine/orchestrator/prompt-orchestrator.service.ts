@@ -44,8 +44,8 @@ export class PromptOrchestrator {
       cacheHit = true;
     } else {
       base = [
-        this.templates.render(promptType, variables),
         businessPrompt(variables),
+        this.templates.render(promptType, variables),
         conversationRulesPrompt(variables),
         this.compliance.instructions(),
       ].join("\n\n");
@@ -77,4 +77,3 @@ export class PromptOrchestrator {
     return { promptType, version, instructions, cacheKey, cacheHit };
   }
 }
-

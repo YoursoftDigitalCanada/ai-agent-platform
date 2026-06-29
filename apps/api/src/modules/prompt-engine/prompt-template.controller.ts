@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import type { JwtPayload } from "../auth/auth.types";
@@ -50,6 +50,11 @@ export class PromptTemplateController {
     return this.templates.update(this.tenant.fromUser(user), id, body);
   }
 
+  @Delete(":id")
+  archive(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.templates.archive(this.tenant.fromUser(user), id);
+  }
+
   @Post(":id/publish")
   publish(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
     return this.templates.publish(this.tenant.fromUser(user), id);
@@ -95,5 +100,14 @@ export class PromptTemplateController {
     @Body() body: UpdatePromptBlockDto,
   ) {
     return this.templates.updateBlock(this.tenant.fromUser(user), id, blockId, body);
+  }
+
+  @Delete(":id/blocks/:blockId")
+  deleteBlock(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Param("blockId") blockId: string,
+  ) {
+    return this.templates.deleteBlock(this.tenant.fromUser(user), id, blockId);
   }
 }

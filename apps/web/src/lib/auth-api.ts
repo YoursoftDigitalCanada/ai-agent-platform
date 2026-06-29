@@ -328,6 +328,9 @@ export const authApi = {
       body: JSON.stringify(input),
     });
   },
+  deletePromptTemplate(id: string) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}`, { method: "DELETE" });
+  },
   clonePromptTemplate(id: string) {
     return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}/clone`, { method: "POST" });
   },
@@ -353,6 +356,11 @@ export const authApi = {
     return apiRequest<PromptTemplateSummary>(`/prompt-templates/${templateId}/blocks/${blockId}`, {
       method: "PATCH",
       body: JSON.stringify(input),
+    });
+  },
+  deletePromptBlock(templateId: string, blockId: string) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${templateId}/blocks/${blockId}`, {
+      method: "DELETE",
     });
   },
   appointments(query: AppointmentListQuery = {}) {

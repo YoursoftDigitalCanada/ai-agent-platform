@@ -65,6 +65,18 @@ export class UpdatePromptTemplateDto {
   description?: string;
 
   @IsOptional()
+  @IsEnum(PromptTemplateCategory)
+  category?: PromptTemplateCategory;
+
+  @IsOptional()
+  @IsEnum(CallDirection)
+  callDirection?: CallDirection | null;
+
+  @IsOptional()
+  @IsEnum(Language)
+  language?: Language;
+
+  @IsOptional()
   @IsString()
   @MaxLength(80)
   industry?: string | null;

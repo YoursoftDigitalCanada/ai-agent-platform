@@ -116,6 +116,9 @@ export interface CreatePromptTemplateInput {
 export interface UpdatePromptTemplateInput {
   name?: string;
   description?: string | null;
+  category?: PromptTemplateCategory;
+  callDirection?: CallDirection | null;
+  language?: Language;
   industry?: string | null;
   trigger?: string | null;
   systemPrompt?: string;

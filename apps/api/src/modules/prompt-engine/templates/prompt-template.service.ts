@@ -140,6 +140,7 @@ export class PromptTemplateService {
     const data = await this.prisma.promptTemplate.findMany({
       where: {
         OR: [{ organizationId: context.organizationId }, { organizationId: null, isDefault: true }],
+        status: { not: "ARCHIVED" },
         ...(query.category ? { category: query.category as PromptTemplateCategory } : {}),
         ...(query.callDirection ? { callDirection: query.callDirection as CallDirection } : {}),
       },
@@ -253,6 +254,9 @@ export class PromptTemplateService {
       data: {
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.description !== undefined ? { description: input.description?.trim() || null } : {}),
+        ...(input.category !== undefined ? { category: input.category as PromptTemplateCategory } : {}),
+        ...(input.callDirection !== undefined ? { callDirection: input.callDirection as CallDirection | null } : {}),
+        ...(input.language !== undefined ? { language: input.language as Language } : {}),
         ...(input.industry !== undefined ? { industry: input.industry?.trim() || null } : {}),
         ...(input.trigger !== undefined ? { trigger: input.trigger?.trim() || null } : {}),
         ...(input.systemPrompt !== undefined ? { systemPrompt: input.systemPrompt.trim(), version: nextVersion } : {}),
@@ -264,6 +268,17 @@ export class PromptTemplateService {
     if (input.status === "ACTIVE") await this.validateTemplateForPublish(context, id);
     if (input.systemPrompt !== undefined) await this.snapshot(id, context.userId, "Prompt updated");
     await this.audit(context, "prompt_template.updated", id, { version: template.version });
+    return toResponse(template);
+  }
+
+  async archive(context: TenantContext, id: string) {
+    await this.owned(context, id);
+    const template = await this.prisma.promptTemplate.update({
+      where: { id },
+      data: { status: "ARCHIVED" },
+      include: { blocks: { orderBy: { sortOrder: "asc" } }, versions: { orderBy: { version: "desc" }, take: 10 } },
+    });
+    await this.audit(context, "prompt_template.archived", id, { version: template.version });
     return toResponse(template);
   }
 
@@ -343,6 +358,18 @@ export class PromptTemplateService {
     });
     const template = await this.bumpTemplate(context, templateId, "Prompt block updated");
     await this.audit(context, "prompt_block.updated", blockId, { templateId, version: template.version });
+    return toResponse(template);
+  }
+
+  async deleteBlock(context: TenantContext, templateId: string, blockId: string) {
+    await this.owned(context, templateId);
+    const block = await this.prisma.promptBlock.findFirst({
+      where: { id: blockId, templateId, organizationId: context.organizationId, isDefault: false },
+    });
+    if (!block) throw new NotFoundException("Prompt block not found.");
+    await this.prisma.promptBlock.delete({ where: { id: blockId } });
+    const template = await this.bumpTemplate(context, templateId, "Prompt block deleted");
+    await this.audit(context, "prompt_block.deleted", blockId, { templateId, version: template.version });
     return toResponse(template);
   }
 

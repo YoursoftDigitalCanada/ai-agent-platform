@@ -10,7 +10,7 @@ import { RealtimeConnectionManager } from "./realtime-connection-manager";
 import { RealtimeEventProcessor } from "./realtime-event-processor";
 import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService, voiceTenant } from "./realtime-session.service";
-import type { OpenAiRealtimeEvent, RealtimeConnection } from "./realtime.types";
+import type { OpenAiRealtimeEvent, RealtimeAgentContext, RealtimeConnection } from "./realtime.types";
 import { PromptOrchestrator } from "../prompt-engine/orchestrator/prompt-orchestrator.service";
 
 @Injectable()
@@ -177,10 +177,7 @@ export class RealtimeGateway implements OnModuleDestroy {
           type: "response.create",
           response: {
             output_modalities: ["audio"],
-            instructions: buildGreetingInstructions(
-              context.language,
-              memoryBundle.greetingInstructions,
-            ),
+            instructions: buildStartupGreetingInstructions(context, memoryBundle.greetingInstructions),
           },
         });
       } else {
@@ -347,14 +344,51 @@ function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
-function buildGreetingInstructions(language: string, greetingInstructions?: string | null) {
+function buildStartupGreetingInstructions(
+  context: RealtimeAgentContext,
+  greetingInstructions?: string | null,
+) {
+  if (context.callDirection === "OUTBOUND") {
+    return [
+      languageInstruction(context.language),
+      outboundStartupGreeting(context),
+      "This is an outbound call that you initiated.",
+      "Never thank the customer for calling. Never ask \"How may I help you?\" Never say \"Welcome to\".",
+      "Do not mention internal setup, tools, or system details.",
+      "Complete the sentence before stopping. Keep the greeting to one or two short sentences.",
+    ].join(" ");
+  }
+
   return [
-    languageInstruction(language),
+    languageInstruction(context.language),
     greetingInstructions?.trim()
       ? greetingInstructions.trim()
       : "Greet the caller briefly and ask how you can help.",
     "Do not mention internal setup, tools, or system details.",
     "Complete the sentence before stopping. Keep the greeting to one or two short sentences.",
+  ].join(" ");
+}
+
+function outboundStartupGreeting(context: RealtimeAgentContext) {
+  const company = context.organizationName ?? "the business";
+  const agent = context.agentName || "the AI assistant";
+  const person = context.leadName ?? context.customerName ?? "the right person";
+  const reason = context.outboundReasonDescription?.trim();
+  const reasonType = context.outboundReasonType?.toUpperCase() ?? "";
+
+  if (reasonType.includes("APPOINTMENT_REMINDER") && context.upcomingAppointmentAt) {
+    return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I'm calling to remind you about your appointment."`;
+  }
+  if (reasonType.includes("REVIEW_REQUEST")) {
+    return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I hope your recent service went well."`;
+  }
+  if (reasonType.includes("QUOTE")) {
+    return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I'm following up on the quote we sent."`;
+  }
+  return [
+    `Start by confirming the correct person: "Hello, may I speak with ${person}?"`,
+    `Then introduce yourself: "Hi ${person}, this is ${agent} calling from ${company}."`,
+    reason ? `Briefly explain this reason for calling: ${reason}` : "Briefly explain why you are calling.",
   ].join(" ");
 }
 

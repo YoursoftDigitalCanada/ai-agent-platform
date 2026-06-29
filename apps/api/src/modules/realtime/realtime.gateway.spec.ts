@@ -55,6 +55,15 @@ describe("RealtimeGateway reliability", () => {
     observe: jest.fn(),
     increment: jest.fn(),
   };
+  const promptOrchestrator = {
+    build: jest.fn().mockResolvedValue({
+      instructions: "Prompt Engine instructions",
+      promptType: "INBOUND_RECEPTIONIST",
+      version: "test",
+      cacheKey: "test",
+      cacheHit: false,
+    }),
+  };
   const gateway = new RealtimeGateway(
     config as never,
     agentContext as never,
@@ -66,6 +75,7 @@ describe("RealtimeGateway reliability", () => {
     toolRegistry as never,
     knowledge as never,
     metrics as never,
+    promptOrchestrator as never,
   );
 
   beforeEach(() => {
@@ -83,6 +93,13 @@ describe("RealtimeGateway reliability", () => {
     toolRegistry.registerRealtimeTools.mockImplementation((tools: unknown[]) => tools);
     knowledge.startupContext.mockResolvedValue({ text: "", warm: true });
     knowledge.toolFor.mockReturnValue([]);
+    promptOrchestrator.build.mockResolvedValue({
+      instructions: "Prompt Engine instructions",
+      promptType: "INBOUND_RECEPTIONIST",
+      version: "test",
+      cacheKey: "test",
+      cacheHit: false,
+    });
   });
 
   it("keeps 50 concurrent calls isolated by stream", async () => {
@@ -181,6 +198,7 @@ describe("RealtimeGateway reliability", () => {
       expect.objectContaining({
         type: "session.update",
         session: expect.objectContaining({
+          instructions: "Prompt Engine instructions",
           audio: expect.objectContaining({
             input: expect.objectContaining({
               format: { type: "audio/pcmu" },
@@ -216,6 +234,46 @@ describe("RealtimeGateway reliability", () => {
         }),
       }),
     );
+  });
+
+  it("never uses inbound thanks-for-calling wording for outbound startup greetings", async () => {
+    agentContext.load.mockResolvedValue({
+      ...contextFor("MZOUT"),
+      callDirection: "OUTBOUND",
+      organizationName: "Zodo AI",
+      customerName: "Tim",
+      leadName: "Tim",
+      outboundReasonType: "MANUAL_CALL",
+      outboundReasonDescription: "Customer follow-up call.",
+    });
+    sessions.create.mockResolvedValue({
+      session: { id: "realtime-outbound" },
+      conversationId: "conversation-outbound",
+      tenant: { organizationId: "org-MZOUT" },
+    });
+    agentContext.memoryBundle.mockResolvedValue({
+      instructions: "",
+      customerMemory: null,
+      greetingInstructions:
+        "Greeting level 0. Use the standard greeting only: Hello, thank you for calling. How can I help you today?",
+      greetingDecision: null,
+    });
+
+    await gateway.start({
+      streamSid: "MZOUT",
+      callSid: "CAOUT",
+      sendToTwilio: jest.fn().mockReturnValue(true),
+      closeTwilio: jest.fn(),
+    });
+
+    const responseCreate = connections.send.mock.calls.find(
+      ([streamSid, event]) => streamSid === "MZOUT" && event.type === "response.create",
+    )?.[1] as { response?: { instructions?: string } } | undefined;
+
+    expect(responseCreate?.response?.instructions).toContain("This is an outbound call");
+    expect(responseCreate?.response?.instructions).toContain("Never thank the customer for calling");
+    expect(responseCreate?.response?.instructions).toContain("may I speak with Tim");
+    expect(responseCreate?.response?.instructions).not.toContain("thank you for calling. How can I help");
   });
 
   it("skips the proactive startup greeting when caller audio is already buffered", async () => {

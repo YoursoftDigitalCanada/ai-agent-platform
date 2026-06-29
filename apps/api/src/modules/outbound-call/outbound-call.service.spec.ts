@@ -2,10 +2,12 @@ import { OutboundCallService } from "./outbound-call.service";
 
 describe("OutboundCallService", () => {
   const prisma = {
+    $transaction: jest.fn((operations: unknown[]) => Promise.all(operations)),
     outboundCall: {
       count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       findFirst: jest.fn(),
       findMany: jest.fn(),
     },
@@ -168,6 +170,47 @@ describe("OutboundCallService", () => {
     expect(timeline.recordEvent).toHaveBeenCalledWith(
       expect.objectContaining({ eventType: "OUTBOUND_CALL_FAILED" }),
     );
+  });
+
+  it("does not let stale non-terminal callbacks downgrade terminal calls", async () => {
+    prisma.outboundCall.findFirst.mockResolvedValue(
+      outbound({ status: "COMPLETED", providerCallSid: "CA_OUT", callId: "call-1" }),
+    );
+
+    const result = await service.handleStatusCallback({
+      providerCallSid: "CA_OUT",
+      callStatus: "ringing",
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    expect(prisma.outboundCall.update).not.toHaveBeenCalled();
+    expect(prisma.call.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("reconciles active outbound calls against terminal linked call records before listing", async () => {
+    prisma.outboundCall.updateMany.mockResolvedValue({ count: 1 });
+    prisma.outboundCall.findMany.mockResolvedValue([
+      outbound({
+        status: "COMPLETED",
+        callId: "call-1",
+        call: { id: "call-1", status: "COMPLETED", durationSeconds: 42, callTranscriptId: null },
+      }),
+    ]);
+
+    const result = await service.list({ organizationId: "org-1" } as never, { limit: 50 });
+
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.outboundCall.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: "org-1",
+          status: expect.objectContaining({ in: expect.arrayContaining(["DIALING", "RINGING", "IN_PROGRESS"]) }),
+          call: { is: { status: "COMPLETED" } },
+        }),
+        data: expect.objectContaining({ status: "COMPLETED" }),
+      }),
+    );
+    expect(result[0].status).toBe("COMPLETED");
   });
 });
 

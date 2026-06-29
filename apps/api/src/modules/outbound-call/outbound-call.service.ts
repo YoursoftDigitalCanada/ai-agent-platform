@@ -23,6 +23,14 @@ type AutomationExecutionForOutbound = Prisma.AutomationExecutionGetPayload<{
   include: { workflow: true; customerProfile: true };
 }>;
 
+const ACTIVE_OUTBOUND_STATUSES: OutboundCallStatus[] = [
+  "PENDING",
+  "SCHEDULED",
+  "DIALING",
+  "RINGING",
+  "IN_PROGRESS",
+];
+
 @Injectable()
 export class OutboundCallService {
   private readonly logger = new Logger(OutboundCallService.name);
@@ -357,6 +365,12 @@ export class OutboundCallService {
     const status = isMachineAnswer(input.answeredBy)
       ? "VOICEMAIL"
       : mapProviderStatus(input.callStatus);
+    if (isTerminalOutboundStatus(outbound.status) && !isTerminalOutboundStatus(status)) {
+      this.logger.warn(
+        `Ignoring stale outbound status callback for ${outbound.id}: ${outbound.status} -> ${status}`,
+      );
+      return outbound;
+    }
     const now = new Date();
     const durationSeconds = input.durationSeconds ?? outbound.durationSeconds ?? null;
     const updated = await this.prisma.outboundCall.update({
@@ -376,6 +390,9 @@ export class OutboundCallService {
   }
 
   async list(context: TenantContext, input: { status?: OutboundCallStatus; limit?: number; cursor?: string }) {
+    if (!input.status || ACTIVE_OUTBOUND_STATUSES.includes(input.status)) {
+      await this.reconcileStaleStatuses(context.organizationId);
+    }
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
     const data = await this.prisma.outboundCall.findMany({
       where: { organizationId: context.organizationId, ...(input.status ? { status: input.status } : {}) },
@@ -388,6 +405,7 @@ export class OutboundCallService {
   }
 
   async get(context: TenantContext, id: string) {
+    await this.reconcileStaleStatuses(context.organizationId);
     const outbound = await this.prisma.outboundCall.findFirst({
       where: { id, organizationId: context.organizationId },
       include: outboundInclude,
@@ -615,6 +633,36 @@ export class OutboundCallService {
     });
   }
 
+  private async reconcileStaleStatuses(organizationId: string) {
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.outboundCall.updateMany({
+        where: {
+          organizationId,
+          status: { in: ACTIVE_OUTBOUND_STATUSES },
+          call: { is: { status: "COMPLETED" } },
+        },
+        data: { status: "COMPLETED", endedAt: now },
+      }),
+      this.prisma.outboundCall.updateMany({
+        where: {
+          organizationId,
+          status: { in: ACTIVE_OUTBOUND_STATUSES },
+          call: { is: { status: "FAILED" } },
+        },
+        data: { status: "FAILED", endedAt: now },
+      }),
+      this.prisma.outboundCall.updateMany({
+        where: {
+          organizationId,
+          status: { in: ACTIVE_OUTBOUND_STATUSES },
+          call: { is: { status: "MISSED" } },
+        },
+        data: { status: "NO_ANSWER", endedAt: now },
+      }),
+    ]);
+  }
+
   private async inferQualification(outbound: LoadedOutboundCall) {
     if (outbound.appointmentBooked) return true;
     if (outbound.lead?.status === "QUALIFIED" || outbound.lead?.status === "BOOKED") return true;
@@ -679,14 +727,15 @@ const outboundInclude = {
 type LoadedOutboundCall = Prisma.OutboundCallGetPayload<{ include: typeof outboundInclude }>;
 
 function mapProviderStatus(status?: string | null): OutboundCallStatus {
-  const normalized = status?.toLowerCase();
-  if (normalized === "queued" || normalized === "initiated") return "DIALING";
+  const normalized = status?.toLowerCase().trim();
+  const compact = normalized?.replace(/[\s_-]+/g, "-");
+  if (compact === "queued" || compact === "initiated" || compact === "dialing") return "DIALING";
   if (normalized === "ringing") return "RINGING";
-  if (normalized === "in-progress" || normalized === "answered") return "IN_PROGRESS";
+  if (compact === "in-progress" || compact === "answered" || compact === "inprogress") return "IN_PROGRESS";
   if (normalized === "completed") return "COMPLETED";
   if (normalized === "busy") return "BUSY";
-  if (normalized === "no-answer") return "NO_ANSWER";
-  if (normalized === "canceled") return "CANCELLED";
+  if (compact === "no-answer" || compact === "not-answered" || compact === "noanswer") return "NO_ANSWER";
+  if (compact === "canceled" || compact === "cancelled") return "CANCELLED";
   if (normalized === "failed") return "FAILED";
   return "DIALING";
 }

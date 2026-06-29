@@ -35,6 +35,8 @@ export default function OutboundCallsPage() {
   const query = useQuery({
     queryKey: ["outbound-calls", status],
     queryFn: () => authApi.outboundCalls({ status: status === "ALL" ? undefined : status, limit: 100 }),
+    refetchInterval: 5000,
+    refetchIntervalInBackground: false,
   });
   const calls = query.data ?? [];
   const customers = useQuery({

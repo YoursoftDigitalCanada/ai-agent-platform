@@ -32,6 +32,7 @@ import {
   Search,
   Settings,
   Shield,
+  SlidersHorizontal,
   Sun,
   UserRound,
   UsersRound,
@@ -196,6 +197,7 @@ const navigation: NavSection[] = [
           { href: "/settings/organization", label: "Organization", icon: UsersRound },
           { href: "/settings/profile", label: "Profile", icon: UserRound },
           { href: "/settings/security", label: "Security", icon: LockKeyhole },
+          { href: "/settings/prompts", label: "Prompt Templates", icon: SlidersHorizontal },
         ],
       },
       {
@@ -252,6 +254,7 @@ const pageTitles = new Map<string, string>([
   ["/settings/organization", "Organization settings"],
   ["/settings/profile", "Profile"],
   ["/settings/security", "Security"],
+  ["/settings/prompts", "Prompt Templates"],
 ]);
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {

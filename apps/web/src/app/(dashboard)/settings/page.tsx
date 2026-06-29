@@ -1,4 +1,4 @@
-import { LockKeyhole, Settings, UserRound, UsersRound } from "lucide-react";
+import { LockKeyhole, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -20,6 +20,12 @@ const settingsSections = [
     description: "Review active session details and password controls.",
     href: "/settings/security",
     icon: LockKeyhole,
+  },
+  {
+    title: "Prompt Templates",
+    description: "Customize inbound, outbound, reminder, review, and follow-up prompts without deployments.",
+    href: "/settings/prompts",
+    icon: SlidersHorizontal,
   },
   {
     title: "Integrations",

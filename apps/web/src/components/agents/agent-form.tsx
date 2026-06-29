@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Button } from "@ai-agent-platform/ui";
 import { agentLanguages, agentStatuses, agentVoices } from "@/lib/agent-options";
 import { PromptOrchestrationPanel } from "./prompt-orchestration-panel";
+import { PromptTemplateManager } from "./prompt-template-manager";
 
 const agentFormSchema = z.object({
   name: z.string().trim().min(1, "Agent name is required.").max(100, "Name is too long."),
@@ -117,6 +118,8 @@ export function AgentForm({
       </section>
 
       <PromptOrchestrationPanel />
+
+      <PromptTemplateManager />
 
       <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

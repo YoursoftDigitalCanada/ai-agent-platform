@@ -1,10 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { businessPrompt } from "../templates/shared/business.prompt";
-import { conversationRulesPrompt } from "../templates/shared/conversation-rules.prompt";
 import type { PromptBuildInput, PromptBuildResult } from "../prompt-engine.types";
 import { PromptAuditService } from "../audit/prompt-audit.service";
 import { PromptCacheService } from "../cache/prompt-cache.service";
-import { PromptComplianceService } from "../compliance/prompt-compliance.service";
 import { PromptMemoryInjector } from "../memory/prompt-memory-injector.service";
 import { PromptTemplateService } from "../templates/prompt-template.service";
 import { PromptVariableService } from "../variables/prompt-variable.service";
@@ -18,7 +15,6 @@ export class PromptOrchestrator {
     private readonly templates: PromptTemplateService,
     private readonly variables: PromptVariableService,
     private readonly memory: PromptMemoryInjector,
-    private readonly compliance: PromptComplianceService,
     private readonly cache: PromptCacheService,
     private readonly audit: PromptAuditService,
     private readonly versions: PromptVersionService,
@@ -27,7 +23,12 @@ export class PromptOrchestrator {
   async build(input: PromptBuildInput): Promise<PromptBuildResult> {
     const promptType = this.resolver.resolve(input.context);
     const variables = this.variables.build(input.context);
-    const version = this.versions.current();
+    const selectedPrompt = await this.templates.resolve({
+      organizationId: input.context.organizationId,
+      promptType,
+      variables,
+    });
+    const version = `${this.versions.current()}:${selectedPrompt.id}:v${selectedPrompt.version}`;
     const cacheKey = this.cache.key([
       input.context.organizationId,
       input.context.agentId,
@@ -43,12 +44,7 @@ export class PromptOrchestrator {
     if (base) {
       cacheHit = true;
     } else {
-      base = [
-        businessPrompt(variables),
-        this.templates.render(promptType, variables),
-        conversationRulesPrompt(variables),
-        this.compliance.instructions(),
-      ].join("\n\n");
+      base = selectedPrompt.rendered;
       await this.cache.set(cacheKey, base);
     }
 

@@ -40,6 +40,8 @@ import type {
   CreateDocumentInput,
   CreateFaqInput,
   CreateKnowledgeBaseInput,
+  CreatePromptBlockInput,
+  CreatePromptTemplateInput,
   CreateWidgetInput,
   AssignPhoneNumberAgentInput,
   CreateWebsiteSourceInput,
@@ -120,6 +122,8 @@ import type {
   UpdateKnowledgeBaseInput,
   UpdateMemberRoleInput,
   UpdateOrganizationInput,
+  UpdatePromptBlockInput,
+  UpdatePromptTemplateInput,
   UpdateGreetingSettingsInput,
   UpdateWidgetInput,
   TwilioConnectionResponse,
@@ -146,6 +150,7 @@ import type {
   CampaignType,
   WorkflowBuilderConfiguration,
   WorkflowTemplateSummary,
+  PromptTemplateSummary,
 } from "@ai-agent-platform/types";
 import { webEnv } from "@/config/env";
 import { useAuthStore } from "@/store/auth-store";
@@ -297,6 +302,45 @@ export const authApi = {
   duplicateAgent(agentId: string) {
     return apiRequest<AgentDetails>(`/agents/${agentId}/duplicate`, {
       method: "POST",
+    });
+  },
+  promptTemplates(query: { category?: string; callDirection?: string } = {}) {
+    return apiRequest<PromptTemplateSummary[]>(`/prompt-templates${toQuerySuffix(query)}`);
+  },
+  promptTemplate(id: string) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}`);
+  },
+  createPromptTemplate(input: CreatePromptTemplateInput) {
+    return apiRequest<PromptTemplateSummary>("/prompt-templates", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updatePromptTemplate(id: string, input: UpdatePromptTemplateInput) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  },
+  clonePromptTemplate(id: string) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}/clone`, { method: "POST" });
+  },
+  publishPromptTemplate(id: string) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}/publish`, { method: "POST" });
+  },
+  rollbackPromptTemplate(id: string, version: number) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}/rollback/${version}`, { method: "POST" });
+  },
+  createPromptBlock(templateId: string, input: CreatePromptBlockInput) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${templateId}/blocks`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+  updatePromptBlock(templateId: string, blockId: string, input: UpdatePromptBlockInput) {
+    return apiRequest<PromptTemplateSummary>(`/prompt-templates/${templateId}/blocks/${blockId}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
     });
   },
   appointments(query: AppointmentListQuery = {}) {

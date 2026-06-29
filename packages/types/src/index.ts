@@ -17,6 +17,96 @@ export type Currency = "CAD" | "INR";
 export type Language = "en" | "fr" | "hi";
 export type TelephonyProviderName = "TWILIO" | "EXOTEL";
 export type PaymentProviderName = "STRIPE" | "RAZORPAY";
+export type PromptTemplateCategory =
+  | "RECEPTIONIST"
+  | "SUPPORT"
+  | "BOOKING"
+  | "SALES"
+  | "REMINDER"
+  | "REVIEW"
+  | "CALLBACK"
+  | "REENGAGEMENT"
+  | "SATISFACTION"
+  | "GENERAL";
+export type PromptTemplateStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
+export type PromptBlockType =
+  | "GREETING"
+  | "BUSINESS"
+  | "SALES_RULES"
+  | "BOOKING_RULES"
+  | "MEMORY_RULES"
+  | "COMPLIANCE"
+  | "TONE"
+  | "OUTPUT_RULES"
+  | "CUSTOM";
+export interface PromptBlockSummary {
+  id: string;
+  type: PromptBlockType | string;
+  name: string;
+  content: string;
+  sortOrder: number;
+  enabled: boolean;
+  isDefault: boolean;
+}
+export interface PromptTemplateVersionSummary {
+  id: string;
+  version: number;
+  changeDescription: string | null;
+  createdAt: string;
+}
+export interface PromptTemplateSummary {
+  id: string;
+  organizationId: string | null;
+  name: string;
+  description: string | null;
+  category: PromptTemplateCategory;
+  industry: string | null;
+  callDirection: CallDirection | null;
+  trigger: string | null;
+  language: Language;
+  version: number;
+  status: PromptTemplateStatus;
+  systemPrompt: string;
+  isDefault: boolean;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  blocks: PromptBlockSummary[];
+  versions: PromptTemplateVersionSummary[];
+}
+export interface CreatePromptTemplateInput {
+  name: string;
+  description?: string;
+  category: PromptTemplateCategory;
+  industry?: string | null;
+  callDirection?: CallDirection | null;
+  trigger?: string | null;
+  language?: Language;
+  systemPrompt: string;
+  publish?: boolean;
+}
+export interface UpdatePromptTemplateInput {
+  name?: string;
+  description?: string | null;
+  industry?: string | null;
+  trigger?: string | null;
+  systemPrompt?: string;
+  status?: PromptTemplateStatus;
+}
+export interface CreatePromptBlockInput {
+  type: PromptBlockType;
+  name: string;
+  content: string;
+  sortOrder?: number;
+  enabled?: boolean;
+}
+export interface UpdatePromptBlockInput {
+  type?: PromptBlockType;
+  name?: string;
+  content?: string;
+  sortOrder?: number;
+  enabled?: boolean;
+}
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberRole = "OWNER" | "ADMIN" | "MEMBER";
 export type AgentStatus = "ACTIVE" | "INACTIVE" | "DRAFT";

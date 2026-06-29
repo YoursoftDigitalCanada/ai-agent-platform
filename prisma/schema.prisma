@@ -30,6 +30,37 @@ enum Language {
   hi
 }
 
+enum PromptTemplateCategory {
+  RECEPTIONIST
+  SUPPORT
+  BOOKING
+  SALES
+  REMINDER
+  REVIEW
+  CALLBACK
+  REENGAGEMENT
+  SATISFACTION
+  GENERAL
+}
+
+enum PromptTemplateStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum PromptBlockType {
+  GREETING
+  BUSINESS
+  SALES_RULES
+  BOOKING_RULES
+  MEMORY_RULES
+  COMPLIANCE
+  TONE
+  OUTPUT_RULES
+  CUSTOM
+}
+
 enum BillingProvider {
   STRIPE
   RAZORPAY
@@ -744,6 +775,8 @@ model Organization {
   automationExecutions       AutomationExecution[]
   automationTemplates        AutomationTemplate[]
   workflowTemplates          WorkflowTemplate[]
+  promptTemplates            PromptTemplate[]
+  promptBlocks               PromptBlock[]
 
   @@index([slug])
   @@index([status])
@@ -753,6 +786,86 @@ model Organization {
   @@index([paymentProvider])
   @@index([trialStatus, trialEndsAt])
   @@index([deletedAt])
+}
+
+model PromptTemplate {
+  id             String                 @id @default(uuid())
+  organizationId String?
+  name           String
+  description    String?                @db.Text
+  category       PromptTemplateCategory
+  industry       String?
+  callDirection  CallDirection?
+  trigger        String?
+  language       Language               @default(en)
+  version        Int                    @default(1)
+  status         PromptTemplateStatus   @default(DRAFT)
+  systemPrompt   String                 @db.Text
+  isDefault      Boolean                @default(false)
+  metadata       Json                   @default("{}")
+  createdBy      String?
+  publishedAt    DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  organization Organization?           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  creator      User?                   @relation("PromptTemplateCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  versions     PromptTemplateVersion[]
+  blocks       PromptBlock[]
+
+  @@index([organizationId])
+  @@index([category])
+  @@index([industry])
+  @@index([callDirection])
+  @@index([trigger])
+  @@index([language])
+  @@index([status])
+  @@index([isDefault])
+  @@index([organizationId, category, callDirection, language, status])
+  @@map("prompt_templates")
+}
+
+model PromptTemplateVersion {
+  id                String   @id @default(uuid())
+  templateId        String
+  version           Int
+  systemPrompt      String   @db.Text
+  blocksSnapshot    Json     @default("[]")
+  changeDescription String?  @db.Text
+  createdBy         String?
+  createdAt         DateTime @default(now())
+
+  template PromptTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  creator  User?          @relation("PromptTemplateVersionCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@unique([templateId, version])
+  @@index([templateId])
+  @@index([createdAt])
+  @@map("prompt_template_versions")
+}
+
+model PromptBlock {
+  id             String          @id @default(uuid())
+  organizationId String?
+  templateId     String?
+  type           PromptBlockType
+  name           String
+  content        String          @db.Text
+  sortOrder      Int             @default(0)
+  enabled        Boolean         @default(true)
+  isDefault      Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  template     PromptTemplate? @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([templateId])
+  @@index([type])
+  @@index([enabled])
+  @@index([sortOrder])
+  @@map("prompt_blocks")
 }
 
 model UsageEvent {
@@ -918,6 +1031,8 @@ model User {
   auditEvents         AuditEvent[]             @relation("AuditEventActor")
   uploadedDocuments   Document[]               @relation("DocumentUploader")
   supportTickets      SupportTicket[]
+  promptTemplates     PromptTemplate[]         @relation("PromptTemplateCreator")
+  promptVersions      PromptTemplateVersion[]  @relation("PromptTemplateVersionCreator")
 
   @@index([email])
   @@index([status])

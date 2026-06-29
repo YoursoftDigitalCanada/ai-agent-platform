@@ -1,6 +1,5 @@
 import { PromptAuditService } from "../audit/prompt-audit.service";
 import { PromptCacheService } from "../cache/prompt-cache.service";
-import { PromptComplianceService } from "../compliance/prompt-compliance.service";
 import { PromptMemoryInjector } from "../memory/prompt-memory-injector.service";
 import { PromptTemplateService } from "../templates/prompt-template.service";
 import { PromptVariableService } from "../variables/prompt-variable.service";
@@ -18,12 +17,14 @@ describe("PromptOrchestrator", () => {
   const audit = {
     record: jest.fn().mockResolvedValue({}),
   } as unknown as jest.Mocked<PromptAuditService>;
+  const templates = {
+    resolve: jest.fn(),
+  } as unknown as jest.Mocked<PromptTemplateService>;
   const orchestrator = new PromptOrchestrator(
     new PromptResolver(),
-    new PromptTemplateService(),
+    templates,
     new PromptVariableService(),
     new PromptMemoryInjector(),
-    new PromptComplianceService(),
     cache,
     audit,
     new PromptVersionService(),
@@ -32,6 +33,15 @@ describe("PromptOrchestrator", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     cache.get.mockResolvedValue(null);
+    templates.resolve.mockResolvedValue({
+      id: "default-outbound-sales-en",
+      version: 1,
+      name: "Default Outbound Lead Qualification",
+      rendered:
+        "You are Sarah. This is an outbound call. You initiated this call. Never thank the customer for calling. Agent-specific instructions are the source of truth: {{agent_system_prompt}}. Speak with John.",
+      blocks: [],
+      fallback: false,
+    });
   });
 
   it("builds an outbound lead prompt without inbound greeting rules", async () => {
@@ -48,6 +58,9 @@ describe("PromptOrchestrator", () => {
     });
 
     expect(result.promptType).toBe("OUTBOUND_LEAD_QUALIFICATION");
+    expect(templates.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", promptType: "OUTBOUND_LEAD_QUALIFICATION" }),
+    );
     expect(result.instructions).toContain("You initiated this call");
     expect(result.instructions).toContain("Never thank the customer for calling");
     expect(result.instructions).toContain("John");
@@ -56,6 +69,16 @@ describe("PromptOrchestrator", () => {
   });
 
   it("prioritizes the agent business offer over generic startup knowledge", async () => {
+    templates.resolve.mockResolvedValueOnce({
+      id: "default-outbound-sales-en",
+      version: 1,
+      name: "Default Outbound Lead Qualification",
+      rendered:
+        "You are Sarah. This is an outbound call. Agent-specific instructions are the source of truth: You represent Zodo CRM, a business operating system for roofing companies that can generate roof estimates in minutes.",
+      blocks: [],
+      fallback: false,
+    });
+
     const result = await orchestrator.build({
       context: context({
         callDirection: "OUTBOUND",
@@ -68,16 +91,25 @@ describe("PromptOrchestrator", () => {
       startupKnowledge: "Zodo AI is an AI Employee Platform for businesses.",
     });
 
+    expect(templates.resolve).toHaveBeenCalled();
     expect(result.instructions.indexOf("Zodo CRM")).toBeGreaterThanOrEqual(0);
     expect(result.instructions.indexOf("Zodo CRM")).toBeLessThan(
       result.instructions.indexOf("Zodo AI is an AI Employee Platform"),
     );
-    expect(result.instructions).toContain("agent-specific instructions are the source of truth");
+    expect(result.instructions).toContain("Agent-specific instructions are the source of truth");
     expect(result.instructions).toContain("roof estimates in minutes");
   });
 
   it("uses cached base prompt while still injecting per-call memory", async () => {
     cache.get.mockResolvedValue("Cached base prompt");
+    templates.resolve.mockResolvedValue({
+      id: "default-inbound-receptionist-en",
+      version: 1,
+      name: "Default Inbound Receptionist",
+      rendered: "Fresh base prompt",
+      blocks: [],
+      fallback: false,
+    });
 
     const result = await orchestrator.build({
       context: context({ callDirection: "INBOUND", customerRecognized: true }),

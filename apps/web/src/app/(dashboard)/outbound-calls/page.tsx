@@ -1,6 +1,6 @@
 "use client";
 
-import type { OutboundCall, OutboundCallStatus } from "@ai-agent-platform/types";
+import type { OutboundCall, OutboundCallReasonType, OutboundCallStatus } from "@ai-agent-platform/types";
 import { Button, cn } from "@ai-agent-platform/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, CheckCircle2, PhoneCall, Timer, Voicemail } from "lucide-react";
@@ -25,13 +25,58 @@ const statuses: Array<"ALL" | OutboundCallStatus> = [
   "CANCELLED",
 ];
 
+const reasonOptions: Array<{
+  value: OutboundCallReasonType;
+  label: string;
+  helper: string;
+  defaultDescription: string;
+}> = [
+  {
+    value: "LEAD_FOLLOW_UP",
+    label: "Lead follow-up / sales demo",
+    helper: "Uses the outbound lead qualification prompt. Best for marketing or demo calls.",
+    defaultDescription: "Follow up with this lead about the roofing estimate demo.",
+  },
+  {
+    value: "QUOTE_FOLLOW_UP",
+    label: "Quote follow-up",
+    helper: "Uses the quote follow-up prompt.",
+    defaultDescription: "Follow up on the quote and guide the customer to the next step.",
+  },
+  {
+    value: "MISSED_APPOINTMENT",
+    label: "Missed appointment",
+    helper: "Uses the missed appointment callback prompt.",
+    defaultDescription: "Customer missed an appointment; call to reschedule.",
+  },
+  {
+    value: "REVIEW_REQUEST",
+    label: "Review request",
+    helper: "Uses the review request prompt.",
+    defaultDescription: "Ask the customer for a review after a completed service.",
+  },
+  {
+    value: "REACTIVATION",
+    label: "Reactivation",
+    helper: "Uses the re-engagement prompt.",
+    defaultDescription: "Reconnect with an inactive customer.",
+  },
+  {
+    value: "MANUAL_CALL",
+    label: "Manual call",
+    helper: "Generic outbound call. Use only when no specialized prompt fits.",
+    defaultDescription: "Manual customer follow-up call.",
+  },
+];
+
 export default function OutboundCallsPage() {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<"ALL" | OutboundCallStatus>("ALL");
   const [showCreate, setShowCreate] = useState(false);
   const [customerProfileId, setCustomerProfileId] = useState("");
   const [agentId, setAgentId] = useState("");
-  const [reasonDescription, setReasonDescription] = useState("Customer follow-up call.");
+  const [reasonType, setReasonType] = useState<OutboundCallReasonType>("LEAD_FOLLOW_UP");
+  const [reasonDescription, setReasonDescription] = useState(reasonOptions[0].defaultDescription);
   const query = useQuery({
     queryKey: ["outbound-calls", status],
     queryFn: () => authApi.outboundCalls({ status: status === "ALL" ? undefined : status, limit: 100 }),
@@ -54,13 +99,15 @@ export default function OutboundCallsPage() {
       authApi.createOutboundCall({
         customerProfileId,
         agentId,
-        reasonType: "MANUAL_CALL",
+        reasonType,
         reasonDescription,
       }),
     onSuccess: async () => {
       setShowCreate(false);
       setCustomerProfileId("");
       setAgentId("");
+      setReasonType("LEAD_FOLLOW_UP");
+      setReasonDescription(reasonOptions[0].defaultDescription);
       await queryClient.invalidateQueries({ queryKey: ["outbound-calls"] });
     },
   });
@@ -106,13 +153,40 @@ export default function OutboundCallsPage() {
             </select>
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Call reason</span>
+            <span className="font-medium">Prompt reason</span>
+            <select
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+              value={reasonType}
+              onChange={(event) => {
+                const next = event.target.value as OutboundCallReasonType;
+                const selected = reasonOptions.find((option) => option.value === next);
+                setReasonType(next);
+                if (selected) {
+                  setReasonDescription(selected.defaultDescription);
+                }
+              }}
+            >
+              {reasonOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span className="block text-xs text-zinc-500">
+              {reasonOptions.find((option) => option.value === reasonType)?.helper}
+            </span>
+          </label>
+          <label className="space-y-1 text-sm md:col-span-3">
+            <span className="font-medium">Reason details</span>
             <input
               className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
               value={reasonDescription}
               maxLength={500}
               onChange={(event) => setReasonDescription(event.target.value)}
             />
+            <span className="block text-xs text-zinc-500">
+              This text is passed into the prompt as the human-readable reason for the call.
+            </span>
           </label>
           <div className="flex items-center gap-2 md:col-span-3">
             <Button

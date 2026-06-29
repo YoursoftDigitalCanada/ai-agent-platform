@@ -273,6 +273,8 @@ describe("RealtimeGateway reliability", () => {
     expect(responseCreate?.response?.instructions).toContain("This is an outbound call");
     expect(responseCreate?.response?.instructions).toContain("Never thank the customer for calling");
     expect(responseCreate?.response?.instructions).toContain("may I speak with Tim");
+    expect(responseCreate?.response?.instructions).toContain("stop speaking and wait");
+    expect(responseCreate?.response?.instructions).toContain("Do not introduce yourself");
     expect(responseCreate?.response?.instructions).not.toContain("thank you for calling. How can I help");
   });
 

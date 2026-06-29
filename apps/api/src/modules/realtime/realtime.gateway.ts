@@ -387,9 +387,11 @@ function outboundStartupGreeting(context: RealtimeAgentContext) {
     return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I'm following up on the quote we sent."`;
   }
   return [
-    `Start by confirming the correct person: "Hello, may I speak with ${person}?"`,
-    `Then introduce yourself: "Hi ${person}, this is ${agent} calling from ${company}."`,
-    reason ? `Briefly explain this reason for calling: ${reason}` : "Briefly explain why you are calling.",
+    `Start by confirming the correct person only: "Hello, may I speak with ${person}?"`,
+    "After asking that question, stop speaking and wait for the caller's response.",
+    `Do not introduce yourself, explain the reason, or continue the pitch until the caller confirms they are ${person} or asks who is calling.`,
+    `Only after confirmation, introduce yourself: "Hi ${person}, this is ${agent} calling from ${company}."`,
+    reason ? `Then briefly explain this reason for calling: ${reason}` : "Then briefly explain why you are calling.",
   ].join(" ");
 }
 

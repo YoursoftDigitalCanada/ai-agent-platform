@@ -1,5 +1,5 @@
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from "class-validator";
-import { CallDirection, Language, PromptTemplateCategory, PromptTemplateStatus } from "../../../generated/prisma";
+import { CallDirection, Language, PromptTemplateCategory, PromptTemplateStatus } from "../../../../generated/prisma";
 
 export class ListPromptTemplatesDto {
   @IsOptional()
@@ -151,4 +151,14 @@ export class UpdatePromptBlockDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+}
+
+export class PreviewPromptTemplateDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(20)
+  systemPrompt?: string;
+
+  @IsOptional()
+  variables?: Record<string, string>;
 }

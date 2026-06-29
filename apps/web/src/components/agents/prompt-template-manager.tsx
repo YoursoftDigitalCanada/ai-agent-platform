@@ -1,9 +1,9 @@
 "use client";
 
-import type { PromptBlockSummary, PromptTemplateSummary } from "@ai-agent-platform/types";
+import type { PromptBlockSummary, PromptPreviewResult, PromptTemplateSummary } from "@ai-agent-platform/types";
 import { Button } from "@ai-agent-platform/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, History, Save, Send, SlidersHorizontal } from "lucide-react";
+import { Copy, Eye, History, Save, Send, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { authApi } from "@/lib/auth-api";
 
@@ -18,6 +18,10 @@ export function PromptTemplateManager() {
   const templates = useQuery({
     queryKey: ["prompt-templates"],
     queryFn: () => authApi.promptTemplates(),
+  });
+  const variables = useQuery({
+    queryKey: ["prompt-variables"],
+    queryFn: () => authApi.promptVariables(),
   });
 
   const selected = useMemo(
@@ -68,6 +72,9 @@ export function PromptTemplateManager() {
       setSelectedId(template.id);
       void invalidate();
     },
+  });
+  const preview = useMutation({
+    mutationFn: () => authApi.previewPromptTemplate(selected!.id, { systemPrompt: draft }),
   });
 
   if (templates.isLoading) {
@@ -146,7 +153,12 @@ export function PromptTemplateManager() {
             readOnly={!editable}
             className="min-h-72 w-full resize-y rounded-xl border border-zinc-200 bg-white px-4 py-3 font-mono text-xs leading-6 outline-none focus:border-teal-600 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950"
           />
-          <VariableHelp />
+          <VariableHelp
+            variables={variables.data ?? []}
+            used={preview.data?.variablesUsed ?? []}
+            unknown={preview.data?.unknownVariables ?? []}
+            missing={preview.data?.missingVariables ?? []}
+          />
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => update.mutate()} disabled={!editable || update.isPending}>
@@ -157,7 +169,19 @@ export function PromptTemplateManager() {
               <Send className="h-4 w-4" aria-hidden />
               Publish active
             </Button>
+            <Button type="button" variant="outline" onClick={() => preview.mutate()} disabled={preview.isPending}>
+              <Eye className="h-4 w-4" aria-hidden />
+              {preview.isPending ? "Rendering..." : "Preview / test"}
+            </Button>
           </div>
+
+          {preview.error ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+              {preview.error instanceof Error ? preview.error.message : "Unable to preview prompt."}
+            </div>
+          ) : null}
+
+          {preview.data ? <PromptPreviewPanel preview={preview.data} /> : null}
 
           <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
             <h3 className="text-sm font-semibold">Reusable prompt blocks</h3>
@@ -248,12 +272,82 @@ function TemplateHeader({ template, editable }: { template: PromptTemplateSummar
   );
 }
 
-function VariableHelp() {
+function VariableHelp({
+  variables,
+  used,
+  unknown,
+  missing,
+}: {
+  variables: Array<{ key: string; label: string; description: string; example: string; required?: boolean }>;
+  used: string[];
+  unknown: string[];
+  missing: string[];
+}) {
   return (
     <div className="rounded-xl border border-dashed border-zinc-300 p-4 text-xs leading-5 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-      Variables available in templates: {"{{agent_name}}"}, {"{{company_name}}"}, {"{{agent_system_prompt}}"},{" "}
-      {"{{customer_name}}"}, {"{{lead_name}}"}, {"{{appointment_time}}"}, {"{{call_reason}}"}, {"{{industry}}"},{" "}
-      {"{{timezone}}"}, {"{{country}}"}.
+      <p className="font-semibold text-zinc-800 dark:text-zinc-100">Supported variables</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {variables.map((variable) => (
+          <code
+            key={variable.key}
+            title={`${variable.description} Example: ${variable.example}`}
+            className={`rounded-full border px-2 py-1 ${
+              used.includes(variable.key)
+                ? "border-teal-300 bg-teal-50 text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200"
+                : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"
+            }`}
+          >
+            {"{{"}
+            {variable.key}
+            {"}}"}
+          </code>
+        ))}
+      </div>
+      {unknown.length || missing.length ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <p className="flex items-center gap-2 font-medium">
+            <TriangleAlert className="h-4 w-4" aria-hidden />
+            Prompt validation warnings
+          </p>
+          {unknown.length ? <p className="mt-1">Unknown variables: {unknown.join(", ")}</p> : null}
+          {missing.length ? <p className="mt-1">Missing sample values: {missing.join(", ")}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PromptPreviewPanel({ preview }: { preview: PromptPreviewResult }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h3 className="text-sm font-semibold">Rendered prompt preview</h3>
+          <p className="mt-1 text-xs text-zinc-500">
+            {preview.templateName} · v{preview.version} · ~{preview.tokenEstimate.toLocaleString()} tokens ·{" "}
+            {preview.charCount.toLocaleString()} characters
+          </p>
+        </div>
+        <span
+          className={`rounded-full px-3 py-1 text-xs font-medium ${
+            preview.validation.ok
+              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
+              : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-200"
+          }`}
+        >
+          {preview.validation.ok ? "Valid" : "Needs fixes"}
+        </span>
+      </div>
+      {preview.validation.errors.length ? (
+        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+          {preview.validation.errors.map((error) => (
+            <p key={error}>{error}</p>
+          ))}
+        </div>
+      ) : null}
+      <pre className="mt-4 max-h-96 overflow-auto rounded-lg bg-zinc-950 p-4 text-xs leading-5 text-zinc-100">
+        {preview.rendered}
+      </pre>
     </div>
   );
 }

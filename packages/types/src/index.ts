@@ -74,6 +74,34 @@ export interface PromptTemplateSummary {
   blocks: PromptBlockSummary[];
   versions: PromptTemplateVersionSummary[];
 }
+export interface PromptVariableDefinition {
+  key: string;
+  label: string;
+  description: string;
+  example: string;
+  required?: boolean;
+}
+export interface PromptValidationResult {
+  ok: boolean;
+  errors: string[];
+  variablesUsed: string[];
+  unknownVariables: string[];
+  maxChars: number;
+  charCount: number;
+}
+export interface PromptPreviewResult {
+  templateId: string;
+  templateName: string;
+  version: number;
+  rendered: string;
+  variables: PromptVariableDefinition[];
+  variablesUsed: string[];
+  missingVariables: string[];
+  unknownVariables: string[];
+  tokenEstimate: number;
+  charCount: number;
+  validation: PromptValidationResult;
+}
 export interface CreatePromptTemplateInput {
   name: string;
   description?: string;
@@ -106,6 +134,10 @@ export interface UpdatePromptBlockInput {
   content?: string;
   sortOrder?: number;
   enabled?: boolean;
+}
+export interface PreviewPromptTemplateInput {
+  systemPrompt?: string;
+  variables?: Record<string, string>;
 }
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED";
 export type MemberRole = "OWNER" | "ADMIN" | "MEMBER";

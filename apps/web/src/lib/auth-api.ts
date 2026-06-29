@@ -42,6 +42,7 @@ import type {
   CreateKnowledgeBaseInput,
   CreatePromptBlockInput,
   CreatePromptTemplateInput,
+  PreviewPromptTemplateInput,
   CreateWidgetInput,
   AssignPhoneNumberAgentInput,
   CreateWebsiteSourceInput,
@@ -151,6 +152,8 @@ import type {
   WorkflowBuilderConfiguration,
   WorkflowTemplateSummary,
   PromptTemplateSummary,
+  PromptPreviewResult,
+  PromptVariableDefinition,
 } from "@ai-agent-platform/types";
 import { webEnv } from "@/config/env";
 import { useAuthStore } from "@/store/auth-store";
@@ -307,6 +310,9 @@ export const authApi = {
   promptTemplates(query: { category?: string; callDirection?: string } = {}) {
     return apiRequest<PromptTemplateSummary[]>(`/prompt-templates${toQuerySuffix(query)}`);
   },
+  promptVariables() {
+    return apiRequest<PromptVariableDefinition[]>("/prompt-templates/variables");
+  },
   promptTemplate(id: string) {
     return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}`);
   },
@@ -330,6 +336,12 @@ export const authApi = {
   },
   rollbackPromptTemplate(id: string, version: number) {
     return apiRequest<PromptTemplateSummary>(`/prompt-templates/${id}/rollback/${version}`, { method: "POST" });
+  },
+  previewPromptTemplate(id: string, input: PreviewPromptTemplateInput) {
+    return apiRequest<PromptPreviewResult>(`/prompt-templates/${id}/preview`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
   createPromptBlock(templateId: string, input: CreatePromptBlockInput) {
     return apiRequest<PromptTemplateSummary>(`/prompt-templates/${templateId}/blocks`, {

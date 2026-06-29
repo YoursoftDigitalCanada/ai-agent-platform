@@ -7,6 +7,7 @@ import {
   CreatePromptBlockDto,
   CreatePromptTemplateDto,
   ListPromptTemplatesDto,
+  PreviewPromptTemplateDto,
   UpdatePromptBlockDto,
   UpdatePromptTemplateDto,
 } from "./dto/prompt-template.dto";
@@ -23,6 +24,11 @@ export class PromptTemplateController {
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() query: ListPromptTemplatesDto) {
     return this.templates.list(this.tenant.fromUser(user), query);
+  }
+
+  @Get("variables")
+  variables() {
+    return this.templates.variables();
   }
 
   @Get(":id")
@@ -57,10 +63,19 @@ export class PromptTemplateController {
   @Post(":id/rollback/:version")
   rollback(
     @CurrentUser() user: JwtPayload,
-    @Param("id", ParseUUIDPipe) id: string,
+    @Param("id") id: string,
     @Param("version") version: string,
   ) {
     return this.templates.rollback(this.tenant.fromUser(user), id, Number(version));
+  }
+
+  @Post(":id/preview")
+  preview(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Body() body: PreviewPromptTemplateDto,
+  ) {
+    return this.templates.preview(this.tenant.fromUser(user), id, body);
   }
 
   @Post(":id/blocks")

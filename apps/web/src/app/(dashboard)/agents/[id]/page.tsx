@@ -18,6 +18,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@ai-agent-platform/ui";
 import { AgentKnowledgeTestPanel } from "@/components/agents/agent-knowledge-test-panel";
+import { PromptOrchestrationPanel } from "@/components/agents/prompt-orchestration-panel";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLoader } from "@/components/layout/page-loader";
@@ -131,12 +132,18 @@ export default function AgentDetailsPage() {
           </Button>
         </div>
         <div className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-base font-semibold">System prompt</h2>
+          <h2 className="text-base font-semibold">Base system prompt</h2>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            This is the reusable personality layer. The Prompt Engine adds specialized inbound,
+            outbound, reminder, review, campaign, and memory prompts at runtime.
+          </p>
           <pre className="mt-4 max-h-[520px] overflow-auto whitespace-pre-wrap rounded-md border border-zinc-200 bg-zinc-50 p-4 text-sm leading-6 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300">
             {agent.systemPrompt}
           </pre>
         </div>
       </section>
+
+      <PromptOrchestrationPanel />
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {futureSections.map((section) => {

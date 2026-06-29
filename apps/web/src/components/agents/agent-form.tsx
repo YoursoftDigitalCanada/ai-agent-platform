@@ -8,6 +8,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@ai-agent-platform/ui";
 import { agentLanguages, agentStatuses, agentVoices } from "@/lib/agent-options";
+import { PromptOrchestrationPanel } from "./prompt-orchestration-panel";
 
 const agentFormSchema = z.object({
   name: z.string().trim().min(1, "Agent name is required.").max(100, "Name is too long."),
@@ -115,12 +116,15 @@ export function AgentForm({
         </div>
       </section>
 
+      <PromptOrchestrationPanel />
+
       <section className="rounded-md border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-base font-semibold">System prompt</h2>
+            <h2 className="text-base font-semibold">Base system prompt</h2>
             <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Define the agent personality, boundaries, and operating instructions.
+              Define the agent personality, boundaries, brand voice, and business-specific rules. Inbound
+              and outbound task prompts are selected automatically by the Prompt Engine.
             </p>
           </div>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">

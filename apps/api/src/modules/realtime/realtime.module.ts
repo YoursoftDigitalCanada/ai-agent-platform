@@ -20,6 +20,7 @@ import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService } from "./realtime-session.service";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
 import { BillingModule } from "../billing/billing.module";
+import { PromptEngineModule } from "../prompt-engine/prompt-engine.module";
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { BillingModule } from "../billing/billing.module";
     RecordingModule,
     ToolModule,
     BillingModule,
+    PromptEngineModule,
   ],
   controllers: [RealtimeController],
   providers: [

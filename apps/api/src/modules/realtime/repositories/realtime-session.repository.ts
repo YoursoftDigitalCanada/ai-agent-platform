@@ -32,8 +32,17 @@ export class RealtimeSessionRepository {
           select: {
             organizationId: true,
             callerNumber: true,
+            calledNumber: true,
             direction: true,
             metadata: true,
+            organization: {
+              select: {
+                name: true,
+                industry: true,
+                country: true,
+                timezone: true,
+              },
+            },
             agent: {
               select: {
                 id: true,
@@ -49,6 +58,39 @@ export class RealtimeSessionRepository {
                   select: { id: true, updatedAt: true },
                 },
               },
+            },
+            outboundCall: {
+              select: {
+                reasonType: true,
+                reasonDescription: true,
+                customerProfile: { select: { name: true } },
+                lead: {
+                  select: {
+                    id: true,
+                    status: true,
+                    contact: { select: { name: true } },
+                  },
+                },
+                campaignTarget: {
+                  select: {
+                    campaign: {
+                      select: {
+                        name: true,
+                        campaignType: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            appointments: {
+              where: {
+                status: "CONFIRMED",
+                startTime: { gte: new Date() },
+              },
+              select: { startTime: true, timezone: true },
+              orderBy: { startTime: "asc" },
+              take: 1,
             },
           },
         },

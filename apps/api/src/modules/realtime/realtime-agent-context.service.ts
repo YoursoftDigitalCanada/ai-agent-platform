@@ -34,9 +34,26 @@ export class RealtimeAgentContextService {
       callId: callSession.callId,
       callSessionId: callSession.id,
       callerNumber: callSession.call.callerNumber,
+      calledNumber: callSession.call.calledNumber,
       callDirection: callSession.call.direction,
-      outboundReasonType: jsonString(callSession.call.metadata, "reasonType"),
-      outboundReasonDescription: jsonString(callSession.call.metadata, "reasonDescription"),
+      outboundReasonType:
+        callSession.call.outboundCall?.reasonType ?? jsonString(callSession.call.metadata, "reasonType"),
+      outboundReasonDescription:
+        callSession.call.outboundCall?.reasonDescription ??
+        jsonString(callSession.call.metadata, "reasonDescription"),
+      organizationName: callSession.call.organization.name,
+      organizationIndustry: callSession.call.organization.industry,
+      organizationCountry: callSession.call.organization.country,
+      organizationTimezone: callSession.call.organization.timezone,
+      customerName: callSession.call.outboundCall?.customerProfile?.name ?? null,
+      customerRecognized: Boolean(callSession.call.outboundCall?.customerProfile?.name),
+      leadId: callSession.call.outboundCall?.lead?.id ?? null,
+      leadName: callSession.call.outboundCall?.lead?.contact.name ?? null,
+      leadStatus: callSession.call.outboundCall?.lead?.status ?? null,
+      campaignName: callSession.call.outboundCall?.campaignTarget?.campaign.name ?? null,
+      campaignType: callSession.call.outboundCall?.campaignTarget?.campaign.campaignType ?? null,
+      upcomingAppointmentAt:
+        callSession.call.appointments[0]?.startTime.toISOString() ?? null,
       agentId: agent.id,
       agentName: agent.name,
       agentUpdatedAt: agent.updatedAt?.toISOString(),

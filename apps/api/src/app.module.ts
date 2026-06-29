@@ -47,6 +47,7 @@ import { OutboundCallModule } from "./modules/outbound-call/outbound-call.module
 import { CampaignModule } from "./modules/campaign/campaign.module";
 import { E2ETestModule } from "./modules/e2e-test/e2e-test.module";
 import { PerformanceModule } from "./modules/performance/performance.module";
+import { PromptEngineModule } from "./modules/prompt-engine/prompt-engine.module";
 
 @Module({
   imports: [
@@ -128,6 +129,7 @@ import { PerformanceModule } from "./modules/performance/performance.module";
     CustomerModule,
     CustomerTimelineModule,
     CustomerMemoryModule,
+    PromptEngineModule,
     CallSummaryModule,
     AutomationModule,
     WorkflowBuilderModule,

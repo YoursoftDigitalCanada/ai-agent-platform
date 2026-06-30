@@ -45,6 +45,84 @@ a {
   text-decoration: none;
 }
 
+.workspace-shell {
+  --workspace-border: #e2e8f0;
+  --workspace-muted: #64748b;
+  --workspace-panel: #ffffff;
+  --workspace-accent-green: #4ade80;
+  --workspace-accent-cyan: #22d3ee;
+  --workspace-accent-orange: #f97316;
+  --workspace-accent-yellow: #fbbf24;
+}
+
+.workspace-shell main {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(34, 211, 238, 0.08), transparent 28rem),
+    radial-gradient(circle at 0% 100%, rgba(74, 222, 128, 0.06), transparent 30rem),
+    #f8fafc;
+}
+
+.workspace-shell :is(section, article, form).rounded-xl,
+.workspace-shell :is(div).rounded-xl.border {
+  border-color: var(--workspace-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.workspace-shell :is(section, article, form).rounded-xl {
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.workspace-shell :is(section, article, form).rounded-xl:hover {
+  border-color: #cbd5e1;
+  box-shadow:
+    0 10px 24px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.workspace-shell :is(input, select, textarea) {
+  border-color: #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.workspace-shell :is(input, select, textarea):focus {
+  outline: 2px solid rgba(34, 211, 238, 0.28);
+  outline-offset: 1px;
+  border-color: #22d3ee;
+}
+
+.workspace-shell table {
+  border-color: #e2e8f0;
+}
+
+.workspace-shell thead {
+  background: #f8fafc;
+}
+
+.workspace-shell th {
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.workspace-shell td {
+  color: #334155;
+}
+
+.workspace-shell .workspace-lift {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.workspace-shell .workspace-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.08);
+}
+
 @keyframes riseIn {
   from {
     opacity: 0;

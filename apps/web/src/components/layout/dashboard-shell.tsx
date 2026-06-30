@@ -42,6 +42,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
@@ -77,7 +78,7 @@ type NavSection = {
 const navigation: NavSection[] = [
   {
     label: "Workspace",
-    items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, accent: "#4ADE80" }],
+    items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, accent: "#35AA2F" }],
   },
   {
     label: "Build",
@@ -86,27 +87,27 @@ const navigation: NavSection[] = [
         href: "/agents",
         label: "Agents",
         icon: Bot,
-        accent: "#22D3EE",
-        children: [{ href: "/agents", label: "All Agents", icon: Bot, accent: "#22D3EE" }],
+        accent: "#2E9EC4",
+        children: [{ href: "/agents", label: "All Agents", icon: Bot, accent: "#2E9EC4" }],
       },
       {
         href: "/knowledge-bases",
         label: "Knowledge Base",
         icon: BookOpen,
-        accent: "#FBBF24",
+        accent: "#FDB515",
         children: [
-          { href: "/knowledge-bases", label: "Knowledge Bases", icon: BookOpen, accent: "#FBBF24" },
-          { href: "/documents", label: "Documents", icon: FileText, accent: "#A78BFA" },
-          { href: "/website-sources", label: "Websites", icon: Globe2, accent: "#22D3EE" },
-          { href: "/faqs", label: "FAQs", icon: HelpCircle, accent: "#F97316" },
+          { href: "/knowledge-bases", label: "Knowledge Bases", icon: BookOpen, accent: "#FDB515" },
+          { href: "/documents", label: "Documents", icon: FileText, accent: "#2E9EC4" },
+          { href: "/website-sources", label: "Websites", icon: Globe2, accent: "#2E9EC4" },
+          { href: "/faqs", label: "FAQs", icon: HelpCircle, accent: "#FF6B00" },
         ],
       },
       {
         href: "/widgets",
         label: "Widgets",
         icon: MessageCircle,
-        accent: "#10B981",
-        children: [{ href: "/widgets", label: "Website Widgets", icon: MessageCircle, accent: "#10B981" }],
+        accent: "#35AA2F",
+        children: [{ href: "/widgets", label: "Website Widgets", icon: MessageCircle, accent: "#35AA2F" }],
       },
     ],
   },
@@ -117,71 +118,71 @@ const navigation: NavSection[] = [
         href: "/conversations",
         label: "Conversations",
         icon: Activity,
-        accent: "#10B981",
-        children: [{ href: "/conversations", label: "Chat History", icon: Activity, accent: "#10B981" }],
+        accent: "#35AA2F",
+        children: [{ href: "/conversations", label: "Chat History", icon: Activity, accent: "#35AA2F" }],
       },
       {
         href: "/communications",
         label: "Communications",
         icon: MessageSquareText,
-        accent: "#6366F1",
-        children: [{ href: "/communications", label: "SMS", icon: MessageSquareText, accent: "#6366F1" }],
+        accent: "#2E9EC4",
+        children: [{ href: "/communications", label: "SMS", icon: MessageSquareText, accent: "#2E9EC4" }],
       },
       {
         href: "/voice/calls",
         label: "Voice",
         icon: PhoneCall,
-        accent: "#F97316",
+        accent: "#FF6B00",
         children: [
-          { href: "/voice/calls", label: "Calls", icon: PhoneCall, accent: "#F97316" },
-          { href: "/outbound-calls", label: "Outbound AI Calls", icon: PhoneCall, accent: "#F97316" },
-          { href: "/bulk-calling", label: "Bulk Calling", icon: UsersRound, accent: "#8B5CF6" },
-          { href: "/campaigns", label: "Campaigns", icon: UsersRound, accent: "#8B5CF6" },
-          { href: "/voice/recordings", label: "Recordings", icon: FileAudio, accent: "#EC4899" },
-          { href: "/voice/transcripts", label: "Transcripts", icon: FileText, accent: "#A78BFA" },
-          { href: "/voice/phone-numbers", label: "Phone Numbers", icon: Phone, accent: "#3B82F6" },
-          { href: "/voice/existing-numbers", label: "Existing Numbers", icon: PhoneForwarded, accent: "#22D3EE" },
-          { href: "/voice/port-requests", label: "Port Requests", icon: Phone, accent: "#FBBF24" },
+          { href: "/voice/calls", label: "Calls", icon: PhoneCall, accent: "#FF6B00" },
+          { href: "/outbound-calls", label: "Outbound AI Calls", icon: PhoneCall, accent: "#FF6B00" },
+          { href: "/bulk-calling", label: "Bulk Calling", icon: UsersRound, accent: "#FDB515" },
+          { href: "/campaigns", label: "Campaigns", icon: UsersRound, accent: "#FDB515" },
+          { href: "/voice/recordings", label: "Recordings", icon: FileAudio, accent: "#FF6B00" },
+          { href: "/voice/transcripts", label: "Transcripts", icon: FileText, accent: "#2E9EC4" },
+          { href: "/voice/phone-numbers", label: "Phone Numbers", icon: Phone, accent: "#2E9EC4" },
+          { href: "/voice/existing-numbers", label: "Existing Numbers", icon: PhoneForwarded, accent: "#2E9EC4" },
+          { href: "/voice/port-requests", label: "Port Requests", icon: Phone, accent: "#FDB515" },
         ],
       },
       {
         href: "/tools",
         label: "Tools",
         icon: Wrench,
-        accent: "#A78BFA",
-        children: [{ href: "/tools", label: "AI Actions", icon: Wrench, accent: "#A78BFA" }],
+        accent: "#2E9EC4",
+        children: [{ href: "/tools", label: "AI Actions", icon: Wrench, accent: "#2E9EC4" }],
       },
       {
         href: "/automations",
         label: "Automations",
         icon: Workflow,
-        accent: "#F97316",
+        accent: "#FF6B00",
         children: [
-          { href: "/automations", label: "My Workflows", icon: Workflow, accent: "#F97316" },
-          { href: "/automations/templates", label: "Template Library", icon: BookOpen, accent: "#FBBF24" },
-          { href: "/automations/builder", label: "Workflow Builder", icon: Wrench, accent: "#A78BFA" },
+          { href: "/automations", label: "My Workflows", icon: Workflow, accent: "#FF6B00" },
+          { href: "/automations/templates", label: "Template Library", icon: BookOpen, accent: "#FDB515" },
+          { href: "/automations/builder", label: "Workflow Builder", icon: Wrench, accent: "#2E9EC4" },
         ],
       },
       {
         href: "/leads",
         label: "Leads",
         icon: UsersRound,
-        accent: "#22D3EE",
+        accent: "#2E9EC4",
         children: [
-          { href: "/customers", label: "Customers", icon: CircleUserRound, accent: "#3B82F6" },
-          { href: "/leads", label: "Leads", icon: UsersRound, accent: "#22D3EE" },
-          { href: "/leads/imports", label: "Lead Imports", icon: FileText, accent: "#FBBF24" },
-          { href: "/contacts", label: "Contacts", icon: CircleUserRound, accent: "#10B981" },
+          { href: "/customers", label: "Customers", icon: CircleUserRound, accent: "#2E9EC4" },
+          { href: "/leads", label: "Leads", icon: UsersRound, accent: "#2E9EC4" },
+          { href: "/leads/imports", label: "Lead Imports", icon: FileText, accent: "#FDB515" },
+          { href: "/contacts", label: "Contacts", icon: CircleUserRound, accent: "#35AA2F" },
         ],
       },
       {
         href: "/appointments/calendar",
         label: "Appointments",
         icon: CalendarDays,
-        accent: "#FBBF24",
+        accent: "#FDB515",
         children: [
-          { href: "/appointments/calendar", label: "Calendar", icon: CalendarDays, accent: "#FBBF24" },
-          { href: "/appointments/bookings", label: "Bookings", icon: FileText, accent: "#F97316" },
+          { href: "/appointments/calendar", label: "Calendar", icon: CalendarDays, accent: "#FDB515" },
+          { href: "/appointments/bookings", label: "Bookings", icon: FileText, accent: "#FF6B00" },
         ],
       },
     ],
@@ -193,8 +194,8 @@ const navigation: NavSection[] = [
         href: "/analytics",
         label: "Analytics",
         icon: BarChart3,
-        accent: "#EC4899",
-        children: [{ href: "/analytics", label: "Overview", icon: BarChart3, accent: "#EC4899" }],
+        accent: "#FF6B00",
+        children: [{ href: "/analytics", label: "Overview", icon: BarChart3, accent: "#FF6B00" }],
       },
     ],
   },
@@ -205,24 +206,24 @@ const navigation: NavSection[] = [
         href: "/settings/organization",
         label: "Settings",
         icon: Settings,
-        accent: "#9CA3AF",
+        accent: "#64748B",
         children: [
-          { href: "/settings/organization", label: "Organization", icon: UsersRound, accent: "#9CA3AF" },
-          { href: "/settings/profile", label: "Profile", icon: UserRound, accent: "#22D3EE" },
-          { href: "/settings/security", label: "Security", icon: LockKeyhole, accent: "#EF4444" },
-          { href: "/settings/prompts", label: "Prompt Templates", icon: SlidersHorizontal, accent: "#8B5CF6" },
+          { href: "/settings/organization", label: "Organization", icon: UsersRound, accent: "#64748B" },
+          { href: "/settings/profile", label: "Profile", icon: UserRound, accent: "#2E9EC4" },
+          { href: "/settings/security", label: "Security", icon: LockKeyhole, accent: "#DC2626" },
+          { href: "/settings/prompts", label: "Prompt Templates", icon: SlidersHorizontal, accent: "#FDB515" },
         ],
       },
       {
         href: "/billing",
         label: "Billing",
         icon: CreditCard,
-        accent: "#4ADE80",
+        accent: "#35AA2F",
         roles: ["OWNER", "ADMIN"],
         children: [
-          { href: "/billing", label: "Subscription", icon: CreditCard, accent: "#4ADE80" },
-          { href: "/plans", label: "Plans", icon: CreditCard, accent: "#22D3EE" },
-          { href: "/usage", label: "Usage", icon: Gauge, accent: "#FBBF24" },
+          { href: "/billing", label: "Subscription", icon: CreditCard, accent: "#35AA2F" },
+          { href: "/plans", label: "Plans", icon: CreditCard, accent: "#2E9EC4" },
+          { href: "/usage", label: "Usage", icon: Gauge, accent: "#FDB515" },
         ],
       },
     ],
@@ -330,26 +331,33 @@ function Sidebar({ pathname, variant }: { pathname: string; variant: "desktop" |
   return (
     <aside
       className={cn(
-        "fixed inset-y-0 left-0 z-40 flex flex-col overflow-hidden bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-slate-200 shadow-2xl shadow-slate-950/30 transition-[width,transform] duration-300",
+        "fixed inset-y-0 left-0 z-40 flex flex-col overflow-hidden border-r border-slate-200/90 bg-white/95 text-slate-700 shadow-xl shadow-slate-950/[0.06] backdrop-blur transition-[width,transform] duration-300",
         variant === "mobile" && "w-[280px] max-w-[calc(100vw-2rem)]",
         variant === "desktop" && "hidden lg:flex",
         variant === "desktop" && (collapsed ? "w-[60px]" : "w-[180px]"),
       )}
     >
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_0%,rgba(74,222,128,0.08),transparent_28%),radial-gradient(circle_at_100%_45%,rgba(249,115,22,0.08),transparent_32%)]" />
-      <div className="relative flex h-12 items-center justify-between border-b border-white/10 px-3">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_0%,rgba(255,107,0,0.08),transparent_28%),radial-gradient(circle_at_100%_40%,rgba(46,158,196,0.09),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.94),rgba(248,250,252,0.9))]" />
+      <div className="relative flex h-12 items-center justify-between border-b border-slate-200/80 px-3">
         <Link
           href="/dashboard"
           className={cn("flex min-w-0 items-center gap-2", collapsed && "justify-center")}
           title="Zodo AI"
           onClick={() => setMobileSidebarOpen(false)}
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400 to-green-400 text-slate-950 shadow-lg shadow-cyan-500/20">
-            <Activity className="h-4 w-4" aria-hidden="true" />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white shadow-sm shadow-slate-950/[0.04]">
+            <Image
+              src="/brand/yoursoft-favicon.png"
+              alt=""
+              aria-hidden="true"
+              width={24}
+              height={24}
+              className="h-6 w-6 object-contain"
+            />
           </span>
           {!collapsed ? (
             <span className="min-w-0">
-              <span className="block truncate text-sm font-bold tracking-tight text-white">Zodo AI</span>
+              <span className="block truncate text-sm font-bold tracking-tight text-slate-950">Zodo AI</span>
               <span className="block truncate text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">
                 Workspace
               </span>
@@ -357,27 +365,27 @@ function Sidebar({ pathname, variant }: { pathname: string; variant: "desktop" |
           ) : null}
         </Link>
         {variant === "mobile" ? (
-          <Button variant="ghost" size="icon" className="text-slate-300 hover:bg-white/10 hover:text-white" onClick={() => setMobileSidebarOpen(false)}>
+          <Button variant="ghost" size="icon" className="text-slate-500 hover:bg-slate-100 hover:text-slate-950" onClick={() => setMobileSidebarOpen(false)}>
             <X className="h-5 w-5" aria-hidden="true" />
             <span className="sr-only">Close sidebar</span>
           </Button>
         ) : null}
       </div>
 
-      <div className={cn("relative border-b border-white/10 p-2", collapsed && "px-2")}>
+      <div className={cn("relative border-b border-slate-200/80 p-2", collapsed && "px-2")}>
         <div
           className={cn(
-            "rounded-xl border border-white/10 bg-white/[0.04] p-2 shadow-inner shadow-white/[0.02]",
+            "rounded-xl border border-slate-200 bg-white p-2 shadow-sm shadow-slate-950/[0.03]",
             collapsed && "p-2 text-center",
           )}
         >
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-semibold text-white ring-1 ring-white/10">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#FF6B00] via-[#FDB515] to-[#35AA2F] text-xs font-semibold text-white shadow-sm">
               {organization?.name?.[0]?.toUpperCase() ?? "W"}
             </span>
             {!collapsed ? (
               <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-white">{organization?.name ?? "Workspace"}</p>
+                <p className="truncate text-xs font-semibold text-slate-950">{organization?.name ?? "Workspace"}</p>
                 <p className="truncate text-[10px] text-slate-500">
                   {user?.role ?? "MEMBER"} role
                 </p>
@@ -391,7 +399,7 @@ function Sidebar({ pathname, variant }: { pathname: string; variant: "desktop" |
         {navigation.map((section) => (
           <div key={section.label} className="mb-4 last:mb-0">
             {!collapsed ? (
-              <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
+              <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
                 {section.label}
               </p>
             ) : null}
@@ -411,10 +419,10 @@ function Sidebar({ pathname, variant }: { pathname: string; variant: "desktop" |
       </nav>
 
       {variant === "desktop" ? (
-        <div className="relative border-t border-white/10 p-2">
+        <div className="relative border-t border-slate-200/80 p-2">
           <Button
             variant="ghost"
-            className={cn("h-9 w-full justify-start text-slate-400 hover:bg-white/10 hover:text-white", collapsed && "justify-center px-0")}
+            className={cn("h-9 w-full justify-start text-slate-500 hover:bg-slate-100 hover:text-slate-950", collapsed && "justify-center px-0")}
             onClick={toggleSidebarCollapsed}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -446,7 +454,7 @@ function SidebarItem({
   const [open, setOpen] = React.useState(active);
   const Icon = item.icon;
   const hasChildren = Boolean(item.children?.length);
-  const accent = item.accent ?? "#22D3EE";
+  const accent = item.accent ?? "#2E9EC4";
 
   React.useEffect(() => {
     if (active) {
@@ -461,9 +469,9 @@ function SidebarItem({
         title={item.label}
         onClick={closeMobile}
         className={cn(
-          "group relative flex h-9 items-center gap-2 rounded-lg px-2 text-xs font-semibold text-slate-400 transition-all duration-200 hover:bg-white/[0.07] hover:text-white",
+          "group relative flex h-9 items-center gap-2 rounded-lg px-2 text-xs font-semibold text-slate-600 transition-all duration-200 hover:bg-slate-100 hover:text-slate-950",
           collapsed && "justify-center px-0",
-          active && "bg-white/10 text-white shadow-sm",
+          active && "bg-white text-slate-950 shadow-sm ring-1 ring-slate-200",
         )}
       >
         {active ? (
@@ -475,7 +483,7 @@ function SidebarItem({
         <span
           className={cn(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors",
-            active ? "bg-white/10" : "bg-transparent group-hover:bg-white/10",
+            active ? "bg-slate-50" : "bg-transparent group-hover:bg-white",
           )}
           style={active ? { color: accent } : undefined}
         >
@@ -490,8 +498,8 @@ function SidebarItem({
     <div>
       <button
         className={cn(
-          "group relative flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-slate-400 transition-all duration-200 hover:bg-white/[0.07] hover:text-white",
-          active && "bg-white/10 text-white shadow-sm",
+          "group relative flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold text-slate-600 transition-all duration-200 hover:bg-slate-100 hover:text-slate-950",
+          active && "bg-white text-slate-950 shadow-sm ring-1 ring-slate-200",
         )}
         onClick={() => setOpen((value) => !value)}
       >
@@ -504,7 +512,7 @@ function SidebarItem({
         <span
           className={cn(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors",
-            active ? "bg-white/10" : "bg-transparent group-hover:bg-white/10",
+            active ? "bg-slate-50" : "bg-transparent group-hover:bg-white",
           )}
           style={active ? { color: accent } : undefined}
         >
@@ -524,7 +532,7 @@ function SidebarItem({
         )}
       >
         <div className="overflow-hidden">
-          <div className="ml-4 mt-1 space-y-1 border-l border-white/10 pl-2">
+          <div className="ml-4 mt-1 space-y-1 border-l border-slate-200 pl-2">
             {item.children?.map((child) => {
               const childActive = pathname === child.href;
               const ChildIcon = child.icon;
@@ -535,9 +543,9 @@ function SidebarItem({
                   href={child.href}
                   onClick={closeMobile}
                   className={cn(
-                    "group flex h-8 items-center gap-2 rounded-lg px-2 text-[11px] font-medium text-slate-500 transition-all duration-200 hover:bg-white/[0.07] hover:text-white",
+                    "group flex h-8 items-center gap-2 rounded-lg px-2 text-[11px] font-medium text-slate-500 transition-all duration-200 hover:bg-slate-100 hover:text-slate-950",
                     childActive &&
-                      "bg-white/10 text-white",
+                      "bg-white text-slate-950 shadow-sm ring-1 ring-slate-200",
                   )}
                 >
                   <ChildIcon
@@ -631,7 +639,7 @@ function NotificationsMenu() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="relative h-8 w-8 text-slate-600 hover:bg-slate-100 hover:text-slate-950">
           <Bell className="h-4 w-4" aria-hidden="true" />
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-green-400 ring-2 ring-white" />
+          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#35AA2F] ring-2 ring-white" />
           <span className="sr-only">Notifications</span>
         </Button>
       </DropdownMenuTrigger>
@@ -644,7 +652,7 @@ function NotificationsMenu() {
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="my-1 h-px bg-slate-200" />
         <div className="px-3 py-8 text-center">
-          <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700">
+          <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-[#EAF7FB] text-[#247F9E]">
             <Bell className="h-5 w-5" aria-hidden="true" />
           </span>
           <p className="mt-3 text-sm font-semibold text-slate-900">No notifications</p>
@@ -676,7 +684,7 @@ function UserMenu() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="h-8 gap-2 rounded-lg px-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-950">
           <Avatar className="h-7 w-7">
-            <AvatarFallback className="bg-gradient-to-br from-cyan-400 to-green-400 text-xs font-bold text-slate-950">{initials}</AvatarFallback>
+            <AvatarFallback className="bg-gradient-to-br from-[#2E9EC4] via-[#35AA2F] to-[#FDB515] text-xs font-bold text-white">{initials}</AvatarFallback>
           </Avatar>
           <span className="hidden max-w-28 truncate text-xs font-semibold sm:inline">{fullName}</span>
           <ChevronDown className="hidden h-3.5 w-3.5 text-slate-500 sm:block" aria-hidden="true" />

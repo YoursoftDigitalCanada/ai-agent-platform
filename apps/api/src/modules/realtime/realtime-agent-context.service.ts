@@ -49,10 +49,16 @@ export class RealtimeAgentContextService {
       organizationBrandVoice: callSession.call.organization.brandVoice,
       organizationValueProposition: callSession.call.organization.valueProposition,
       organizationPromptInstructions: callSession.call.organization.promptInstructions,
-      customerName: callSession.call.outboundCall?.customerProfile?.name ?? null,
+      customerName:
+        callSession.call.outboundCall?.lead?.contact.name ??
+        safePersonName(callSession.call.outboundCall?.customerProfile?.name) ??
+        null,
       customerCompany: callSession.call.outboundCall?.customerProfile?.company ?? null,
       customerNotes: callSession.call.outboundCall?.customerProfile?.notes ?? null,
-      customerRecognized: Boolean(callSession.call.outboundCall?.customerProfile?.name),
+      customerRecognized: Boolean(
+        callSession.call.outboundCall?.lead?.contact.name ??
+          safePersonName(callSession.call.outboundCall?.customerProfile?.name),
+      ),
       leadId: callSession.call.outboundCall?.lead?.id ?? null,
       leadName: callSession.call.outboundCall?.lead?.contact.name ?? null,
       leadCompany: callSession.call.outboundCall?.lead?.contact.company ?? null,
@@ -193,6 +199,13 @@ function jsonStringArray(value: unknown) {
 function jsonRecord(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
+}
+
+function safePersonName(value?: string | null) {
+  const name = value?.trim();
+  if (!name) return null;
+  const digits = name.replace(/[^\d]/g, "");
+  return digits.length >= 7 && /^[+\d().\s-]+$/.test(name) ? null : name;
 }
 
 export function mapRealtimeVoice(voice: string): RealtimeVoice {

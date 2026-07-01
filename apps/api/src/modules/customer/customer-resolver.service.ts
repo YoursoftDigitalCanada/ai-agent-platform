@@ -59,7 +59,8 @@ export class CustomerResolverService {
     if (!current) throw new NotFoundException("Customer not found.");
     const phone = normalizePhone(input.phone) ?? current.phone;
     const email = normalizeEmail(input.email) ?? current.email;
-    const updated = await this.prisma.customerProfile.update({ where: { id }, data: { name: input.name?.trim() || current.name, phone, email, company: input.company?.trim() || current.company, notes: input.notes?.trim() || current.notes, leadStatus: input.leadStatus ?? current.leadStatus, lastContactAt: new Date(), lastSeenAt: new Date(), ...increments(input.interaction) }, include: { contact: true } });
+    const incomingName = meaningfulName(input.name, phone);
+    const updated = await this.prisma.customerProfile.update({ where: { id }, data: { name: incomingName ?? current.name, phone, email, company: input.company?.trim() || current.company, notes: input.notes?.trim() || current.notes, leadStatus: input.leadStatus ?? current.leadStatus, lastContactAt: new Date(), lastSeenAt: new Date(), ...increments(input.interaction) }, include: { contact: true } });
     await this.prisma.contact.update({ where: { id: current.contactId }, data: { name: updated.name, phone: updated.phone, email: updated.email, company: updated.company, notes: updated.notes } });
     await Promise.all([this.invalidate(input.organizationId, phone, email), this.customerMemory?.invalidateCustomer(input.organizationId, id), this.audit(input.organizationId, input.leadStatus && input.leadStatus !== current.leadStatus ? "customer.lead_status_changed" : "customer.updated", id), this.usage?.increment({ organizationId: input.organizationId, resourceType: "CUSTOMER_PROFILES_UPDATED", idempotencyKey: `customer:updated:${id}:${input.interaction ?? "PROFILE"}:${Date.now()}` })]);
     return updated;
@@ -89,5 +90,11 @@ export class CustomerResolverService {
 
 function normalizePhone(value?: string | null) { if (!value?.trim()) return null; try { return normalizeE164(value); } catch { return null; } }
 function normalizeEmail(value?: string | null) { return value?.trim().toLowerCase() || null; }
+function meaningfulName(value?: string | null, normalizedPhone?: string | null) {
+  const name = value?.trim();
+  if (!name) return null;
+  const nameAsPhone = normalizePhone(name);
+  return nameAsPhone && (!normalizedPhone || nameAsPhone === normalizedPhone) ? null : name;
+}
 function increments(value?: Interaction) { return value === "CALL" ? { totalCalls: { increment: 1 } } : value === "APPOINTMENT" ? { totalAppointments: { increment: 1 }, leadStatus: "BOOKED" as const } : value === "CONVERSATION" ? { totalConversations: { increment: 1 } } : value === "MESSAGE" ? { totalMessages: { increment: 1 } } : value === "AI" ? { totalAiInteractions: { increment: 1 } } : {}; }
 function initialMetrics(value?: Interaction) { return value === "CALL" ? { totalCalls: 1 } : value === "APPOINTMENT" ? { totalAppointments: 1 } : value === "CONVERSATION" ? { totalConversations: 1 } : value === "MESSAGE" ? { totalMessages: 1 } : value === "AI" ? { totalAiInteractions: 1 } : {}; }

@@ -130,13 +130,12 @@ export class IncomingCallService {
           metadata: { direction: outbound ? "OUTBOUND" : "INBOUND", agentName: route.agent?.name ?? "Agent" },
           }),
         );
-      if (this.customers && callerNumber.startsWith("+"))
+      if (this.customers && !outbound && callerNumber.startsWith("+"))
         tasks.push(
           this.customers
             .resolveCustomer({
               organizationId: route.organizationId,
               phone: callerNumber,
-              name: callerNumber,
               interaction: "CALL",
             })
             .then((customer) =>

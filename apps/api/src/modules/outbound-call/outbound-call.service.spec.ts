@@ -107,15 +107,16 @@ describe("OutboundCallService", () => {
   });
 
   it("creates a tenant-scoped manual outbound call", async () => {
-    prisma.customerProfile.findFirst.mockResolvedValue({ id: "customer-1", phone: "+14165550100" });
+    prisma.customerProfile.findFirst.mockResolvedValue({ id: "customer-1", phone: "+14165550100", contactId: "contact-1" });
+    prisma.lead.findFirst.mockResolvedValue({ id: "lead-1" });
     prisma.agent.findFirst.mockResolvedValue({ id: "agent-1" });
     prisma.phoneNumber.findFirst.mockResolvedValue({ id: "phone-1", phoneNumber: "+15551234567" });
     prisma.outboundCall.count.mockResolvedValue(0);
-    prisma.outboundCall.create.mockResolvedValue(outbound({ leadId: null, automationExecutionId: null }));
+    prisma.outboundCall.create.mockResolvedValue(outbound({ leadId: "lead-1", automationExecutionId: null }));
     provider.startCall.mockResolvedValue({ providerCallSid: "CA_MANUAL", status: "queued" });
     prisma.call.upsert.mockResolvedValue({ id: "call-manual" });
     prisma.outboundCall.update.mockResolvedValue(
-      outbound({ leadId: null, automationExecutionId: null, callId: "call-manual", providerCallSid: "CA_MANUAL", status: "DIALING" }),
+      outbound({ leadId: "lead-1", automationExecutionId: null, callId: "call-manual", providerCallSid: "CA_MANUAL", status: "DIALING" }),
     );
 
     const result = await service.create(
@@ -130,6 +131,9 @@ describe("OutboundCallService", () => {
 
     expect(prisma.customerProfile.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "customer-1", organizationId: "org-1" } }),
+    );
+    expect(prisma.outboundCall.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ leadId: "lead-1" }) }),
     );
     expect(provider.startCall).toHaveBeenCalledWith({ to: "+14165550100", from: "+15551234567" });
     expect(result.providerCallSid).toBe("CA_MANUAL");

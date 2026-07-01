@@ -59,7 +59,7 @@ export class OutboundCallService {
     const [customer, agent] = await Promise.all([
       this.prisma.customerProfile.findFirst({
         where: { id: input.customerProfileId, organizationId: context.organizationId },
-        select: { id: true, phone: true },
+        select: { id: true, phone: true, contactId: true },
       }),
       this.prisma.agent.findFirst({
         where: {
@@ -93,11 +93,21 @@ export class OutboundCallService {
 
     const reasonType = input.reasonType ?? "MANUAL_CALL";
     const source = input.source ?? "MANUAL";
-    const attemptNumber = await this.nextAttemptNumber(context.organizationId, null, customer.id);
+    const lead = await this.prisma.lead.findFirst({
+      where: {
+        organizationId: context.organizationId,
+        contactId: customer.contactId,
+        deletedAt: null,
+      },
+      orderBy: { updatedAt: "desc" },
+      select: { id: true },
+    });
+    const attemptNumber = await this.nextAttemptNumber(context.organizationId, lead?.id ?? null, customer.id);
     const outbound = await this.prisma.outboundCall.create({
       data: {
         organizationId: context.organizationId,
         customerProfileId: customer.id,
+        leadId: lead?.id ?? null,
         agentId: agent.id,
         phoneNumberId: phoneNumber.id,
         reasonType,

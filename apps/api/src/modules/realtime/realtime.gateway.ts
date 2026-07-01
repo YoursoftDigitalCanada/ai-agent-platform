@@ -77,7 +77,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       input.streamSid,
       (event) => {
         if (connectionHolder.current) {
-          void this.events.process(connectionHolder.current, event);
+          void this.processProviderEvent(connectionHolder.current, event);
         } else {
           queuedEvents.push(event);
         }
@@ -122,7 +122,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       connection.startupKnowledgeWarm = startupKnowledge.warm;
       connection.coldStart = Boolean(connectResult?.cold || !startupKnowledge.warm);
       for (const queued of queuedEvents.splice(0)) {
-        void this.events.process(connection, queued);
+        void this.processProviderEvent(connection, queued);
       }
       const realtimeTools = [
         ...tools,
@@ -278,6 +278,19 @@ export class RealtimeGateway implements OnModuleDestroy {
     }
     this.logger.warn(`OpenAI Realtime disconnected: ${reason}`);
     await this.terminate(streamSid, connection, "failed", reason, true);
+  }
+
+  private async processProviderEvent(
+    connection: RealtimeConnection,
+    event: OpenAiRealtimeEvent,
+  ) {
+    try {
+      await this.events.process(connection, event);
+    } catch (error) {
+      const reason = readError(error);
+      this.logger.error(`OpenAI Realtime event failed: ${reason}`);
+      await this.fail(connection.streamSid, reason, true);
+    }
   }
 
   private async fail(streamSid: string, reason: string, notifyCaller: boolean) {

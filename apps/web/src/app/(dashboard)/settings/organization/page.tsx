@@ -4,12 +4,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MemberRole, OrganizationMemberSummary } from "@ai-agent-platform/types";
 import { Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button, cn } from "@ai-agent-platform/ui";
 import { PageHeader } from "@/components/layout/page-header";
 import { authApi } from "@/lib/auth-api";
+import { timezoneOptions } from "@/lib/timezones";
 import { useAuthStore } from "@/store/auth-store";
 
 const updateOrganizationSchema = z.object({
@@ -92,6 +93,20 @@ export default function OrganizationSettingsPage() {
       taxRegion: organizationQuery.data?.taxRegion ?? "GST/HST",
     },
   });
+  const selectedCountry = updateOrganizationForm.watch("country");
+  useEffect(() => {
+    const options = timezoneOptions(selectedCountry);
+    const allowed = new Set(options.map(([value]) => value));
+    if (!allowed.has(updateOrganizationForm.getValues("timezone"))) {
+      updateOrganizationForm.setValue("timezone", options[0]?.[0] ?? "America/Toronto");
+    }
+    if (!allowed.has(updateOrganizationForm.getValues("businessHoursTimezone"))) {
+      updateOrganizationForm.setValue(
+        "businessHoursTimezone",
+        options[0]?.[0] ?? "America/Toronto",
+      );
+    }
+  }, [selectedCountry, updateOrganizationForm]);
 
   const inviteMemberForm = useForm<InviteMemberForm>({
     resolver: zodResolver(inviteMemberSchema),
@@ -320,15 +335,17 @@ export default function OrganizationSettingsPage() {
               readOnly
               register={updateOrganizationForm.register("paymentProvider")}
             />
-            <TextInput
+            <SelectField
               label="Timezone"
               disabled={!canManage || organizationQuery.isLoading}
               register={updateOrganizationForm.register("timezone")}
+              options={timezoneOptions(selectedCountry)}
             />
-            <TextInput
+            <SelectField
               label="Business hours timezone"
               disabled={!canManage || organizationQuery.isLoading}
               register={updateOrganizationForm.register("businessHoursTimezone")}
+              options={timezoneOptions(selectedCountry)}
             />
             <TextInput
               label="Phone number format"

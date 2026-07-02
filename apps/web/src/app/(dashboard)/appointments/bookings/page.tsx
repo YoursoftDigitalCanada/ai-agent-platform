@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
 import { authApi } from "@/lib/auth-api";
+import { timezonesForCountry } from "@/lib/timezones";
 import { useAppointmentStore } from "@/store/appointment-store";
 
 const statuses: Array<"ALL" | AppointmentStatus> = [
@@ -56,6 +57,10 @@ export default function BookingsPage() {
     queryKey: ["agents-for-appointments"],
     queryFn: () => authApi.agents({ status: "ACTIVE", limit: 100 }),
   });
+  const organization = useQuery({
+    queryKey: ["organization", "current"],
+    queryFn: () => authApi.currentOrganization(),
+  });
   const form = useForm<BookingFormValues>({
     resolver: zodResolver(bookingSchema),
     defaultValues: {
@@ -68,6 +73,11 @@ export default function BookingsPage() {
       notes: "",
     },
   });
+  useEffect(() => {
+    if (organization.data?.timezone) {
+      form.setValue("timezone", organization.data.timezone);
+    }
+  }, [form, organization.data?.timezone]);
   const createAppointment = useMutation({
     mutationFn: (values: BookingFormValues) =>
       authApi.createAppointment({ ...values, source: "MANUAL" }),
@@ -210,7 +220,14 @@ export default function BookingsPage() {
               <Input label="Date" type="date" {...form.register("preferredDate")} />
               <Input label="Time" type="time" {...form.register("preferredTime")} />
             </div>
-            <Input label="Timezone" {...form.register("timezone")} />
+            <label className="block text-sm">
+              <span className="mb-1 block text-zinc-500">Timezone</span>
+              <select className={cn(inputClassName, "w-full")} {...form.register("timezone")}>
+                {timezonesForCountry(organization.data?.country).map((timezone) => (
+                  <option key={timezone.value} value={timezone.value}>{timezone.label}</option>
+                ))}
+              </select>
+            </label>
             <Input
               label="Duration minutes"
               type="number"

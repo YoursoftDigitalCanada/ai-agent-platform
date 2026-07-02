@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Clock } from "lucide-react";
 import type React from "react";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button, cn } from "@ai-agent-platform/ui";
@@ -11,6 +12,7 @@ import { EmptyState } from "@/components/layout/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { SkeletonBlock } from "@/components/layout/page-loader";
 import { authApi } from "@/lib/auth-api";
+import { timezonesForCountry } from "@/lib/timezones";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const inputClassName =
@@ -35,6 +37,10 @@ type AvailabilityFormValues = z.infer<typeof availabilitySchema>;
 export default function CalendarPage() {
   const queryClient = useQueryClient();
   const rules = useQuery({ queryKey: ["availability"], queryFn: () => authApi.availability() });
+  const organization = useQuery({
+    queryKey: ["organization", "current"],
+    queryFn: () => authApi.currentOrganization(),
+  });
   const form = useForm<AvailabilityFormValues>({
     resolver: zodResolver(availabilitySchema),
     defaultValues: {
@@ -46,6 +52,11 @@ export default function CalendarPage() {
       bufferAfterMinutes: 0,
     },
   });
+  useEffect(() => {
+    if (organization.data?.businessHoursTimezone) {
+      form.setValue("timezone", organization.data.businessHoursTimezone);
+    }
+  }, [form, organization.data?.businessHoursTimezone]);
   const createRule = useMutation({
     mutationFn: (values: AvailabilityFormValues) =>
       authApi.createAvailability({ ...values, isEnabled: true }),
@@ -164,7 +175,14 @@ export default function CalendarPage() {
               <Input label="Start" type="time" {...form.register("startTime")} />
               <Input label="End" type="time" {...form.register("endTime")} />
             </div>
-            <Input label="Timezone" {...form.register("timezone")} />
+            <label className="block text-sm">
+              <span className="mb-1 block text-zinc-500">Timezone</span>
+              <select className={cn(inputClassName, "w-full")} {...form.register("timezone")}>
+                {timezonesForCountry(organization.data?.country).map((timezone) => (
+                  <option key={timezone.value} value={timezone.value}>{timezone.label}</option>
+                ))}
+              </select>
+            </label>
             <div className="grid grid-cols-2 gap-3">
               <Input
                 label="Buffer before"

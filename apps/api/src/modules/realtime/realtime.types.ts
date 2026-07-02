@@ -58,6 +58,7 @@ export interface RealtimeConnection {
   context: RealtimeAgentContext;
   sendToTwilio: (event: Record<string, unknown>) => boolean;
   closeTwilio: () => void;
+  endCall?: () => Promise<void>;
   ready: boolean;
   startupAudio: string[];
   inputAudioOriginAt?: number;

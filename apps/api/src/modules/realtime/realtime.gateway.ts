@@ -96,6 +96,10 @@ export class RealtimeGateway implements OnModuleDestroy {
       context,
       sendToTwilio: input.sendToTwilio,
       closeTwilio: input.closeTwilio,
+      endCall: () =>
+        this.telephony
+          .resolve({ organizationCountry: context.organizationCountry })
+          .endCall(input.callSid, { status: "completed" }),
       ready: false,
       startupAudio: [],
       startupStartedAt: contextStartedAt,
@@ -127,6 +131,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       const realtimeTools = [
         ...tools,
         ...this.toolRegistry.registerRealtimeTools(this.knowledge.toolFor(context)),
+        endCallTool,
       ];
       const prompt = await this.promptOrchestrator.build({
         context,
@@ -353,6 +358,24 @@ export class RealtimeGateway implements OnModuleDestroy {
     }
   }
 }
+
+const endCallTool = {
+  type: "function" as const,
+  name: "end_call",
+  description:
+    "Finish the phone call only after the customer's request is complete, all confirmed actions have finished, and the customer indicates they need nothing else. The platform will deliver a brief closing sentence before disconnecting. Never use this while waiting for an answer or tool result.",
+  parameters: {
+    type: "object" as const,
+    properties: {
+      reason: {
+        type: "string",
+        description: "Short internal reason the conversation is complete.",
+      },
+    },
+    required: ["reason"],
+    additionalProperties: false,
+  },
+};
 
 function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;

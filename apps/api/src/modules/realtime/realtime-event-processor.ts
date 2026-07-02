@@ -34,6 +34,9 @@ export class RealtimeEventProcessor {
   private readonly pendingResponses = new Map<string, PendingResponse>();
   private readonly sentResponses = new Map<string, PendingResponse>();
   private readonly processedToolCalls = new Set<string>();
+  private readonly endCallRequested = new Set<string>();
+  private readonly endingResponse = new Set<string>();
+  private readonly endCallTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly config: ConfigService,
@@ -62,6 +65,9 @@ export class RealtimeEventProcessor {
         return;
       case "response.created":
         this.activeResponses.add(connection.streamSid);
+        if (this.endCallRequested.has(connection.streamSid)) {
+          this.endingResponse.add(connection.streamSid);
+        }
         this.sentResponses.delete(connection.streamSid);
         this.responseStartedAt.set(connection.streamSid, this.metrics.now());
         this.observeFrom("response_created_ms", this.speechStoppedAt, connection.streamSid);
@@ -159,8 +165,13 @@ export class RealtimeEventProcessor {
       case "response.done":
         this.activeResponses.delete(connection.streamSid);
         this.cancellingResponses.delete(connection.streamSid);
-        this.playback.delete(connection.streamSid);
         await this.persistAssistantResponse(connection, event);
+        if (this.endingResponse.delete(connection.streamSid)) {
+          this.scheduleCallEnd(connection);
+          this.playback.delete(connection.streamSid);
+          return;
+        }
+        this.playback.delete(connection.streamSid);
         this.flushPendingResponse(connection);
         return;
       case "error":
@@ -183,6 +194,11 @@ export class RealtimeEventProcessor {
     this.respondAfterSpeechStops.delete(streamSid);
     this.pendingResponses.delete(streamSid);
     this.sentResponses.delete(streamSid);
+    this.endCallRequested.delete(streamSid);
+    this.endingResponse.delete(streamSid);
+    const endCallTimer = this.endCallTimers.get(streamSid);
+    if (endCallTimer) clearTimeout(endCallTimer);
+    this.endCallTimers.delete(streamSid);
     for (const callId of this.processedToolCalls) {
       if (callId.startsWith(`${streamSid}:`)) {
         this.processedToolCalls.delete(callId);
@@ -264,6 +280,22 @@ export class RealtimeEventProcessor {
     this.processedToolCalls.add(idempotencyKey);
 
     try {
+      if (toolCall.name === "end_call") {
+        this.endCallRequested.add(connection.streamSid);
+        this.connections.send(connection.streamSid, {
+          type: "conversation.item.create",
+          item: {
+            type: "function_call_output",
+            call_id: toolCall.callId,
+            output: JSON.stringify({ success: true, message: "Call completion approved." }),
+          },
+        });
+        this.requestResponse(connection, {
+          instructions:
+            "Say one brief, natural closing sentence to the customer. Do not ask another question and do not mention tools or call disconnection.",
+        });
+        return;
+      }
       if (toolCall.name === "search_knowledge") {
         const result = await this.knowledge.search(
           connection.context,
@@ -332,6 +364,24 @@ export class RealtimeEventProcessor {
       });
       this.requestResponse(connection, {});
     }
+  }
+
+  private scheduleCallEnd(connection: RealtimeConnection) {
+    if (this.endCallTimers.has(connection.streamSid)) return;
+    const playback = this.playback.get(connection.streamSid);
+    const elapsed = playback?.firstWriteAt
+      ? Math.max(0, this.metrics.now() - playback.firstWriteAt)
+      : 0;
+    const remainingAudioMs = Math.max(0, (playback?.audioSentMs ?? 0) - elapsed);
+    const delay = Math.min(6_000, Math.max(1_200, remainingAudioMs + 700));
+    const timer = setTimeout(() => {
+      this.endCallTimers.delete(connection.streamSid);
+      void (connection.endCall?.() ?? Promise.resolve().then(() => connection.closeTwilio())).catch(
+        (error) => this.logger.warn(`Unable to complete call: ${readSafeError(error)}`),
+      );
+    }, delay);
+    timer.unref?.();
+    this.endCallTimers.set(connection.streamSid, timer);
   }
 
   private async handleError(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {

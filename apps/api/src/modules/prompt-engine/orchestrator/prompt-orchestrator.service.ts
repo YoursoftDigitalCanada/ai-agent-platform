@@ -205,6 +205,9 @@ export class PromptOrchestrator {
       available.has("transfer_call")
         ? "Call transfer: Transfer only when the caller asks for a human or the workflow requires escalation. Explain the transfer simply without mentioning internal routing."
         : "",
+      available.has("end_call")
+        ? "Call completion: When the objective is complete, confirmed actions have finished, and the customer says they need nothing else, use the end-call capability. Never end while waiting for an answer or a tool result. The platform will deliver the final goodbye before disconnecting."
+        : "",
       available.size
         ? "General tool rule: Never claim a tool action succeeded unless the tool confirms success. Summarize successful tool outcomes clearly to the caller. Do not expose internal tool names, APIs, CRM, or database details."
         : "",

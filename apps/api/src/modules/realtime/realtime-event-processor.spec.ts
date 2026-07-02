@@ -67,6 +67,7 @@ describe("RealtimeEventProcessor", () => {
     },
     sendToTwilio: jest.fn().mockReturnValue(true),
     closeTwilio: jest.fn(),
+    endCall: jest.fn().mockResolvedValue(undefined),
     ready: true,
     startupAudio: [],
   };
@@ -97,6 +98,46 @@ describe("RealtimeEventProcessor", () => {
       "When are you open?",
       expect.objectContaining({ source: "realtime_voice" }),
     );
+  });
+
+  it("delivers a final closing response before ending a completed call", async () => {
+    jest.useFakeTimers();
+    try {
+      await processor.process(connection, {
+        type: "response.function_call_arguments.done",
+        call_id: "end-call-1",
+        name: "end_call",
+        arguments: JSON.stringify({ reason: "Customer confirmed there is nothing else." }),
+      });
+
+      expect(connections.send).toHaveBeenCalledWith(
+        "MZ123",
+        expect.objectContaining({
+          type: "response.create",
+          response: expect.objectContaining({
+            instructions: expect.stringContaining("brief, natural closing sentence"),
+          }),
+        }),
+      );
+      expect(connection.endCall).not.toHaveBeenCalled();
+
+      await processor.process(connection, { type: "response.created" });
+      await processor.process(connection, {
+        type: "response.output_item.added",
+        item: { id: "closing-item", role: "assistant" },
+      });
+      await processor.process(connection, {
+        type: "response.output_audio.delta",
+        delta: Buffer.alloc(800).toString("base64"),
+      });
+      await processor.process(connection, { type: "response.done" });
+
+      expect(connection.endCall).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(connection.endCall).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("runs search_knowledge as a tenant-scoped realtime tool and continues the response", async () => {

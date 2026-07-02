@@ -10,7 +10,6 @@ import {
   getWeekday,
   minutesSinceMidnight,
   timeToMinutes,
-  canonicalTimezone,
 } from "./appointment-time";
 import { AvailabilityService } from "./availability.service";
 import { BookingConflictService } from "./booking-conflict.service";
@@ -102,18 +101,19 @@ export class BookingValidator {
     endTime: Date;
     timezone: string;
   }) {
-    const date = input.startTime.toISOString().slice(0, 10);
-    const rules = await this.availability.rulesForDate(input.context.organizationId, date);
+    const rules = await this.availability.rulesForInstant(
+      input.context.organizationId,
+      input.startTime,
+    );
     if (rules.length === 0) {
       throw new BadRequestException("No availability is configured for this day.");
     }
 
-    const weekday = getWeekday(input.startTime, input.timezone);
-    const startMinute = minutesSinceMidnight(input.startTime, input.timezone);
-    const endMinute = minutesSinceMidnight(input.endTime, input.timezone);
     const match = rules.find((rule) => {
+      const weekday = getWeekday(input.startTime, rule.timezone);
+      const startMinute = minutesSinceMidnight(input.startTime, rule.timezone);
+      const endMinute = minutesSinceMidnight(input.endTime, rule.timezone);
       if (rule.dayOfWeek !== weekday) return false;
-      if (canonicalTimezone(rule.timezone) !== canonicalTimezone(input.timezone)) return false;
       const open = timeToMinutes(rule.startTime) + rule.bufferBeforeMinutes;
       const close = timeToMinutes(rule.endTime) - rule.bufferAfterMinutes;
       return startMinute >= open && endMinute <= close;

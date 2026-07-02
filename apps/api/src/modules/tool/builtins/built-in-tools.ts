@@ -33,7 +33,7 @@ export class BuiltInToolsFactory {
         name: "book_appointment",
         displayName: "Book Appointment",
         description:
-          "Book a local appointment for a customer after confirming date, time, timezone, phone, and email.",
+          "Book a local appointment after confirming the customer name, date, time, timezone, and phone. Email is optional. Requested times are converted into the business availability timezone automatically.",
         schema: bookAppointmentSchema,
         jsonSchema: builtInJsonSchemas.bookAppointment,
         execute: async (input, context) => {

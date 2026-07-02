@@ -112,6 +112,16 @@ export class AvailabilityService {
     return candidateRules.filter((rule) => getWeekday(probe, rule.timezone) === rule.dayOfWeek);
   }
 
+  async rulesForInstant(organizationId: string, instant: Date) {
+    const candidateRules = await this.prisma.availability.findMany({
+      where: { organizationId, isEnabled: true },
+      orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }],
+    });
+    return candidateRules.filter(
+      (rule) => getWeekday(instant, rule.timezone) === rule.dayOfWeek,
+    );
+  }
+
   private assertValidWindow(startTime: string, endTime: string) {
     if (timeToMinutes(startTime) >= timeToMinutes(endTime)) {
       throw new BadRequestException("Availability end time must be after start time.");

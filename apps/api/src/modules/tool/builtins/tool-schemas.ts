@@ -4,7 +4,7 @@ import type { ToolJsonSchema } from "../tool.types";
 export const bookAppointmentSchema = z.object({
   customerName: z.string().min(1).max(120),
   phone: z.string().min(7).max(32),
-  email: z.string().email(),
+  email: z.string().email().optional(),
   preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   preferredTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   timezone: z.string().min(1).max(80),
@@ -69,7 +69,7 @@ export const builtInJsonSchemas = {
       },
       notes: { type: "string", description: "Relevant appointment notes." },
     },
-    ["customerName", "phone", "email", "preferredDate", "preferredTime", "timezone"],
+    ["customerName", "phone", "preferredDate", "preferredTime", "timezone"],
   ),
   sendEmail: objectSchema(
     {

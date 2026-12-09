@@ -27,6 +27,7 @@ import { StorageService } from "../storage/storage.service";
 import { WebhookDeliveryService } from "../integration-webhook/webhook-delivery.service";
 import { verifyWebhookSignature } from "../integration-webhook/webhook-signature";
 import { IntegrationCrmService } from "./integration-crm.service";
+import { RedisService } from "../../redis/redis.service";
 import { isInsideHardWindow } from "./calling-hours";
 
 const DATABASE_URL = process.env.CRM_E2E_DATABASE_URL ?? "";
@@ -244,6 +245,8 @@ describeE2E("QA CRM integration (adversarial)", () => {
   });
 
   afterAll(async () => {
+    // Leave no running campaign behind: another e2e file sharing this database would dial it.
+    await prisma?.campaign.updateMany({ where: { organizationId: { in: Object.values(orgs).map((o) => o.id) } }, data: { status: "CANCELLED" } });
     await app?.close();
     await new Promise((resolve) => receiver?.close(resolve));
   });
@@ -1051,6 +1054,142 @@ describeE2E("QA CRM integration (adversarial)", () => {
       expect(after.status).toBe("DELIVERED");
       await deliveries.deliver(row.id); // already delivered: no third copy
       expect(eventsFor(callId, "call.finished")).toHaveLength(2);
+    });
+  });
+
+  // ---------------------------------------------------------------- round 2
+  describe("round 2 attacks on the fixes", () => {
+    beforeEach(async () => {
+      await settle("A");
+      await settle("B");
+      receiverStatus = 200;
+    });
+
+    it("same key with a different number is 409 IDEMPOTENCY_MISMATCH and never dials; the same request replays", async () => {
+      const first = startRequest("mismatch");
+      const a = await startCall(first);
+      expect(a.statusCode).toBe(200);
+      const dialled = provider.startCall.mock.calls.length;
+      const other = await startCall({ ...first, to: uniquePhone("other-number") });
+      expect(other.statusCode).toBe(409);
+      expect(other.json()).toMatchObject({ code: "IDEMPOTENCY_MISMATCH" });
+      expect((await startCall(first)).json().callId).toBe(a.json().callId);
+      expect(provider.startCall.mock.calls.length).toBe(dialled);
+    });
+
+    it("R2-BUG-1: a replay of the same request is still a replay when the customer profile stores the number in another format", async () => {
+      const to = uniquePhone("fmt");
+      await profileFor("A", to.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3"));
+      const request = startRequest("fmt-replay", { to });
+      const first = await startCall(request);
+      expect(first.statusCode).toBe(200);
+      const replay = await startCall(request);
+      expect([replay.statusCode, replay.json().callId]).toEqual([200, first.json().callId]);
+    });
+
+    it("12 concurrent same-key requests: one call, all 200, same id, and a single request is not slowed by the lock", async () => {
+      const request = startRequest("many-same");
+      const before = provider.startCall.mock.calls.length;
+      const responses = await Promise.all(Array.from({ length: 12 }, () => startCall(request)));
+      expect(responses.map((r) => r.statusCode)).toEqual(Array(12).fill(200));
+      expect(new Set(responses.map((r) => r.json().callId)).size).toBe(1);
+      expect(provider.startCall.mock.calls.length - before).toBe(1);
+      await settle("A");
+      const t0 = Date.now();
+      expect((await startCall(startRequest("timed"))).statusCode).toBe(200);
+      expect(Date.now() - t0).toBeLessThan(1500);
+    });
+
+    it("concurrent same key with two different numbers: one call, no 500, never two dials", async () => {
+      const base = startRequest("mix");
+      const before = provider.startCall.mock.calls.length;
+      const responses = await Promise.all(Array.from({ length: 8 }, (_, i) => startCall({ ...base, to: i % 2 ? base.to : uniquePhone(`mix${i}`) })));
+      expect(responses.every((r) => [200, 409, 429].includes(r.statusCode))).toBe(true);
+      expect(provider.startCall.mock.calls.length - before).toBe(1);
+    });
+
+    it("R2-BUG-3: with Redis reported down, identical concurrent requests still make one call and no 500 (a contact unique-violation surfaces as 500 today)", async () => {
+      const redis = app.get(RedisService);
+      const spy = jest.spyOn(redis, "isAvailable", "get").mockReturnValue(false);
+      try {
+        const request = startRequest("noredis");
+        const before = provider.startCall.mock.calls.length;
+        const responses = await Promise.all(Array.from({ length: 6 }, () => startCall(request)));
+        expect(responses.every((r) => [200, 429].includes(r.statusCode))).toBe(true);
+        expect(provider.startCall.mock.calls.length - before).toBe(1);
+        expect((await startCall(request)).statusCode).toBe(200);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("R2-BUG-2: a campaign dispatch and a CRM start at the same moment never produce two live calls", async () => {
+      const context = { organizationId: orgs.A.id, userId: "qa", email: "qa@example.test", role: "OWNER" as const };
+      for (let round = 0; round < 4; round += 1) {
+        await settle("A");
+        const profile = await profileFor("A", uniquePhone(`race-camp${round}`));
+        const campaign = await campaigns.create(context as never, { name: `QA race ${suffix} ${round}`, campaignType: "FOLLOW_UP", assignedAgentId: orgs.A.agentId, scheduleType: "IMMEDIATE", customerProfileIds: [profile.id] } as never);
+        await campaigns.start(context as never, campaign.id);
+        const before = provider.startCall.mock.calls.length;
+        await Promise.all([campaigns.dispatchNext(orgs.A.id, campaign.id), startCall(startRequest(`race-crm${round}`))]);
+        expect([round, provider.startCall.mock.calls.length - before]).toEqual([round, 1]);
+        await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "CANCELLED" } });
+      }
+    });
+
+    it("a live campaign call makes the CRM answer BUSY, and a live CRM call stops the campaign", async () => {
+      const context = { organizationId: orgs.A.id, userId: "qa", email: "qa@example.test", role: "OWNER" as const };
+      const profile = await profileFor("A", uniquePhone("camp-first"));
+      const campaign = await campaigns.create(context as never, { name: `QA camp first ${suffix}`, campaignType: "FOLLOW_UP", assignedAgentId: orgs.A.agentId, scheduleType: "IMMEDIATE", customerProfileIds: [profile.id] } as never);
+      await campaigns.start(context as never, campaign.id);
+      expect((await campaigns.dispatchNext(orgs.A.id, campaign.id)).dispatched).toBe(true);
+      const busy = await startCall(startRequest("after-campaign"));
+      expect([busy.statusCode, busy.json().code]).toEqual([429, "BUSY"]);
+      await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "CANCELLED" } });
+    });
+
+    it("revoking drops deliveries that were still queued, sends nothing more, and rotation shows no key material", async () => {
+      const created = (await api("POST", "/integration-clients", orgs.B.token, { name: "queued then revoked", webhookUrl: receiverUrl })).json();
+      const started = await api("POST", "/integrations/crm/calls", created.key, startRequest("queued-revoke", {}, "B"));
+      const callId = started.json().callId;
+      receiverStatus = 500;
+      await finish(callId, "no-answer");
+      const row = await failedDelivery(callId);
+      expect(row.status).toBe("PENDING");
+      const seen = eventsFor(callId).length;
+      await api("POST", `/integration-clients/${created.id}/revoke`, orgs.B.token);
+      const dropped = await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: row.id } });
+      expect(dropped.status).toBe("FAILED");
+      expect(dropped.nextAttemptAt).toBeNull();
+      receiverStatus = 200;
+      await deliveries.deliver(row.id);
+      expect(eventsFor(callId).length).toBe(seen);
+      const rotated = JSON.stringify((await api("POST", `/integration-clients/${created.id}/webhook-secret/rotate`, orgs.B.token)).json());
+      expect(rotated).not.toContain(created.key);
+      expect(rotated).not.toContain("keyHash");
+      expect(rotated).not.toContain("webhookSecretEncrypted");
+      // Another client of the same organisation is unaffected by the revoke.
+      const stillWorks = await startCall(startRequest("other-client", {}, "B"), "B");
+      expect(stillWorks.statusCode).toBe(200);
+    });
+
+    it("a same-status repeat still fills in the duration, and sends no second call.finished", async () => {
+      const callId = (await startCall(startRequest("dur"))).json().callId;
+      const outbound = await prisma.outboundCall.findUniqueOrThrow({ where: { id: callId } });
+      await outboundCalls.handleStatusCallback({ providerCallSid: outbound.providerCallSid as string, callStatus: "completed" });
+      await waitFor(() => eventsFor(callId, "call.finished")[0], "first finished");
+      await outboundCalls.handleStatusCallback({ providerCallSid: outbound.providerCallSid as string, callStatus: "completed", durationSeconds: 37 });
+      await sleep(400);
+      expect((await prisma.outboundCall.findUniqueOrThrow({ where: { id: callId } })).durationSeconds).toBe(37);
+      expect(eventsFor(callId, "call.finished")).toHaveLength(1);
+    });
+
+    it("non-CRM terminal statuses are final too, but a first terminal status still lands", async () => {
+      const profile = await profileFor("A", uniquePhone("nonCrmFinal"));
+      const call = await outboundCalls.create({ organizationId: orgs.A.id }, { customerProfileId: profile.id, agentId: orgs.A.agentId, reasonDescription: "manual", source: "MANUAL" });
+      await outboundCalls.handleStatusCallback({ providerCallSid: call.providerCallSid as string, callStatus: "ringing" });
+      await outboundCalls.handleStatusCallback({ providerCallSid: call.providerCallSid as string, callStatus: "busy" });
+      expect((await prisma.outboundCall.findUniqueOrThrow({ where: { id: call.id } })).status).toBe("BUSY");
     });
   });
 

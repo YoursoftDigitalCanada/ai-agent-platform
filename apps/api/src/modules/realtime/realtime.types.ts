@@ -58,6 +58,11 @@ export interface RealtimeAgentContext {
   upcomingAppointmentAt?: string | null;
   /** Present only for calls started through the CRM integration. */
   crmSalesCall?: CrmSalesCallContext;
+  /**
+   * The CRM call this live call belongs to. Present only for calls started through the CRM integration; it decides
+   * whether the CRM tools are registered and which lead they may touch. Never taken from the model.
+   */
+  crmCall?: { outboundCallId: string; integrationClientId: string; externalLeadId: string | null };
   /** True only for the owner's connection test call: the agent says it is a test call and hangs up. */
   testCall?: boolean;
   agentId: string;
@@ -80,6 +85,8 @@ export interface RealtimeConnection {
   closeTwilio: () => void;
   endCall?: () => Promise<void>;
   ready: boolean;
+  /** The CRM tools were registered for this live call (a CRM-started call only). */
+  crmTools?: boolean;
   startupAudio: string[];
   inputAudioOriginAt?: number;
   startupKnowledgeWarm?: boolean;

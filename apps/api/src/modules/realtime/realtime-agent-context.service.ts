@@ -84,6 +84,16 @@ export class RealtimeAgentContextService {
       upcomingAppointmentAt:
         callSession.call.appointments[0]?.startTime.toISOString() ?? null,
       ...crmSalesCallField(callSession.call.outboundCall?.metadata),
+      ...(callSession.call.outboundCall?.integrationClientId &&
+      jsonRecord(callSession.call.outboundCall.metadata)?.crm
+        ? {
+            crmCall: {
+              outboundCallId: callSession.call.outboundCall.id,
+              integrationClientId: callSession.call.outboundCall.integrationClientId,
+              externalLeadId: callSession.call.outboundCall.externalLeadId ?? null,
+            },
+          }
+        : {}),
       ...(jsonRecord(callSession.call.outboundCall?.metadata)?.testCall === true ? { testCall: true } : {}),
       agentId: agent.id,
       agentName: agent.name,

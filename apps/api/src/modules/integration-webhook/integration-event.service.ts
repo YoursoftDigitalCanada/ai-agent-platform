@@ -5,7 +5,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { CrmCallBodyService } from "./crm-call-body.service";
 import { WebhookQueueService } from "./webhook-queue.service";
 
-export type CrmEventType = "call.finished" | "call.summarized";
+export type CrmEventType = "call.finished" | "call.summarized" | "call.follow_up_needed";
 
 /** Creates webhook deliveries for calls placed through the CRM integration. Other calls send nothing. */
 @Injectable()
@@ -28,11 +28,22 @@ export class IntegrationEventService {
     return this.emit(organizationId, { callId }, "call.summarized", `summarized:${callId}:${generatedAt.getTime()}`);
   }
 
+  /**
+   * A CRM tool could not be answered during the live call (slow, down or an unusable answer): the CRM must follow the
+   * lead up itself. One event per call and tool.
+   */
+  emitFollowUp(organizationId: string, outboundCallId: string, tool: string, reason: "TIMEOUT" | "ERROR" | "BAD_ANSWER" | "RATE_LIMITED") {
+    return this.emit(organizationId, { outboundCallId }, "call.follow_up_needed", `followup:${outboundCallId}:${tool}`, {
+      followUp: { tool, reason },
+    });
+  }
+
   private async emit(
     organizationId: string,
     where: { outboundCallId?: string; callId?: string },
     type: CrmEventType,
     idSeed: string,
+    extra: Record<string, unknown> = {},
   ) {
     try {
       const outbound = await this.prisma.outboundCall.findFirst({
@@ -55,7 +66,7 @@ export class IntegrationEventService {
       const body = await this.bodies.build(organizationId, outbound.id);
       if (!body) return null;
       const eventId = `evt_${createHash("sha256").update(idSeed).digest("hex").slice(0, 32)}`;
-      const payload = { id: eventId, type, ...body } as unknown as Prisma.InputJsonObject;
+      const payload = { id: eventId, type, ...body, ...extra } as unknown as Prisma.InputJsonObject;
 
       let delivery;
       try {
@@ -87,7 +98,8 @@ export class IntegrationEventService {
   /** The id and type of the newest event for a call, shown on GET /calls/:id. */
   async latestEvent(organizationId: string, outboundCallId: string) {
     return this.prisma.webhookDelivery.findFirst({
-      where: { organizationId, callId: outboundCallId },
+      // Follow-up requests are not call results: GET /calls/:id keeps showing finished/summarized events only.
+      where: { organizationId, callId: outboundCallId, type: { in: ["call.finished", "call.summarized"] } },
       orderBy: { createdAt: "desc" },
       select: { eventId: true, type: true },
     });

@@ -91,7 +91,7 @@ export class PromptOrchestrator {
       : "";
     const organizationPrompt = this.buildOrganizationLayer(variables);
     const campaignPrompt = this.buildCampaignLayer(variables);
-    const salesCallPrompt = buildSalesCallBlock(input.context.crmSalesCall);
+    const salesCallPrompt = buildSalesCallBlock(input.context.crmSalesCall, input.availableToolNames ?? []);
     const leadCustomerContext = this.buildLeadCustomerLayer(variables);
     const toolInstructions = this.buildToolInstructionLayer(input, variables);
     const finalOutputRules = [

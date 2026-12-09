@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
+import { CrmToolService } from "../crm-tool/crm-tool.service";
 import { ToolRegistryService } from "../tool/tool-registry.service";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
@@ -33,6 +34,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     private readonly knowledge: RealtimeKnowledgeService,
     private readonly metrics: RealtimeMetricsService,
     private readonly promptOrchestrator: PromptOrchestrator,
+    @Optional() private readonly crmTools?: CrmToolService,
   ) {}
 
   async start(input: {
@@ -131,9 +133,13 @@ export class RealtimeGateway implements OnModuleDestroy {
       for (const queued of queuedEvents.splice(0)) {
         void this.processProviderEvent(connection, queued);
       }
+      // The CRM tools exist only in a call that was started through the CRM integration (never a test call).
+      const crmToolDefinitions = this.crmTools?.definitionsFor(context) ?? [];
+      connection.crmTools = crmToolDefinitions.length > 0;
       const realtimeTools = [
         ...tools,
         ...this.toolRegistry.registerRealtimeTools(this.knowledge.toolFor(context)),
+        ...crmToolDefinitions,
         endCallTool,
       ];
       const prompt = await this.promptOrchestrator.build({
@@ -339,6 +345,7 @@ export class RealtimeGateway implements OnModuleDestroy {
       connection.inputGapTimer = undefined;
     }
     this.events.clear(streamSid);
+    this.crmTools?.forget(connection.context.callId);
 
     try {
       if (notifyCaller) {

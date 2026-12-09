@@ -65,6 +65,9 @@ export class RealtimeSessionRepository {
             },
             outboundCall: {
               select: {
+                id: true,
+                integrationClientId: true,
+                externalLeadId: true,
                 metadata: true,
                 reasonType: true,
                 reasonDescription: true,

@@ -146,3 +146,6 @@ When Twilio refuses a call start for a reason about that one call, the answer is
 Account problems stay `TWILIO_ACCOUNT_PROBLEM` (422); outages stay 503. Organisations on the platform account get the same three codes (their message text is unchanged).
 
 Sweep fairness: organisations whose Twilio look-up failed in the previous settle sweep are handled after the others, so a few organisations with Twilio down cannot hold every slot.
+
+### CRM tools during a call
+The AI can look things up in the CRM during a CRM-started call (product info, free slots, booking, callback, do not call). The contract the CRM builds its tool endpoints against is in [`crm-call-tools.md`](crm-call-tools.md). New webhook event: `call.follow_up_needed`.

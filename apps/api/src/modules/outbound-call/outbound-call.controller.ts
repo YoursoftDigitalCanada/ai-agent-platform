@@ -89,6 +89,9 @@ export class OutboundCallController {
         answeredBy: optionalString(body.AnsweredBy),
         durationSeconds: optionalNumber(body.CallDuration),
         ...(ownAccount ? { organizationId: ownAccount } : {}),
+        ...(auth.organizationId
+          ? { adopt: { organizationId: auth.organizationId, from: optionalString(body.From) ?? null, to: optionalString(body.To) ?? null } }
+          : {}),
       });
     } catch (error) {
       // A business's number also reports inbound calls here; those are not outbound calls and need nothing.

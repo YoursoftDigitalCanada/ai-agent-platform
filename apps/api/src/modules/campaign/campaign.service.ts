@@ -7,6 +7,7 @@ import { CustomerTimelineService } from "../customer-timeline/customer-timeline.
 import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { OutboundCallUnconfirmedError } from "../outbound-call/outbound-call-unconfirmed.error";
 import { TwilioAccountProblemError } from "../twilio/twilio-account-errors";
 import { UsageService } from "../usage/usage.service";
 import { CampaignTargetService } from "./campaign-target.service";
@@ -328,6 +329,14 @@ export class CampaignService {
       ]);
       return { dispatched: true, targetId: target.id, outboundCallId: outbound.id };
     } catch (error) {
+      if (error instanceof OutboundCallUnconfirmedError) {
+        // The provider may have placed the call: the target follows that call (it settles on its own) and is never dialed again.
+        await this.prisma.campaignTarget.update({
+          where: { id: target.id },
+          data: { status: "CALL_CREATED", outboundCallId: error.outboundCallId, failureReason: null },
+        });
+        return { dispatched: true, targetId: target.id, outboundCallId: error.outboundCallId };
+      }
       if (error instanceof TwilioAccountProblemError) {
         // The business's own Twilio account is the problem, not this contact: give the attempt back and stop dialing.
         await this.prisma.campaignTarget.update({

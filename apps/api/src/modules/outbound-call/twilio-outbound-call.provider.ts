@@ -27,6 +27,20 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
     });
   }
 
+  async findCall(input: { organizationId: string; from: string; to: string; since: Date }) {
+    const number = await this.prisma.phoneNumber.findFirst({
+      where: { phoneNumber: input.from, organizationId: input.organizationId },
+      select: { provider: true, countryCode: true, country: true },
+    });
+    const provider = await this.telephony.forOrganization(input.organizationId, {
+      provider: number?.provider ?? "TWILIO",
+      organizationCountry: number?.countryCode ?? number?.country ?? undefined,
+    });
+    const finder = (provider as unknown as { findRecentCall?: (i: { from: string; to: string; since: Date }) => Promise<{ providerCallSid: string; status: string } | null> }).findRecentCall;
+    if (!finder) return null;
+    return finder.call(provider, { from: input.from, to: input.to, since: input.since });
+  }
+
   async cancelCall(providerCallSid: string) {
     const provider = await this.providerForCallSid(providerCallSid);
     return provider.endCall(providerCallSid, { status: "canceled" });

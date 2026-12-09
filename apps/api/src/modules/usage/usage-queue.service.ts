@@ -58,7 +58,9 @@ export class UsageQueueService implements OnModuleInit, OnModuleDestroy {
       this.metrics.increment("usage_job_failures");
       this.logger.warn(`Usage job ${job?.id ?? "unknown"} failed: ${error.name}`);
     });
-    void this.registerSchedulers();
+    void this.registerSchedulers().catch((error) => {
+      this.logger.warn(`Could not register usage schedulers: ${error instanceof Error ? error.message : "error"}`);
+    });
   }
 
   async enqueue(name: UsageJobName, organizationId?: string) {

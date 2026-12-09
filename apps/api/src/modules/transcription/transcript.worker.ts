@@ -67,7 +67,7 @@ export class TranscriptWorker implements OnModuleInit, OnModuleDestroy {
         concurrency: this.config.get<number>("openai.transcriptionWorkerConcurrency") ?? 3,
       },
     );
-    this.worker.on("failed", (job, error) => void this.onFailed(job, error));
+    this.worker.on("failed", (job, error) => void this.onFailed(job, error).catch((failure) => this.logger.warn(`Could not dead-letter a transcript job: ${failure instanceof Error ? failure.message : "error"}`)));
   }
 
   async onModuleDestroy() {

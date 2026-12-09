@@ -114,7 +114,9 @@ export class RecordingBufferService implements OnModuleDestroy {
 
     session.draining = true;
     setImmediate(() => {
-      void this.drain(session);
+      void this.drain(session).catch((error) => {
+        this.logger.warn(`Recording write failed: ${error instanceof Error ? error.message : "error"}`);
+      });
     });
   }
 

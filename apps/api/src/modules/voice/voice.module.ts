@@ -5,6 +5,7 @@ import { MediaStreamModule } from "../media-stream/media-stream.module";
 import { RealtimeModule } from "../realtime/realtime.module";
 import { RecordingModule } from "../recording/recording.module";
 import { TranscriptionModule } from "../transcription/transcription.module";
+import { OutboundCallModule } from "../outbound-call/outbound-call.module";
 import { TwilioModule } from "../twilio/twilio.module";
 import { TelephonyModule } from "../telephony/telephony.module";
 import { CallController } from "./call.controller";
@@ -41,6 +42,7 @@ import { ExotelIncomingCallController } from "./exotel-incoming-call.controller"
     AuthModule,
     TenantModule,
     TwilioModule,
+    OutboundCallModule,
     TelephonyModule,
     MediaStreamModule,
     RealtimeModule,

@@ -102,7 +102,9 @@ export class BillingQueueService implements OnModuleInit, OnModuleDestroy {
       this.metrics?.increment("billing_job_failures");
       this.logger.warn(`Billing job ${job?.id ?? "unknown"} failed: ${error.message}`);
     });
-    void this.registerSchedulers();
+    void this.registerSchedulers().catch((error) => {
+      this.logger.warn(`Could not register billing schedulers: ${error instanceof Error ? error.message : "error"}`);
+    });
   }
 
   async enqueue(name: BillingJobName, eventId?: string, delay = 0, provider = "STRIPE") {

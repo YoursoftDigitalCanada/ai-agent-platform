@@ -60,6 +60,6 @@ export class ProvisioningError extends HttpException {
     message: string,
     extra: Record<string, unknown> = {},
   ) {
-    super({ code, message, ...extra }, STATUS[code]);
+    super({ code, message, ...(Object.keys(extra).length ? { details: extra } : {}) }, STATUS[code]);
   }
 }

@@ -6,6 +6,7 @@ import {
   destinationProblemMessage,
   cleanTwilioText,
   TwilioAccountProblemError,
+  TwilioUnconfirmedError,
 } from "./twilio-account-errors";
 import { TwilioCredentialService, type TwilioCredentials } from "./twilio-credential.service";
 import type {
@@ -113,6 +114,8 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 
 class TwilioTimeout extends Error {}
 
+const hasSid = (body: Record<string, unknown>) => typeof body.sid === "string" && body.sid.length > 0;
+
 @Injectable()
 export class TwilioService implements TelephonyProvider {
   /** Set only on an instance made by `scoped`: that instance talks to one business's own account. */
@@ -148,7 +151,7 @@ export class TwilioService implements TelephonyProvider {
   async validateConnection(): Promise<TelephonyAccount> {
     const account = await this.request<TwilioAccountResponse>(
       `/2010-04-01/Accounts/${this.accountSid}.json`,
-      { expect: (body) => typeof body.sid === "string" && body.sid.length > 0 },
+      { expect: hasSid },
     );
     return {
       accountSid: account.sid,
@@ -293,7 +296,7 @@ export class TwilioService implements TelephonyProvider {
     if (input.statusCallbackUrl) body.set("StatusCallback", input.statusCallbackUrl);
     const result = await this.request<TwilioMessageResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Messages.json`,
-      { method: "POST", body },
+      { method: "POST", body, expect: hasSid },
     );
     return { providerMessageId: result.sid, status: result.status ?? "queued" };
   }
@@ -309,7 +312,7 @@ export class TwilioService implements TelephonyProvider {
     );
     const result = await this.request<TwilioCallResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
-      { method: "POST", body },
+      { method: "POST", body, expect: hasSid },
     );
     return { providerCallId: result.sid, status: result.status ?? "queued" };
   }
@@ -329,9 +332,36 @@ export class TwilioService implements TelephonyProvider {
     }
     const result = await this.request<TwilioCallResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
-      { method: "POST", body, expect: (answer) => typeof answer.sid === "string" && answer.sid.length > 0 },
+      { method: "POST", body, expect: hasSid },
     );
     return { providerCallSid: result.sid, status: result.status ?? "queued" };
+  }
+
+  /**
+   * The newest outbound call this account placed from `from` to `to` since `since`, or null. Used once to settle a call
+   * start whose answer never arrived. Exact numbers only; anything unexpected throws (the caller then waits and retries).
+   */
+  async findRecentCall(input: { from: string; to: string; since: Date }): Promise<{ providerCallSid: string; status: string } | null> {
+    const query = new URLSearchParams();
+    query.set("From", input.from);
+    query.set("To", input.to);
+    query.set("StartTime>", input.since.toISOString().slice(0, 10));
+    query.set("PageSize", "20");
+    const result = await this.request<{ calls?: Array<Record<string, unknown>> }>(
+      `/2010-04-01/Accounts/${this.accountSid}/Calls.json?${query.toString()}`,
+      { expect: (answer) => Array.isArray(answer.calls) },
+    );
+    const earliest = input.since.getTime() - 2 * 60_000;
+    const matches = (result.calls ?? [])
+      .filter((call) => call.from === input.from && call.to === input.to && typeof call.sid === "string")
+      .filter((call) => String(call.direction ?? "outbound-api").startsWith("outbound"))
+      .filter((call) => {
+        const created = Date.parse(String(call.date_created ?? ""));
+        return Number.isNaN(created) || created >= earliest;
+      })
+      .sort((a, b) => Date.parse(String(b.date_created ?? 0)) - Date.parse(String(a.date_created ?? 0)));
+    const first = matches[0];
+    return first ? { providerCallSid: String(first.sid), status: String(first.status ?? "queued") } : null;
   }
 
   async cancelOutboundCall(callSid: string): Promise<void> {
@@ -425,7 +455,7 @@ export class TwilioService implements TelephonyProvider {
     body.set("StatusCallbackMethod", "POST");
     await this.request(
       `/2010-04-01/Accounts/${this.accountSid}/IncomingPhoneNumbers/${encodeURIComponent(phoneNumberSid)}.json`,
-      { method: "POST", body },
+      { method: "POST", body, expect: hasSid },
     );
   }
 
@@ -439,7 +469,7 @@ export class TwilioService implements TelephonyProvider {
     if (previous.voiceApplicationSid) body.set("VoiceApplicationSid", previous.voiceApplicationSid);
     await this.request(
       `/2010-04-01/Accounts/${this.accountSid}/IncomingPhoneNumbers/${encodeURIComponent(phoneNumberSid)}.json`,
-      { method: "POST", body },
+      { method: "POST", body, expect: hasSid },
     );
   }
 
@@ -476,7 +506,7 @@ export class TwilioService implements TelephonyProvider {
       return await Promise.race([this.exchange<T>(path, options, controller.signal), deadline]);
     } catch (error) {
       if (error instanceof TwilioTimeout) {
-        throw new ServiceUnavailableException("Twilio did not answer in time. Try again shortly.");
+        throw new TwilioUnconfirmedError("Twilio did not answer in time. Try again shortly.");
       }
       throw error;
     } finally {
@@ -506,7 +536,7 @@ export class TwilioService implements TelephonyProvider {
       if (signal.aborted) throw new TwilioTimeout();
       // The platform account keeps its exact old behaviour; a business account never shows a network error text.
       if (!this.fixed) throw error;
-      throw new ServiceUnavailableException("Twilio could not be reached. Try again shortly.");
+      throw new TwilioUnconfirmedError("Twilio could not be reached. Try again shortly.");
     }
 
     if (!response.ok) {
@@ -530,10 +560,10 @@ export class TwilioService implements TelephonyProvider {
       body = await response.json();
     } catch {
       if (signal.aborted) throw new TwilioTimeout();
-      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+      throw new TwilioUnconfirmedError("Twilio gave an unexpected answer. Try again shortly.");
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+      throw new TwilioUnconfirmedError("Twilio gave an unexpected answer. Try again shortly.");
     }
     const record = body as Record<string, unknown>;
     if (typeof record.code === "number" && typeof record.status === "number" && record.status >= 400) {
@@ -545,7 +575,7 @@ export class TwilioService implements TelephonyProvider {
       });
     }
     if (options.expect && !options.expect(record)) {
-      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+      throw new TwilioUnconfirmedError("Twilio gave an unexpected answer. Try again shortly.");
     }
     return record as T;
   }

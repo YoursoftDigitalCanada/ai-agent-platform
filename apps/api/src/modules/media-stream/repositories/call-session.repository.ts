@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { ConflictException, Injectable } from "@nestjs/common";
 import type { CallSessionStatus, Prisma } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 
@@ -43,6 +43,14 @@ export class CallSessionRepository {
   }) {
     const connectedAt = new Date();
     return this.prisma.$transaction(async (tx) => {
+      // A stream id that already has a session may only be restarted for the same call; it is never re-pointed.
+      const existing = await tx.callSession.findUnique({
+        where: { streamSid: input.streamSid },
+        select: { callId: true, organizationId: true },
+      });
+      if (existing && (existing.callId !== input.callId || existing.organizationId !== input.organizationId)) {
+        throw new ConflictException("This stream id already belongs to another call.");
+      }
       const session = await tx.callSession.upsert({
         where: { streamSid: input.streamSid },
         create: {

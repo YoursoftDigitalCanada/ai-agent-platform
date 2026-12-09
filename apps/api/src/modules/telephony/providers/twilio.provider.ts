@@ -112,6 +112,10 @@ export class TwilioProvider implements TelephonyProvider {
     };
   }
 
+  findRecentCall(input: { from: string; to: string; since: Date }) {
+    return this.twilio.findRecentCall(input);
+  }
+
   async endCall(
     providerCallSid: string,
     input?: { message?: string; status?: "canceled" | "completed" },

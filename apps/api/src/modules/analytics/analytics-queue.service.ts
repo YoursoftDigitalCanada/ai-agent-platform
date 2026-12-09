@@ -43,7 +43,9 @@ export class AnalyticsQueueService implements OnModuleInit, OnModuleDestroy {
     this.worker.on("failed", (job, error) =>
       this.logger.warn(`Analytics job ${job?.id ?? "unknown"} failed: ${error.name}`),
     );
-    void this.schedulers();
+    void this.schedulers().catch((error) => {
+      this.logger.warn(`Could not register analytics schedulers: ${error instanceof Error ? error.message : "error"}`);
+    });
   }
   async enqueue(name: JobName, data: JobData = {}) {
     await this.queue?.add(name, data);

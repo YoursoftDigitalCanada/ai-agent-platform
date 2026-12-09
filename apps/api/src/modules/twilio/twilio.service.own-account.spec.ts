@@ -142,7 +142,7 @@ describe("TwilioService with a business's own account", () => {
   });
 
   it("sets only the voice and status webhooks on one number, and restores the previous values", async () => {
-    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({}));
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ sid: "PN1" }));
     await service.scoped(own).setNumberVoiceConfig("PN1", { voiceUrl: "https://p/voice", statusCallback: "https://p/status" });
     const set = fetchMock.mock.calls[0][1]?.body as URLSearchParams;
     expect(String(fetchMock.mock.calls[0][0])).toBe(`https://api.twilio.com/2010-04-01/Accounts/${OWN_SID}/IncomingPhoneNumbers/PN1.json`);

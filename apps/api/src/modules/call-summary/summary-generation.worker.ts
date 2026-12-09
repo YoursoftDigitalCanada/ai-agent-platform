@@ -44,7 +44,7 @@ export class SummaryGenerationWorker implements OnModuleInit, OnModuleDestroy {
         concurrency: this.config.get<number>("openai.summaryWorkerConcurrency") ?? 2,
       },
     );
-    this.worker.on("failed", (job, error) => void this.onFailed(job, error));
+    this.worker.on("failed", (job, error) => void this.onFailed(job, error).catch(() => undefined));
   }
 
   async onModuleDestroy() {

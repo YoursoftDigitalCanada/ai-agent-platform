@@ -285,7 +285,12 @@ export class RealtimeGateway implements OnModuleDestroy {
       return;
     }
     this.logger.warn(`OpenAI Realtime disconnected: ${reason}`);
-    await this.terminate(streamSid, connection, "failed", reason, true);
+    try {
+      await this.terminate(streamSid, connection, "failed", reason, true);
+    } catch (error) {
+      // Called with `void` by the connection manager: a rejection here would end the process.
+      this.logger.error(`Could not finish a call after OpenAI closed: ${readError(error)}`);
+    }
   }
 
   private async processProviderEvent(
@@ -310,7 +315,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     if (!connection) {
       return;
     }
-    await this.terminate(streamSid, connection, "failed", reason, notifyCaller);
+    try {
+      await this.terminate(streamSid, connection, "failed", reason, notifyCaller);
+    } catch (error) {
+      this.logger.error(`Could not record a failed call: ${readError(error)}`);
+    }
   }
 
   private async terminate(
@@ -388,16 +397,22 @@ function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
-/** The whole prompt of the owner's connection test call: say who is calling, then hang up. */
 /** A business name for inside a quoted spoken script: no quotes, backticks, braces or line breaks that could end the quote. */
 export function spokenName(name: string | null | undefined) {
   const cleaned = safeSingleLine(name)
-    .replace(/["'`\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB{}<>\\]/g, " ")
+    // An apostrophe inside a word (Joe's) is kept as the modifier letter U+02BC, which can not end a quote.
+    .replace(/(\p{L})['\u2019](?=\p{L})/gu, "$1\u02BC")
+    .replace(/["'`\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A\u300C-\u300F\uFF02\uFF07{}<>\\]/g, " ")
+    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200F]/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60)
     .trim();
   return cleaned || "the business";
 }
 
+/** The whole prompt of the owner's connection test call: say who is calling, then hang up. */
 function testCallInstructions(context: RealtimeAgentContext) {
   const business = spokenName(context.organizationName);
   return [

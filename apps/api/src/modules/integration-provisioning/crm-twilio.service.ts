@@ -1,3 +1,4 @@
+import { OutboundCallUnconfirmedError } from "../outbound-call/outbound-call-unconfirmed.error";
 import { BadRequestException, HttpException, Injectable, Logger } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
@@ -170,11 +171,31 @@ export class CrmTwilioService {
     }
 
     // 4. Point the number's voice and status webhooks at the platform, on the owner's account.
+    // If this (or the credential save) fails, Twilio may or may not have applied it: put the previous settings back. When that
+    // is not possible the row is kept, soft-deleted, with the previous settings, so a retry never loses the original.
+    const rollback = async () => {
+      let restoredOk = alreadyOurs;
+      if (!alreadyOurs) {
+        try {
+          await client.restoreNumberVoiceConfig(found.providerSid, previous);
+          restoredOk = true;
+        } catch {
+          restoredOk = false;
+        }
+      }
+      if (restoredOk) {
+        if (createdRow) await this.prisma.phoneNumber.delete({ where: { id: rowId } }).catch(() => undefined);
+        else if (taken) await this.restoreRow(taken.id, taken).catch(() => undefined);
+      } else {
+        await this.prisma.phoneNumber
+          .update({ where: { id: rowId }, data: { status: "INACTIVE", agentId: null, deletedAt: new Date() } })
+          .catch(() => undefined);
+      }
+    };
     try {
       if (!alreadyOurs) await client.setNumberVoiceConfig(found.providerSid, ours);
     } catch (error) {
-      if (createdRow) await this.prisma.phoneNumber.delete({ where: { id: rowId } }).catch(() => undefined);
-      else if (taken) await this.restoreRow(taken.id, taken).catch(() => undefined);
+      await rollback();
       throw this.mapTwilioError(error, "configure");
     }
 
@@ -182,8 +203,7 @@ export class CrmTwilioService {
     try {
       await this.credentials.save(organization.id, { accountSid: accountSid, authToken: input.authToken });
     } catch (error) {
-      if (!alreadyOurs) await client.restoreNumberVoiceConfig(found.providerSid, previous).catch(() => undefined);
-      if (createdRow) await this.prisma.phoneNumber.delete({ where: { id: rowId } }).catch(() => undefined);
+      await rollback();
       throw error;
     }
 
@@ -412,6 +432,7 @@ export class CrmTwilioService {
         return { callId: outbound.id, status: outbound.status };
       } catch (error) {
         if (error instanceof TwilioAccountProblemError || error instanceof ProvisioningError) throw error;
+        if (error instanceof OutboundCallUnconfirmedError) throw error;
         if (error instanceof HttpException && error.getStatus() === 503) {
           throw new ProvisioningError("TELEPHONY_UNAVAILABLE", "Twilio could not be reached. Try again shortly.");
         }

@@ -273,6 +273,9 @@ export class IntegrationCrmService {
         organizationId,
         status: { in: ACTIVE_STATUSES },
         createdAt: { gt: new Date(now.getTime() - STALE_ACTIVE_CALL_MS) },
+        // An unconfirmed start (no answer from the provider yet) does not hold the organisation's line:
+        // it settles on its own, and the same idempotency key still returns that very call.
+        NOT: { metadata: { path: ["unconfirmed"], equals: true } },
       },
       select: { id: true },
     });

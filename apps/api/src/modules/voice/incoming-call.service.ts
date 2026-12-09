@@ -12,6 +12,7 @@ import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
+import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import type { TelephonyProviderName } from "../telephony/providers/telephony-provider.interface";
 
@@ -30,6 +31,7 @@ export class IncomingCallService {
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
     @Optional() private readonly automations?: AutomationEngineService,
     @Optional() private readonly twilioCredentials?: TwilioCredentialService,
+    @Optional() private readonly outboundCalls?: OutboundCallService,
   ) {}
 
   async handle(
@@ -39,8 +41,15 @@ export class IncomingCallService {
     const webhookStartedAt = this.metrics.now();
     const input = parseWebhook(payload);
     const outbound = isOutboundDirection(input.Direction);
-    const calledNumber = normalizeE164(outbound ? input.From : input.To);
-    const callerNumber = normalizeCallerNumber(outbound ? input.To : input.From);
+    let calledNumber: string;
+    let callerNumber: string;
+    try {
+      calledNumber = normalizeE164(outbound ? input.From : input.To);
+      callerNumber = normalizeCallerNumber(outbound ? input.To : input.From);
+    } catch {
+      // A number Twilio would never send: end the call cleanly instead of failing the webhook.
+      return this.twiml.hangup();
+    }
     const lookupStartedAt = this.metrics.now();
     const route = await this.routing.resolve(calledNumber);
     this.metrics.observe("db_lookup_ms", lookupStartedAt, Boolean(route));
@@ -48,6 +57,21 @@ export class IncomingCallService {
       this.defer(() => this.auditRoutingFailure(calledNumber, input.CallSid));
       this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
       return this.twiml.unavailable();
+    }
+    const isTwilioMedia = !options.mediaProvider || options.mediaProvider === "TWILIO";
+    if (outbound && isTwilioMedia && this.outboundCalls) {
+      // The AI only ever speaks on an outbound call this platform started (or an unconfirmed start of that organisation).
+      const verdict = await this.outboundCalls.confirmOutboundVoiceWebhook({
+        organizationId: route.organizationId,
+        twilioCallSid: input.CallSid,
+        from: calledNumber,
+        to: callerNumber,
+      });
+      if (verdict === "UNKNOWN") {
+        this.defer(() => this.audit(route.organizationId, "call.unknown_outbound_refused", undefined, { twilioCallSid: input.CallSid }));
+        this.metrics.observe("webhook_processing_ms", webhookStartedAt, false);
+        return this.twiml.hangup();
+      }
     }
     const forwardingLoop = callerNumber.startsWith("+")
       ? await this.phoneNumbers.findForwardingLoopSource({

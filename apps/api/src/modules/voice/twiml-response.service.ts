@@ -20,6 +20,11 @@ export class TwiMLResponseService {
     ].join("");
   }
 
+  /** Ends the call at once, with nothing spoken and nothing connected. */
+  hangup(): string {
+    return ['<?xml version="1.0" encoding="UTF-8"?>', "<Response>", "<Hangup/>", "</Response>"].join("");
+  }
+
   unavailable(): string {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',

@@ -81,7 +81,7 @@ export class RealtimeMetricsService {
     }
     this.eventLoop.enable();
     if (process.env.NODE_ENV !== "test") {
-      const interval = setInterval(() => void this.persist(), PERSIST_EVERY_MS);
+      const interval = setInterval(() => void this.persist().catch(() => undefined), PERSIST_EVERY_MS);
       interval.unref?.();
     }
   }

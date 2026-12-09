@@ -53,7 +53,10 @@ export class SmsQueueService implements OnModuleInit, OnModuleDestroy {
   async enqueue(name: SmsJobName, data: SmsJobData, delay = 0) {
     if (!this.queue) {
       const timer = setTimeout(
-        () => void this.delivery.deliver(data.organizationId, data.messageId),
+        () =>
+          void this.delivery.deliver(data.organizationId, data.messageId).catch((error) => {
+            this.logger.warn(`SMS delivery failed: ${error instanceof Error ? error.message : "error"}`);
+          }),
         delay,
       );
       timer.unref();

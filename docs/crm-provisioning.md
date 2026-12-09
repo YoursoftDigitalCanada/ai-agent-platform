@@ -114,3 +114,20 @@ that the table exists, and `20261209140000_lead_import_campaign_fk` adds the key
 simulated production database (all migrations marked applied with their original checksums, then the fix deployed: only the new migration ran)
 and on an empty database (all migrations apply, `migrate status` clean). `migrate deploy` does not re-check edited applied files;
 `migrate dev` on a database that has the old checksum will report the edited migration, so developers with local copies should reset them.
+
+
+## Round 2 contract changes
+
+### Unconfirmed call starts (what the CRM must handle)
+When Twilio gives no readable answer to a call start (timeout, broken connection, unreadable 2xx), the platform no longer marks the call FAILED.
+- `POST` start-call answers **503** with `code: "CALL_UNCONFIRMED"` and `details: { callId, status: "DIALING" }`. The call may still be placed.
+- The CRM must **not** start another call for that lead. Repeat the request with the **same idempotency key**: it returns the same call (never a second one).
+- No `finished` webhook is sent until the call settles, and then exactly one is sent. The call settles when Twilio's own voice webhook or status callback for it arrives (same number pair, same organisation), after which it proceeds as the same call, or, if nothing arrives within 2 minutes, after one look-up of recent calls at Twilio: found means linked, not found means FAILED (also FAILED if Twilio cannot be asked for 10 minutes).
+- An unconfirmed call does not hold the organisation's line (a start with a new key is accepted); only the same key is guaranteed not to double-call.
+- The voice webhook never runs the AI for an outbound call that matches no known or unconfirmed outbound call of that organisation: it answers hang-up TwiML. A malformed `To`/`From` also answers hang-up TwiML, not 500.
+
+### Other changes
+- Error bodies of provisioning errors may carry a whitelisted `details` object (no secrets); disconnect 503 includes `restoredNumbers` and `notRestoredNumbers` there and at top level.
+- Connect: a number-update or save failure after Twilio applied the new webhooks restores the previous configuration; the original previous configuration is kept so a retry never overwrites it with platform URLs. Twilio answers without a `sid` (call start, SMS, verification call, number update) count as unreadable.
+- Media streams: one stream per connection, a streamSid cannot be taken over by another call/connection, a repeated `connected` keeps the connection state, disconnect stops all streams of the connection.
+- The API process logs unhandled promise rejections and keeps running.

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, Optional } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from "@nestjs/common";
 import { RecordingService } from "../recording/recording.service";
 import { TwilioWebhookAuthService } from "../twilio/twilio-webhook-auth.service";
 import { RealtimeGateway } from "../realtime/realtime.gateway";
@@ -15,6 +15,8 @@ import { StreamLifecycleService } from "./stream-lifecycle.service";
 export class MediaStreamService {
   private readonly logger = new Logger(MediaStreamService.name);
   private readonly connections = new Map<string, MediaStreamConnectionState>();
+  /** streamSid -> the connection that started it: a stream id belongs to exactly one connection. */
+  private readonly streamOwners = new Map<string, string>();
 
   constructor(
     private readonly lifecycle: StreamLifecycleService,
@@ -24,12 +26,12 @@ export class MediaStreamService {
     @Optional() private readonly webhookAuth?: TwilioWebhookAuthService,
   ) {}
 
-  /** `auth` is kept when the same connection announces itself again. */
+  /** `auth` and any started stream are kept when the same connection announces itself again. */
   registerConnection(connectionId: string, auth?: { credentialId: string | null }) {
+    const existing = this.connections.get(connectionId);
     this.connections.set(connectionId, {
-      connectionId,
-      connectedAt: new Date(),
-      ...((auth ?? this.connections.get(connectionId)?.auth) ? { auth: auth ?? this.connections.get(connectionId)?.auth } : {}),
+      ...(existing ?? { connectionId, connectedAt: new Date() }),
+      ...(auth ? { auth } : {}),
     });
   }
 
@@ -71,6 +73,9 @@ export class MediaStreamService {
   async handleDisconnect(connectionId: string) {
     const connection = this.connections.get(connectionId);
     this.connections.delete(connectionId);
+    if (connection?.streamSid && this.streamOwners.get(connection.streamSid) === connectionId) {
+      this.streamOwners.delete(connection.streamSid);
+    }
     if (connection?.streamSid) {
       await Promise.all([
         this.realtime.stop(connection.streamSid),
@@ -81,6 +86,32 @@ export class MediaStreamService {
   }
 
   private async handleStart(
+    connectionId: string,
+    event: TwilioStartEvent,
+    sendToTwilio?: (event: Record<string, unknown>) => boolean,
+    closeTwilio?: () => void,
+  ) {
+    const own = this.connections.get(connectionId);
+    // One stream per connection, and a stream id that another connection already runs can not be taken over.
+    if (own?.streamSid) {
+      throw new ForbiddenException("This connection already started a stream.");
+    }
+    const holder = this.streamOwners.get(event.start.streamSid);
+    if (holder && holder !== connectionId) {
+      throw new ForbiddenException("This stream id is already in use.");
+    }
+    this.streamOwners.set(event.start.streamSid, connectionId);
+    try {
+      return await this.startStream(connectionId, event, sendToTwilio, closeTwilio);
+    } catch (error) {
+      if (this.streamOwners.get(event.start.streamSid) === connectionId && this.connections.get(connectionId)?.streamSid !== event.start.streamSid) {
+        this.streamOwners.delete(event.start.streamSid);
+      }
+      throw error;
+    }
+  }
+
+  private async startStream(
     connectionId: string,
     event: TwilioStartEvent,
     sendToTwilio?: (event: Record<string, unknown>) => boolean,
@@ -131,6 +162,7 @@ export class MediaStreamService {
       this.stopRecording(event.streamSid),
     ]);
     this.connections.delete(connectionId);
+    if (this.streamOwners.get(event.streamSid) === connectionId) this.streamOwners.delete(event.streamSid);
     return result;
   }
 

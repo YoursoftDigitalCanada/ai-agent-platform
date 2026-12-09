@@ -1,4 +1,4 @@
-import { HttpException } from "@nestjs/common";
+import { HttpException, ServiceUnavailableException } from "@nestjs/common";
 
 /** Why a Twilio request failed, from the point of view of the platform. */
 export type TwilioFailureKind = "ACCOUNT" | "UNAVAILABLE" | "DESTINATION" | "REQUEST";
@@ -94,4 +94,16 @@ export class TwilioAccountProblemError extends HttpException {
   ) {
     super({ code: "TWILIO_ACCOUNT_PROBLEM", message }, 422);
   }
+}
+
+/**
+ * Twilio may or may not have acted: the request timed out, the connection broke after it was sent, or a success answer
+ * could not be read. A call start that ends like this is UNCONFIRMED, never simply failed.
+ */
+export class TwilioUnconfirmedError extends ServiceUnavailableException {
+  readonly unconfirmed = true as const;
+}
+
+export function isUnconfirmedError(error: unknown): boolean {
+  return error instanceof TwilioUnconfirmedError;
 }

@@ -12,12 +12,18 @@ export interface TwilioSignatureValidationInput {
 export class TwilioSignatureService {
   constructor(private readonly config: ConfigService) {}
 
+  /** Validates with the PLATFORM account's token only. Requests of a business's own account use `validateWithToken`. */
   validateRequest(input: TwilioSignatureValidationInput): boolean {
-    if (!input.signature || !this.authToken) {
+    return this.validateWithToken(input, this.authToken);
+  }
+
+  /** Validates against exactly this account token; an empty token never validates anything. */
+  validateWithToken(input: TwilioSignatureValidationInput, authToken: string): boolean {
+    if (!input.signature || !authToken) {
       return false;
     }
 
-    const expected = this.computeSignature(input.url, input.params);
+    const expected = this.computeSignature(input.url, input.params, authToken);
     const received = Buffer.from(input.signature);
     const calculated = Buffer.from(expected);
 
@@ -28,7 +34,7 @@ export class TwilioSignatureService {
     return timingSafeEqual(received, calculated);
   }
 
-  private computeSignature(url: string, params: Record<string, string | string[] | undefined>) {
+  private computeSignature(url: string, params: Record<string, string | string[] | undefined>, authToken: string) {
     const payload = Object.keys(params)
       .sort()
       .reduce((accumulator, key) => {
@@ -40,7 +46,7 @@ export class TwilioSignatureService {
         return `${accumulator}${key}${normalizedValue}`;
       }, url);
 
-    return createHmac("sha1", this.authToken).update(payload).digest("base64");
+    return createHmac("sha1", authToken).update(payload).digest("base64");
   }
 
   private get authToken(): string {

@@ -598,6 +598,11 @@ enum TwilioConnectionStatus {
   DISCONNECTED
 }
 
+enum OrganizationTwilioStatus {
+  ACTIVE
+  PROBLEM
+}
+
 enum CallDirection {
   INBOUND
   OUTBOUND
@@ -744,6 +749,7 @@ model Organization {
   outboundCalls              OutboundCall[]
   campaigns                  Campaign[]
   twilioConnections          TwilioConnection[]
+  twilioCredential           OrganizationTwilioCredential?
   calls                      Call[]
   callSessions               CallSession[]
   realtimeSessions           RealtimeSession[]
@@ -1368,6 +1374,10 @@ model PhoneNumber {
   purchaseSource  PurchaseSource?
   status          PhoneNumberStatus   @default(UNASSIGNED)
   twilioSid       String?
+  /// The Twilio account that owns this number: null means the platform's own Twilio account.
+  twilioAccountSid     String?
+  /// The webhook settings the number had on the owner's account before the platform took it over (restored on disconnect).
+  twilioPreviousConfig Json?
   voiceWebhookUrl String?
   smsWebhookUrl   String?
   monthlyCost     Decimal?            @db.Decimal(20, 2)
@@ -1932,6 +1942,27 @@ model TwilioConnection {
   @@index([status])
   @@index([deletedAt])
   @@map("twilio_connections")
+}
+
+/// A business's own Twilio account for AI calls (one per organisation). The tokens are encrypted at rest.
+model OrganizationTwilioCredential {
+  id                    String                   @id @default(uuid())
+  organizationId        String                   @unique
+  accountSid            String
+  authTokenEncrypted    String
+  apiKeySid             String?
+  apiKeySecretEncrypted String?
+  status                OrganizationTwilioStatus @default(ACTIVE)
+  lastVerifiedAt        DateTime?
+  lastError             String?
+  lastErrorAt           DateTime?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([accountSid])
+  @@map("organization_twilio_credentials")
 }
 
 model Widget {

@@ -29,7 +29,7 @@ describe("CrmToolService", () => {
   const events = { emitFollowUp: jest.fn(async () => ({})) };
   const doNotCall = { addMany: jest.fn(async () => ({ added: 1, alreadyListed: 0 })) };
   const config = { get: jest.fn((key: string) => (key === "crmTools.timeoutMs" ? 300 : undefined)) };
-  const service = new CrmToolService(prisma as never, encryption as never, events as never, doNotCall as never, config as never);
+  let service: CrmToolService;
   const context = { organizationId: "org-1", callId: "call-1", outboundCallId: "oc-1", integrationClientId: "client-1", leadPhone: "+14165551111" };
 
   beforeAll(async () => {
@@ -49,7 +49,7 @@ describe("CrmToolService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service.forget("call-1");
+    service = new CrmToolService(prisma as never, encryption as never, events as never, doNotCall as never, config as never);
     seen = [];
     outboundRows.set("oc-1", { externalLeadId: "lead-42" });
     client = { webhookUrl: `${base}/api/agent-webhooks/`, webhookSecretEncrypted: "enc" };
@@ -181,9 +181,8 @@ describe("CrmToolService", () => {
     expect(ok).toMatchObject({ endCall: true, fallback: false });
     expect(doNotCall.addMany).toHaveBeenCalledWith("org-1", ["+14165551111"], expect.objectContaining({ source: "CRM_TOOL" }));
 
-    service.forget("call-1");
     handler = (_request, response) => { response.statusCode = 500; response.end(); };
-    const down = await service.run(context, "mark_do_not_call", {});
+    const down = await service.run({ ...context, callId: "call-3" }, "mark_do_not_call", {});
     expect(down).toMatchObject({ endCall: true, fallback: true });
     expect(doNotCall.addMany).toHaveBeenCalledTimes(2);
     expect(events.emitFollowUp).toHaveBeenCalledWith("org-1", "oc-1", "mark_do_not_call", "ERROR");

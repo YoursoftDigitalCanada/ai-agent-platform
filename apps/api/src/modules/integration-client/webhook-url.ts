@@ -79,6 +79,10 @@ export function isPrivateHost(hostname: string): boolean {
     const embedded = (hi: number, lo: number) => isPrivateIpv4(hi >> 8, hi & 255, lo >> 8);
     // fc00::/7 unique local, fe80::/10 link local, ff00::/8 multicast
     if ((g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
+    // fec0::/10 (deprecated site-local)
+    if ((g[0] & 0xffc0) === 0xfec0) return true;
+    // ::ffff:0:a.b.c.d (IPv4-translated, RFC 2765)
+    if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return embedded(g[6], g[7]);
     // ::ffff:a.b.c.d (mapped) and ::a.b.c.d (compatible)
     if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0xffff || g[5] === 0)) return true;
     // 64:ff9b::/96 NAT64: embedded IPv4 in the last 32 bits

@@ -345,7 +345,11 @@ export class RealtimeGateway implements OnModuleDestroy {
       connection.inputGapTimer = undefined;
     }
     this.events.clear(streamSid);
-    this.crmTools?.forget(connection.context.callId);
+    if (this.crmTools) {
+      this.crmTools.forget(connection.context.callId);
+      // A do-not-call record the database refused during the call is written now, as part of ending the call.
+      void this.crmTools.flushDoNotCall(connection.context.callId).catch(() => undefined);
+    }
 
     try {
       if (notifyCaller) {

@@ -14,7 +14,7 @@ The platform sends to the **registered CRM webhook address of the integration cl
 `webhookUrl` given when the client was created), with the query string and fragment removed, any trailing `/` removed, and
 `/tools/<tool name>` appended. Nothing else is ever contacted, and the address is checked exactly like the event
 webhooks (https only, no credentials in the URL, no private or internal addresses in production, the DNS answer is
-checked and pinned, redirects are never followed).
+checked and pinned, redirects are never followed; private ranges include IPv4-mapped, IPv4-translated `::ffff:0:a.b.c.d`, NAT64, 6to4, link-local and the old site-local `fec0::/10`).
 
 Example: client registered with `https://crm.example.com/api/agent-webhooks` gives
 `POST https://crm.example.com/api/agent-webhooks/tools/get_product_info`.
@@ -75,7 +75,9 @@ within the budget.
 ## Timeout and fallback
 
 Each tool call has a **2 second budget** from the moment the platform starts (database check, DNS, connect, request and
-the whole answer). Aim to answer within about 1.5 seconds. The AI says a short filler line ("Let me check that for you")
+the whole answer). It is one deadline over the whole exchange: when it runs out the exchange is aborted, and **nothing is sent
+to the CRM after it** (the platform checks the deadline immediately before sending). So the CRM never receives a request for a
+lookup the AI was already told failed. Aim to answer within about 1.5 seconds. The AI says a short filler line ("Let me check that for you")
 before it uses a tool.
 
 On any error the AI receives a safe answer and the CRM is told to follow up:
@@ -95,7 +97,7 @@ On any error the AI receives a safe answer and the CRM is told to follow up:
 
 ## Limits
 
-At most **4 tool calls in any 10 seconds** and **20 per call**. Further calls are not sent to the CRM; the AI is told to
+At most **4 tool calls in any 10 seconds** and **20 per call** (`mark_do_not_call` is exempt). Further calls are not sent to the CRM; the AI is told to
 say that someone will follow up, and the CRM gets a `call.follow_up_needed` with reason `RATE_LIMITED`. A request is
 sent at most once (no retries inside the call); the same AI tool call id is only processed once. Make `book_meeting` and
 `request_callback` idempotent on `requestId` anyway.
@@ -134,10 +136,28 @@ interprets it in the lead's timezone. Answer: `{"success":true,"message":"A call
 
 ### `mark_do_not_call`
 
-`arguments`: `{}`. Answer: `{"success":true,"message":"Noted. You will not be called again."}`.
-The platform does not wait for a good answer: **it records the number on its own do-not-call list** (source
-`CRM_TOOL`, so the platform never dials it again for this organisation) and the AI apologises, confirms and ends the call,
-even if the CRM is slow or down (then the CRM also gets `call.follow_up_needed`). The CRM should record the opt-out on its side too.
+`arguments`: always `{}` on the wire. Whatever the AI passes is ignored (no extra field can make the request fail).
+Answer: `{"success":true,"message":"Noted. You will not be called again."}`.
+This tool is special because an opt-out must never be lost:
+
+- It is **never rate limited** and never refused.
+- The platform **writes the number on its own do-not-call list first** (source `CRM_TOOL`), from the call's own record, whatever the CRM
+  does, and the call ends politely. The request to the CRM is best effort: if it is slow, down or answers badly the CRM gets
+  `call.follow_up_needed` and the CRM should record the opt-out on its side too.
+- If the platform's database refuses the write, it retries three times, then keeps the record and retries every 30 seconds and
+  again when the call ends (it is never only logged). While the database is completely down nothing survives a platform restart; the
+  call still ends and the CRM is told by the follow-up event.
+
+## No lookups for a finished call
+
+Once the call has ended (the live call is over, or the CRM call is `COMPLETED`, `FAILED`, `NO_ANSWER`, `BUSY`, `VOICEMAIL` or
+`CANCELLED`), no lookup is forwarded. Only the do-not-call record is still written.
+
+## History
+
+Every tool call is also written to the platform's tool-execution history (`tool_executions`, visible with the other tool
+executions): the tool, `SUCCESS` / `FAILED` / `REJECTED`, duration, the reason (`TIMEOUT`, `ERROR`, `BAD_ANSWER`, `RATE_LIMITED`,
+`BAD_ARGUMENTS`, `CALL_ENDED`) and the argument names with each value cut to 60 cleaned characters. The CRM's answer text is never stored.
 
 ## What the platform guarantees
 

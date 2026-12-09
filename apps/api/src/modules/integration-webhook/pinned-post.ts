@@ -85,8 +85,13 @@ export function postPinnedForBody(
   body: string,
   timeoutMs: number,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<{ status: number; body: string; truncated: boolean }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Timeout"));
+      return;
+    }
     const secure = url.protocol === "https:";
     const send = secure ? httpsRequest : httpRequest;
     const request = send(
@@ -130,6 +135,9 @@ export function postPinnedForBody(
     const deadline = setTimeout(() => request.destroy(new Error("Timeout")), timeoutMs);
     const clear = () => clearTimeout(deadline);
     request.on("close", clear);
+    const onAbort = () => request.destroy(new Error("Timeout"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    request.on("close", () => signal?.removeEventListener("abort", onAbort));
     request.on("timeout", () => request.destroy(new Error("Timeout")));
     request.on("error", reject);
     request.end(body);

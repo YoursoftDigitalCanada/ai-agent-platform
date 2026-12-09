@@ -308,6 +308,8 @@ export class RealtimeEventProcessor {
             outboundCallId: crmCall.outboundCallId,
             integrationClientId: crmCall.integrationClientId,
             leadPhone: connection.context.callerNumber,
+            agentId: connection.context.agentId,
+            conversationId: connection.conversationId,
           },
           toolCall.name as CrmToolName,
           parseToolArguments(toolCall.arguments),

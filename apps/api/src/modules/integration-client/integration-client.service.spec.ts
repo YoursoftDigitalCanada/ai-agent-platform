@@ -12,6 +12,7 @@ describe("IntegrationClientService", () => {
   const encryption = new PortEncryptionService(config as never);
   const rows = new Map<string, Record<string, unknown>>();
   const prisma = {
+    webhookDelivery: { updateMany: jest.fn(async () => ({ count: 0 })) },
     integrationClient: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = {

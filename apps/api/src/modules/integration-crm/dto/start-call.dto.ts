@@ -2,8 +2,10 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
+  IsDefined,
   IsEmail,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -34,6 +36,7 @@ function IsTimezone(options?: ValidationOptions) {
 export class CrmLeadDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(/\S/, { message: "name must not be blank" })
   @MaxLength(200)
   name!: string;
 
@@ -151,6 +154,8 @@ export class StartCrmCallDto {
   @Matches(/^\+[1-9]\d{7,14}$/, { message: "to must be an E.164 phone number, for example +14165550123" })
   to!: string;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CrmLeadDto)
   lead!: CrmLeadDto;
@@ -158,6 +163,8 @@ export class StartCrmCallDto {
   @IsUUID()
   agentId!: string;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CrmCallContextDto)
   context!: CrmCallContextDto;

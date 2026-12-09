@@ -97,6 +97,11 @@ export class IntegrationClientService {
       data: { active: false, revokedAt: new Date() },
       select: publicSelect,
     });
+    // Deliveries still queued for this client are dropped.
+    await this.prisma.webhookDelivery.updateMany({
+      where: { integrationClientId: id, organizationId: context.organizationId, status: "PENDING" },
+      data: { status: "FAILED", lastError: "The integration client was revoked.", nextAttemptAt: null },
+    });
     await this.audit(context, "integration_client.revoked", id, { name: client.name });
     return present(client);
   }

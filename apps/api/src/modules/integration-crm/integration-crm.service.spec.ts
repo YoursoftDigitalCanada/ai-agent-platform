@@ -172,6 +172,35 @@ describe("IntegrationCrmService.startCall", () => {
     });
   });
 
+  it("409 IDEMPOTENCY_MISMATCH when the key is replayed for a different number, and never returns that call", async () => {
+    const { service, calls, outboundCalls } = setup();
+    await service.startCall(scopeA, request(), NOW);
+    calls[0].customerProfile = { phone: "+14165550123" };
+    expect(await codeOf(service.startCall(scopeA, request({ to: "+14165550199" }), NOW))).toEqual({
+      code: "IDEMPOTENCY_MISMATCH",
+      status: 409,
+    });
+    await expect(service.startCall(scopeA, request(), NOW)).resolves.toEqual({ callId: "call-1", status: "RINGING" });
+    expect(outboundCalls.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a request that finds the start lock held answers with the call the lock holder created for the same key", async () => {
+    const { service, calls, redisStore } = setup();
+    redisStore.set(`crm-call:start-lock:${ORG_A}`, "other-request");
+    const pending = service.startCall(scopeA, request(), NOW);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    calls.push({
+      id: "call-holder",
+      organizationId: ORG_A,
+      status: "DIALING",
+      createdAt: NOW,
+      idempotencyKey: "enrollment-1:attempt-1",
+      integrationClientId: "client-a",
+    });
+    redisStore.delete(`crm-call:start-lock:${ORG_A}`);
+    await expect(pending).resolves.toEqual({ callId: "call-holder", status: "DIALING" });
+  });
+
   it("does not share idempotency keys across organisations", async () => {
     const { service, prisma } = setup();
     await service.startCall(scopeA, request(), NOW);
@@ -424,5 +453,13 @@ describe("StartCrmCallDto validation", () => {
     expect((await errorsFor(request({ lead: { name: "A", timezone: "Mars/Olympus" } }))).length).toBeGreaterThan(0);
     expect((await errorsFor(request({ idempotencyKey: undefined }))).length).toBeGreaterThan(0);
     expect((await errorsFor(request({ agentId: "not-a-uuid" }))).length).toBeGreaterThan(0);
+  });
+
+  it("rejects a blank lead name, array or missing lead and context", async () => {
+    expect((await errorsFor(request({ lead: { name: "   " } }))).length).toBeGreaterThan(0);
+    expect((await errorsFor(request({ lead: [] }))).length).toBeGreaterThan(0);
+    expect((await errorsFor(request({ context: [] }))).length).toBeGreaterThan(0);
+    expect((await errorsFor(request({ lead: undefined }))).length).toBeGreaterThan(0);
+    expect((await errorsFor(request({ context: undefined }))).length).toBeGreaterThan(0);
   });
 });

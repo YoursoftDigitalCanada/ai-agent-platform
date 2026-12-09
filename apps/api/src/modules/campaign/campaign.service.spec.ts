@@ -19,6 +19,7 @@ describe("CampaignService", () => {
       updateMany: jest.fn(),
       count: jest.fn(),
     },
+    outboundCall: { findFirst: jest.fn() },
     auditEvent: { create: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -47,6 +48,7 @@ describe("CampaignService", () => {
     analytics.record.mockResolvedValue({});
     gates.canReceiveCalls.mockResolvedValue(true);
     prisma.campaignTarget.findFirst.mockResolvedValue(null);
+    prisma.outboundCall.findFirst.mockResolvedValue(null);
   });
 
   it("creates a tenant-scoped draft with unique resolved targets and enforces plan capacity", async () => {
@@ -105,6 +107,18 @@ describe("CampaignService", () => {
       expect.objectContaining({ source: "CAMPAIGN", campaignTargetId: "target-1" }),
     );
     expect(result).toEqual({ dispatched: true, targetId: "target-1", outboundCallId: "outbound-1" });
+  });
+
+  it("does not dial while any other outbound call of the organisation is live", async () => {
+    prisma.campaignTarget.findMany.mockResolvedValue([]);
+    prisma.campaign.findFirst.mockResolvedValue(campaign());
+    prisma.outboundCall.findFirst.mockResolvedValue({ id: "crm-call" });
+
+    const result = await service.dispatchNext("org-1", "campaign-1");
+
+    expect(result).toEqual({ dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" });
+    expect(prisma.outboundCall.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ organizationId: "org-1" }) }));
+    expect(outbound.create).not.toHaveBeenCalled();
   });
 
   it("cancels pending targets without crossing tenant boundaries", async () => {

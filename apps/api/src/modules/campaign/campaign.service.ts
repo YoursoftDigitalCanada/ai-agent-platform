@@ -247,6 +247,16 @@ export class CampaignService {
       select: { id: true },
     });
     if (organizationActiveCall) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
+    // One live call per organisation, whatever started it (CRM, manual, automation). Stale rows stop blocking after an hour.
+    const otherLiveCall = await this.prisma.outboundCall.findFirst({
+      where: {
+        organizationId,
+        status: { in: ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"] },
+        createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    if (otherLiveCall) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
     const active = campaign.targets.some(
       (target) => target.outboundCall && !["COMPLETED", "FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"].includes(target.outboundCall.status),
     );

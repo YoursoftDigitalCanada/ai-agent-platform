@@ -1,8 +1,9 @@
-import { IsNotEmpty, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
+import { IsNotEmpty, Matches, IsOptional, IsString, MaxLength, ValidateIf } from "class-validator";
 
 export class CreateIntegrationClientDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(/\S/, { message: "name must not be blank" })
   @MaxLength(120)
   name!: string;
 
@@ -16,6 +17,7 @@ export class UpdateIntegrationClientDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @Matches(/\S/, { message: "name must not be blank" })
   @MaxLength(120)
   name?: string;
 

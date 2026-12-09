@@ -17,6 +17,8 @@ import type { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 /** A call that has shown no sign of life for this long no longer blocks the organisation. */
 const STALE_ACTIVE_CALL_MS = 60 * 60 * 1000;
 const START_LOCK_TTL_SECONDS = 30;
+const START_LOCK_WAIT_MS = 4000;
+const START_LOCK_POLL_MS = 75;
 const ACTIVE_STATUSES: OutboundCallStatus[] = ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"];
 
 @Injectable()
@@ -41,7 +43,7 @@ export class IntegrationCrmService {
     now: Date = new Date(),
   ) {
     const existing = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
-    if (existing) return { callId: existing.id, status: existing.status };
+    if (existing) return replayOf(existing, input);
 
     const agent = await this.prisma.agent.findFirst({
       where: { id: input.agentId, organizationId: scope.organizationId, status: "ACTIVE", deletedAt: null },
@@ -75,8 +77,22 @@ export class IntegrationCrmService {
       throw new CrmError("USAGE_LIMIT", "The voice usage limit for this organization has been reached.");
     }
 
-    const release = await this.acquireStartLock(scope.organizationId);
+    let release = await this.acquireStartLock(scope.organizationId);
+    const waitUntil = Date.now() + START_LOCK_WAIT_MS;
+    while (!release) {
+      // Another request is starting a call. If it is the same request, answer with its call.
+      const raced = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
+      if (raced) return replayOf(raced, input);
+      if (Date.now() >= waitUntil) {
+        throw new CrmError("BUSY", "Another call is being started for this organization. Try again shortly.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, START_LOCK_POLL_MS));
+      release = await this.acquireStartLock(scope.organizationId);
+    }
     try {
+      // The key may have been used while this request waited for the lock.
+      const afterLock = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
+      if (afterLock) return replayOf(afterLock, input);
       if (await this.hasLiveCall(scope.organizationId, now)) {
         throw new CrmError("BUSY", "The organization is already on a call. Try again in a few minutes.");
       }
@@ -97,7 +113,7 @@ export class IntegrationCrmService {
             customerProfileId: customer.id,
             agentId: agent.id,
             reasonType: "LEAD_FOLLOW_UP",
-            reasonDescription: reasonFor(input),
+            reasonDescription: reasonFor(),
             source: "CRM",
             crm: {
               externalLeadId: input.externalLeadId,
@@ -112,7 +128,7 @@ export class IntegrationCrmService {
         // A concurrent identical request created the call first: return that one.
         if ((error as { code?: string }).code === "P2002") {
           const raced = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
-          if (raced) return { callId: raced.id, status: raced.status };
+          if (raced) return replayOf(raced, input);
         }
         throw error;
       }
@@ -222,7 +238,7 @@ export class IntegrationCrmService {
   private findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
     return this.prisma.outboundCall.findFirst({
       where: { organizationId, idempotencyKey },
-      select: { id: true, status: true },
+      select: { id: true, status: true, customerProfile: { select: { phone: true } } },
     });
   }
 
@@ -247,14 +263,12 @@ export class IntegrationCrmService {
   }
 
   /** Serialises start requests per organisation so two requests cannot both pass the BUSY check. */
-  private async acquireStartLock(organizationId: string): Promise<() => Promise<void>> {
+  private async acquireStartLock(organizationId: string): Promise<(() => Promise<void>) | null> {
     if (!this.redis.isAvailable) return async () => undefined;
     const key = `crm-call:start-lock:${organizationId}`;
     const token = `${process.pid}:${Date.now()}:${Math.random()}`;
     const acquired = await this.redis.cache.set(key, token, "EX", START_LOCK_TTL_SECONDS, "NX");
-    if (acquired !== "OK") {
-      throw new CrmError("BUSY", "Another call is being started for this organization. Try again shortly.");
-    }
+    if (acquired !== "OK") return null;
     return async () => {
       try {
         if ((await this.redis.cache.get(key)) === token) await this.redis.cache.del(key);
@@ -282,9 +296,21 @@ function parseRange(header: string | undefined, size: number): { start: number; 
   return start >= size || start > end ? "invalid" : { start, end };
 }
 
-function reasonFor(input: StartCrmCallDto) {
-  const product = input.context.product?.trim();
-  return `AI sales call for ${input.lead.name}${product ? `: ${product}` : ""}`.slice(0, 500);
+/** Fixed text: CRM free text must never reach the model instructions through the call reason. */
+function reasonFor() {
+  return "AI sales call placed on behalf of the business (details are in the sales call context).";
+}
+
+/** The same key returns the same call, but only for the same number. */
+function replayOf(
+  existing: { id: string; status: OutboundCallStatus; customerProfile?: { phone: string | null } | null },
+  input: StartCrmCallDto,
+) {
+  const stored = existing.customerProfile?.phone;
+  if (stored && stored.replace(/\D/g, "") !== input.to.replace(/\D/g, "")) {
+    throw new CrmError("IDEMPOTENCY_MISMATCH", "This idempotencyKey was already used for a call to a different number.");
+  }
+  return { callId: existing.id, status: existing.status };
 }
 
 function crmMetadata(input: StartCrmCallDto, clientId: string): Prisma.InputJsonObject {

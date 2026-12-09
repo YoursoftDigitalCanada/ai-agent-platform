@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import {
   accountProblemMessage,
   classifyTwilioFailure,
+  destinationProblemMessage,
   cleanTwilioText,
   TwilioAccountProblemError,
 } from "./twilio-account-errors";
@@ -108,6 +109,10 @@ interface TwilioRecordingResponse {
   uri?: string | null;
 }
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+
+class TwilioTimeout extends Error {}
+
 @Injectable()
 export class TwilioService implements TelephonyProvider {
   /** Set only on an instance made by `scoped`: that instance talks to one business's own account. */
@@ -143,6 +148,7 @@ export class TwilioService implements TelephonyProvider {
   async validateConnection(): Promise<TelephonyAccount> {
     const account = await this.request<TwilioAccountResponse>(
       `/2010-04-01/Accounts/${this.accountSid}.json`,
+      { expect: (body) => typeof body.sid === "string" && body.sid.length > 0 },
     );
     return {
       accountSid: account.sid,
@@ -323,7 +329,7 @@ export class TwilioService implements TelephonyProvider {
     }
     const result = await this.request<TwilioCallResponse>(
       `/2010-04-01/Accounts/${this.accountSid}/Calls.json`,
-      { method: "POST", body },
+      { method: "POST", body, expect: (answer) => typeof answer.sid === "string" && answer.sid.length > 0 },
     );
     return { providerCallSid: result.sid, status: result.status ?? "queued" };
   }
@@ -393,7 +399,9 @@ export class TwilioService implements TelephonyProvider {
     query.set("PageSize", "50");
     let next: string | null = `${listPath}?${query.toString()}`;
     for (let page = 0; page < 20 && next; page += 1) {
-      const result: TwilioIncomingPhoneNumberPage = await this.request<TwilioIncomingPhoneNumberPage>(next);
+      const result: TwilioIncomingPhoneNumberPage = await this.request<TwilioIncomingPhoneNumberPage>(next, {
+        expect: (answer) => Array.isArray(answer.incoming_phone_numbers),
+      });
       for (const number of result.incoming_phone_numbers ?? []) {
         if (number.phone_number === e164) return toOwnedNumber(number);
       }
@@ -440,18 +448,52 @@ export class TwilioService implements TelephonyProvider {
     return numbers.find((number) => number.phoneNumber === phoneNumber) ?? null;
   }
 
+  private requestTimeoutMs(): number {
+    const configured = Number(this.config.get<number | string>("twilio.requestTimeoutMs"));
+    return Number.isFinite(configured) && configured >= 1000 ? configured : DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+
   private async request<T = unknown>(
     path: string,
-    options: { method?: string; body?: URLSearchParams } = {},
+    options: { method?: string; body?: URLSearchParams; expect?: (body: Record<string, unknown>) => boolean } = {},
   ): Promise<T> {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException("Twilio credentials are not configured.");
     }
 
+    // One deadline for the whole exchange (connect, headers and body), so a silent Twilio can never hold a caller or a lock.
+    const controller = new AbortController();
+    const timeoutMs = this.requestTimeoutMs();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new TwilioTimeout());
+      }, timeoutMs);
+    });
+    deadline.catch(() => undefined);
+    try {
+      return await Promise.race([this.exchange<T>(path, options, controller.signal), deadline]);
+    } catch (error) {
+      if (error instanceof TwilioTimeout) {
+        throw new ServiceUnavailableException("Twilio did not answer in time. Try again shortly.");
+      }
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private async exchange<T>(
+    path: string,
+    options: { method?: string; body?: URLSearchParams; expect?: (body: Record<string, unknown>) => boolean },
+    signal: AbortSignal,
+  ): Promise<T> {
     let response: Response;
     try {
       response = await fetch(`https://api.twilio.com${path}`, {
         method: options.method ?? "GET",
+        signal,
         headers: {
           Authorization: `Basic ${Buffer.from(`${this.authUsername}:${this.authSecret}`).toString(
             "base64",
@@ -461,6 +503,7 @@ export class TwilioService implements TelephonyProvider {
         body: options.body,
       });
     } catch (error) {
+      if (signal.aborted) throw new TwilioTimeout();
       // The platform account keeps its exact old behaviour; a business account never shows a network error text.
       if (!this.fixed) throw error;
       throw new ServiceUnavailableException("Twilio could not be reached. Try again shortly.");
@@ -479,7 +522,32 @@ export class TwilioService implements TelephonyProvider {
       return undefined as T;
     }
 
-    return (await response.json()) as T;
+    if (!this.fixed) return (await response.json()) as T;
+
+    // A business's own account: the answer must have the expected shape before anything is acted on.
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      if (signal.aborted) throw new TwilioTimeout();
+      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+    }
+    const record = body as Record<string, unknown>;
+    if (typeof record.code === "number" && typeof record.status === "number" && record.status >= 400) {
+      // An error object delivered with a success status: treat it as the failure it describes.
+      throw await this.failureForOwnAccount(record.status, {
+        message: typeof record.message === "string" ? record.message : "",
+        code: record.code,
+        raw: typeof record.message === "string" ? record.message : "",
+      });
+    }
+    if (options.expect && !options.expect(record)) {
+      throw new ServiceUnavailableException("Twilio gave an unexpected answer. Try again shortly.");
+    }
+    return record as T;
   }
 
   /** A business's own account failed: account-level reasons are their own distinct error and are recorded. */
@@ -491,6 +559,7 @@ export class TwilioService implements TelephonyProvider {
       if (owner?.organizationId) await this.credentials?.markProblem(owner.organizationId, owner.accountSid, message);
       return new TwilioAccountProblemError(message, failure.code);
     }
+    if (kind === "DESTINATION") return new BadRequestException(destinationProblemMessage(failure.code));
     const message = cleanTwilioText(failure.message);
     return kind === "UNAVAILABLE" ? new ServiceUnavailableException(message) : new BadRequestException(message);
   }

@@ -67,4 +67,12 @@ describe("MediaStreamGateway handshake with a business's own Twilio account", ()
     expect((await upgrade(`/ws/twilio-media/${CRED_ID}/extra`, sign(`${BASE}/${CRED_ID}/extra`, OWN_TOKEN))).destroy).toHaveBeenCalled();
     expect(mediaStreams.registerConnection).not.toHaveBeenCalled();
   });
+
+  it("a failure while authenticating (here a corrupted stored token) answers 403 and never rejects", async () => {
+    prisma.organizationTwilioCredential.findUnique.mockResolvedValueOnce({ id: CRED_ID, organizationId: "org-1", accountSid: "AC1", authTokenEncrypted: "v1.broken.broken.broken", apiKeySid: null, apiKeySecretEncrypted: null } as never);
+    const socket = await upgrade(`/ws/twilio-media/${CRED_ID}`, sign(`${BASE}/${CRED_ID}`, OWN_TOKEN));
+    expect(socket.write).toHaveBeenCalledWith("HTTP/1.1 403 Forbidden\r\n\r\n");
+    expect(socket.destroy).toHaveBeenCalled();
+    expect(mediaStreams.registerConnection).not.toHaveBeenCalled();
+  });
 });

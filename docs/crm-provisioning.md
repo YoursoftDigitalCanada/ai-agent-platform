@@ -58,7 +58,7 @@ Errors: `TWILIO_CREDENTIALS_INVALID` 422 (bad SID/token pair), `TWILIO_ACCOUNT_P
 
 ### `DELETE /tenants/:externalTenantId/twilio`
 
-Restores the number's previous voice and status webhooks on the owner's account, detaches the number (the row is soft-deleted and stays reserved to this organisation, because call history references it), deletes the credentials. Answer: `{ organizationId, disconnected, webhooksRestored, readiness }`. If Twilio cannot be reached the call answers `TELEPHONY_UNAVAILABLE` 503 and changes nothing (try again). If the account itself no longer allows the change (credentials revoked, number released) the disconnect still completes with `webhooksRestored: false`. Without credentials it answers `disconnected: false` (idempotent). Afterwards calls stop with a readiness problem (no number) and nothing is sent to Twilio.
+Restores the number's previous voice and status webhooks on the owner's account, detaches the number (the row is soft-deleted and stays reserved to this organisation, because call history references it). When a business connects its own account, a platform-pool number it held before is released back to the pool (the old row keeps its call history under a tombstone number value) so the pool can give it to another tenant; only platform-account rows are released, deletes the credentials. Answer: `{ organizationId, disconnected, webhooksRestored, restoredNumbers, failedNumbers, readiness }` (numbers masked; `webhooksRestored` is true only when `failedNumbers` is empty). Twilio reachability is checked first: if it cannot be reached the call answers `TELEPHONY_UNAVAILABLE` 503 and changes nothing (try again). If it drops out half way, numbers already restored are pointed at the platform again, nothing is changed in the platform, and the 503 body lists `restoredNumbers` (any that could not be put back) and `notRestoredNumbers`. If the account itself no longer allows the change (credentials revoked, number released) the disconnect still completes with `webhooksRestored: false`. Without credentials it answers `disconnected: false` (idempotent). Afterwards calls stop with a readiness problem (no number) and nothing is sent to Twilio.
 
 ### `POST /tenants/:externalTenantId/test-call`
 
@@ -70,7 +70,7 @@ Body: `{ to: E.164 }`. Places one short call from the business's own number; the
 
 ### Account problems
 
-When Twilio refuses the business's own account for an account-level reason (authentication failed 20003, account not active 20005, insufficient funds / payment required, caller number no longer on the account) the call start answers `TWILIO_ACCOUNT_PROBLEM` (HTTP 422, cleaned one-line message) instead of a platform outage, the credential is marked `PROBLEM`, and later calls answer the same code immediately without contacting Twilio. Campaigns pause (the contact's attempt is given back), automations do not retry. Recovery: the owner fixes the account and calls `PUT /twilio` again (it re-verifies and clears the problem). Twilio outages (5xx, 429, network) stay `TELEPHONY_UNAVAILABLE`/503 and never mark the account.
+When Twilio refuses the business's own account for an account-level reason (authentication failed 20003, account not active 20005, test credentials 20008, HTTP 401 or 402 / insufficient funds, the From number invalid, unverified or not owned: 21210, 21212, 21606; a 403 only when its text says the account is suspended or inactive) the call start answers `TWILIO_ACCOUNT_PROBLEM` (HTTP 422, cleaned one-line message) instead of a platform outage, the credential is marked `PROBLEM`, and later calls answer the same code immediately without contacting Twilio. Campaigns pause (the contact's attempt is given back), automations do not retry. Recovery: the owner fixes the account and calls `PUT /twilio` again (it re-verifies and clears the problem). Errors about one destination (21215, 21216, 21219, 21408, 21608: unverified trial 'To', geographic permission, blocked 'To') and any other 403 without an account-level code fail that one call as a 400 with a one-line message (the CRM treats it as that lead's problem); they never mark the account. Twilio outages (5xx, 429, network, timeout) stay `TELEPHONY_UNAVAILABLE`/503 and never mark the account.
 
 ### How each Twilio path picks its account
 
@@ -84,9 +84,17 @@ When Twilio refuses the business's own account for an account-level reason (auth
 | Recordings | The platform records from the media stream into its own storage; no code downloads recordings from Twilio. The only Twilio recording call (`getRecording`) is unused, and a scoped client uses only its own credentials. |
 | Pool/marketplace/sync/port | Refused for organisations with own credentials (`OWN_TWILIO_IN_USE`/409), so they cannot mix accounts. |
 
+### Timeouts and answer checks
+
+Every Twilio request has one deadline for the whole exchange (`TWILIO_REQUEST_TIMEOUT_MS`, default 10000, 1000-120000). A timeout is a transient 503 (`TELEPHONY_UNAVAILABLE` in provisioning, never PROBLEM on the call path) and does not hold the tenant lock. For a business's own account the answer must have the expected shape; an unreadable, empty or wrong-shaped success answer is a transient 503 with no raw text, and an error object delivered with a success status is treated as the failure it describes. Nothing is saved on any of these.
+
+### Tenant queue
+
+At most 32 requests (running plus waiting) per tenant per process; the next answers `RATE_LIMITED` 429 "Too many requests for this tenant are already waiting."
+
 ### Environment and secrets
 
-No new environment variables. Auth tokens (and optional API key secrets) are encrypted at rest with the existing `PortEncryptionService` (AES-256-GCM, key from `PORTING_ENCRYPTION_KEY`, else derived from the JWT access secret), never logged, never in responses, audit events or error messages; SIDs are masked (`AC...1234`) everywhere they are shown. Set `PORTING_ENCRYPTION_KEY` in production so rotating the JWT secret does not make stored tokens unreadable.
+One new optional variable: `TWILIO_REQUEST_TIMEOUT_MS`. Auth tokens (and optional API key secrets) are encrypted at rest with the existing `PortEncryptionService` (AES-256-GCM, key from `PORTING_ENCRYPTION_KEY`, else derived from the JWT access secret), never logged, never in responses, audit events or error messages; SIDs are masked (`AC...1234`) everywhere they are shown. Set `PORTING_ENCRYPTION_KEY` in production so rotating the JWT secret does not make stored tokens unreadable.
 
 ### Known limits and what needs a real Twilio account to confirm
 

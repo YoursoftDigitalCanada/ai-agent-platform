@@ -194,7 +194,8 @@ export class CrmTwilioService {
       if (row.twilioAccountSid !== null && row.twilioSid) {
         previousCleanup = (await this.restoreOwnerNumber(oldCredentials, row.twilioSid, asConfig(row.twilioPreviousConfig))) ? "restored" : "failed";
       }
-      await this.detachRow(row.id);
+      // A number from the platform's own account goes back to the pool; a number of the business's own account stays reserved to it.
+      await this.detachRow(row.id, row.twilioAccountSid === null ? row.phoneNumber : null);
       this.routing.invalidate(row.phoneNumber);
       await this.usage.decrement({
         organizationId: organization.id,
@@ -246,26 +247,61 @@ export class CrmTwilioService {
     if (!row) {
       return { organizationId: organization.id, disconnected: false, webhooksRestored: false, readiness: await this.provisioning.readinessOf(organization.id) };
     }
-    const credentials = this.credentials.toCredentials(row);
+    const credentials = this.safeCredentials(row);
     const numbers = await this.prisma.phoneNumber.findMany({
       where: { organizationId: organization.id, deletedAt: null, twilioAccountSid: { not: null } },
       select: { id: true, phoneNumber: true, twilioSid: true, twilioPreviousConfig: true },
     });
-    let restored = true;
-    for (const number of numbers) {
-      if (!number.twilioSid) continue;
+    const restoredNumbers: string[] = [];
+    const failedNumbers: string[] = [];
+    const client = credentials ? this.twilio.scoped(credentials) : null;
+    let reachable = Boolean(client);
+    if (client) {
+      // 1. Is Twilio reachable at all? If not, nothing is touched and the owner can try again.
       try {
-        await this.twilio.scoped(credentials).restoreNumberVoiceConfig(number.twilioSid, asConfig(number.twilioPreviousConfig) ?? EMPTY_CONFIG);
+        await client.fetchAccount();
       } catch (error) {
-        // Twilio could not be reached: change nothing, so the owner can simply try again.
-        if (isUnavailable(error)) {
-          throw new ProvisioningError("TELEPHONY_UNAVAILABLE", "Twilio could not be reached, so the number's webhooks were not restored. Nothing was changed. Try again shortly.");
-        }
-        // The account no longer allows it (credentials revoked, number released): disconnecting is still right.
-        restored = false;
-        this.logger.warn(`Could not restore webhooks on disconnect: ${error instanceof Error ? error.name : "error"}`);
+        if (isUnavailable(error)) throw unavailableOnDisconnect([], numbers.map((n) => maskPhoneNumber(n.phoneNumber)));
+        // The account refuses (revoked credentials, suspended): the webhooks can not be restored, disconnecting is still right.
+        reachable = false;
       }
     }
+    if (client && reachable) {
+      // 2. Restore each number. If Twilio drops out half way, the numbers already restored are pointed at the platform again, so nothing is half-done.
+      for (const number of numbers) {
+        const masked = maskPhoneNumber(number.phoneNumber);
+        if (!number.twilioSid) {
+          failedNumbers.push(masked);
+          continue;
+        }
+        try {
+          await client.restoreNumberVoiceConfig(number.twilioSid, asConfig(number.twilioPreviousConfig) ?? EMPTY_CONFIG);
+          restoredNumbers.push(masked);
+        } catch (error) {
+          if (isUnavailable(error)) {
+            const undone: string[] = [];
+            const stillRestored: string[] = [];
+            for (const done of numbers.filter((n) => restoredNumbers.includes(maskPhoneNumber(n.phoneNumber)))) {
+              try {
+                await client.setNumberVoiceConfig(done.twilioSid as string, {
+                  voiceUrl: this.webhookUrls.voiceUrl("TWILIO"),
+                  statusCallback: this.webhookUrls.outboundStatusUrl("TWILIO"),
+                });
+                undone.push(maskPhoneNumber(done.phoneNumber));
+              } catch {
+                stillRestored.push(maskPhoneNumber(done.phoneNumber));
+              }
+            }
+            throw unavailableOnDisconnect(stillRestored, numbers.map((n) => maskPhoneNumber(n.phoneNumber)).filter((m) => !stillRestored.includes(m)));
+          }
+          failedNumbers.push(masked);
+          this.logger.warn(`Could not restore webhooks on disconnect: ${error instanceof Error ? error.name : "error"}`);
+        }
+      }
+    } else {
+      failedNumbers.push(...numbers.map((n) => maskPhoneNumber(n.phoneNumber)));
+    }
+    const restored = failedNumbers.length === 0;
     for (const number of numbers) {
       await this.detachRow(number.id);
       this.routing.invalidate(number.phoneNumber);
@@ -281,11 +317,15 @@ export class CrmTwilioService {
       accountSid: maskSid(row.accountSid),
       numbers: numbers.length,
       webhooksRestored: restored,
+      restoredNumbers,
+      failedNumbers,
     });
     return {
       organizationId: organization.id,
       disconnected: true,
       webhooksRestored: restored,
+      restoredNumbers,
+      failedNumbers,
       readiness: await this.provisioning.readinessOf(organization.id),
     };
   }
@@ -398,10 +438,20 @@ export class CrmTwilioService {
   // ----- pieces ------------------------------------------------------------------------------------------------
 
   /** The row is kept for the call history, but the number is no longer the business's outbound number. */
-  private detachRow(id: string) {
+  /**
+   * Takes a number away from this organisation. With `releaseNumber` (a platform-account number) the row keeps its call
+   * history but gives up the unique number value, so the pool can hand the number to another tenant; without it the
+   * soft-deleted row stays reserved to this organisation.
+   */
+  private detachRow(id: string, releaseNumber: string | null = null) {
     return this.prisma.phoneNumber.update({
       where: { id },
-      data: { status: "INACTIVE", agentId: null, deletedAt: new Date(), twilioPreviousConfig: undefined },
+      data: {
+        status: "INACTIVE",
+        agentId: null,
+        deletedAt: new Date(),
+        ...(releaseNumber ? { phoneNumber: `${releaseNumber}~released~${id}`, twilioSid: null } : {}),
+      },
     });
   }
 
@@ -453,6 +503,15 @@ export class CrmTwilioService {
     }
     throw error;
   }
+}
+
+/** Twilio dropped out during a disconnect: nothing was changed in the platform; says exactly which numbers are in which state. */
+function unavailableOnDisconnect(stillRestoredOnTwilio: string[], notRestored: string[]) {
+  return new ProvisioningError(
+    "TELEPHONY_UNAVAILABLE",
+    "Twilio could not be reached, so the number's webhooks were not restored. Nothing was changed in the platform. Try again shortly.",
+    { restoredNumbers: stillRestoredOnTwilio, notRestoredNumbers: notRestored },
+  );
 }
 
 function isUnavailable(error: unknown) {

@@ -50,7 +50,22 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     this.pendingAudioPackets.clear();
   }
 
+  /** Never rejects: any failure while checking or opening the connection closes that one socket and nothing else. */
   private async handleUpgrade(request: IncomingMessage, socket: Socket, head: Buffer) {
+    try {
+      await this.upgrade(request, socket, head);
+    } catch (error) {
+      this.logger.error(`Media WebSocket upgrade failed: ${error instanceof Error ? error.name : "error"}`);
+      try {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      } catch {
+        // the socket is already unusable
+      }
+      socket.destroy();
+    }
+  }
+
+  private async upgrade(request: IncomingMessage, socket: Socket, head: Buffer) {
     const provider = mediaProviderForPath(request.url);
     if (!provider) {
       return;
@@ -87,7 +102,9 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     let finalized = false;
 
     const enqueueFrame = (frame: WebSocketFrame) => {
-      frameQueue = frameQueue.then(() => this.handleFrame(connectionId, socket, frame, provider));
+      frameQueue = frameQueue
+        .then(() => this.handleFrame(connectionId, socket, frame, provider))
+        .catch((error) => this.logger.warn(`Media frame handling failed: ${readError(error)}`));
     };
 
     const finalize = () => {
@@ -97,7 +114,10 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
       finalized = true;
       this.sockets.delete(connectionId);
       this.pendingAudioPackets.delete(connectionId);
-      void frameQueue.finally(() => this.mediaStreams.handleDisconnect(connectionId));
+      void frameQueue
+        .catch(() => undefined)
+        .then(() => this.mediaStreams.handleDisconnect(connectionId))
+        .catch((error) => this.logger.warn(`Media stream cleanup failed: ${readError(error)}`));
     };
 
     socket.on("data", (chunk) => {

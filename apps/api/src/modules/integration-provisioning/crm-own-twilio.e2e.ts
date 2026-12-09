@@ -636,6 +636,21 @@ describeE2E("Per-organisation Twilio (end to end)", () => {
     });
   });
 
+  describe("tenant queue", () => {
+    it("only so many requests may wait for one tenant; the next answers 429 RATE_LIMITED and the queue drains afterwards", async () => {
+      const service = app.get((await import("./crm-provisioning.service")).CrmProvisioningService) as any;
+      const tenant = newTenantId("queue");
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const jobs = Array.from({ length: 32 }, () => service.withTenantLock(tenant, () => gate));
+      await expect(service.withTenantLock(tenant, async () => "never")).rejects.toMatchObject({ status: 429, response: { code: "RATE_LIMITED" } });
+      release();
+      await Promise.all(jobs);
+      expect(service.tenantDepth.size).toBe(0);
+      expect(await service.withTenantLock(tenant, async () => "again")).toBe("again");
+    });
+  });
+
   // ------------------------------------------------------------------------------------------ secrets
   describe("secrets", () => {
     it("no token ever appears in the logs, the audit trail or any stored error", async () => {

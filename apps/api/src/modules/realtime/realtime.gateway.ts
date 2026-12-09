@@ -297,7 +297,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     } catch (error) {
       const reason = readError(error);
       this.logger.error(`OpenAI Realtime event failed: ${reason}`);
-      await this.fail(connection.streamSid, reason, true);
+      try {
+        await this.fail(connection.streamSid, reason, true);
+      } catch (failure) {
+        this.logger.error(`Realtime failure handling failed: ${readError(failure)}`);
+      }
     }
   }
 
@@ -385,8 +389,17 @@ function pcmuDurationMs(base64Payload: string): number {
 }
 
 /** The whole prompt of the owner's connection test call: say who is calling, then hang up. */
+/** A business name for inside a quoted spoken script: no quotes, backticks, braces or line breaks that could end the quote. */
+export function spokenName(name: string | null | undefined) {
+  const cleaned = safeSingleLine(name)
+    .replace(/["'`\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB{}<>\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "the business";
+}
+
 function testCallInstructions(context: RealtimeAgentContext) {
-  const business = safeSingleLine(context.organizationName) || "the business";
+  const business = spokenName(context.organizationName);
   return [
     `TEST CALL. This is a short test call from the AI calling set-up of ${business}, placed to check that calling works.`,
     `Say exactly this and nothing else: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye."`,
@@ -400,7 +413,7 @@ function buildStartupGreetingInstructions(
   greetingInstructions?: string | null,
 ) {
   if (context.testCall) {
-    const business = safeSingleLine(context.organizationName) || "the business";
+    const business = spokenName(context.organizationName);
     return `Say: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye." Then end the call with the end_call tool.`;
   }
   if (context.callDirection === "OUTBOUND") {

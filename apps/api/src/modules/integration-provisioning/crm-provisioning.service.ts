@@ -28,6 +28,8 @@ const TRIAL_DAYS = 14;
 const LOCK_TIMEOUT_MS = 60_000;
 /** At most this many provisioning jobs run at once in one process; each uses two database connections. */
 const MAX_CONCURRENT_JOBS = 4;
+/** Running plus waiting requests allowed per tenant in one process; the next one answers 429 RATE_LIMITED. */
+const MAX_WAITERS_PER_TENANT = 32;
 
 export interface Readiness {
   organizationId: string;
@@ -77,6 +79,7 @@ const organizationSelect = {
 export class CrmProvisioningService {
   private readonly logger = new Logger(CrmProvisioningService.name);
   private readonly tenantQueues = new Map<string, Promise<unknown>>();
+  private readonly tenantDepth = new Map<string, number>();
   private activeJobs = 0;
   private readonly jobWaiters: Array<() => void> = [];
 
@@ -645,6 +648,22 @@ export class CrmProvisioningService {
    */
   /** @internal */
   async withTenantLock<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
+    // Only so many requests may wait for one tenant (running one included): a flood for one tenant can not pile up without end.
+    const depth = this.tenantDepth.get(externalTenantId) ?? 0;
+    if (depth >= MAX_WAITERS_PER_TENANT) {
+      throw new ProvisioningError("RATE_LIMITED", "Too many requests for this tenant are already waiting. Try again shortly.");
+    }
+    this.tenantDepth.set(externalTenantId, depth + 1);
+    try {
+      return await this.queueTenantJob(externalTenantId, work);
+    } finally {
+      const left = (this.tenantDepth.get(externalTenantId) ?? 1) - 1;
+      if (left <= 0) this.tenantDepth.delete(externalTenantId);
+      else this.tenantDepth.set(externalTenantId, left);
+    }
+  }
+
+  private async queueTenantJob<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
     const previous = this.tenantQueues.get(externalTenantId) ?? Promise.resolve();
     const run = previous.catch(() => undefined).then(() => this.runBounded(externalTenantId, work));
     const tail = run.catch(() => undefined);

@@ -156,4 +156,42 @@ describe("TwilioService with a business's own account", () => {
     expect(restore.get("VoiceApplicationSid")).toBe(`AP${"1".repeat(32)}`);
     expect(restore.has("SmsUrl")).toBe(false);
   });
+
+  describe("deadline and answer shape", () => {
+    const fast = new TwilioService({ get: (key: string) => (key === "twilio.requestTimeoutMs" ? 1000 : config.get(key)) } as never, credentials);
+
+    it("a request that never answers fails as a transient 503 after the deadline and never marks the account", async () => {
+      jest.spyOn(global, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+      const started = Date.now();
+      await expect(fast.scoped(own).completeCall("CA1")).rejects.toMatchObject({ status: 503 });
+      expect(Date.now() - started).toBeLessThan(3000);
+      expect(markProblem).not.toHaveBeenCalled();
+    });
+
+    it("the platform account gets the same deadline", async () => {
+      jest.spyOn(global, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+      await expect(fast.completeCall("CA1")).rejects.toMatchObject({ status: 503 });
+    });
+
+    it("an unreadable, empty or wrong-shaped success answer is refused as a transient failure without raw text", async () => {
+      const html = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token < in JSON"); } } as unknown as Response;
+      for (const answer of [html, ok({}), ok([]), ok(null)]) {
+        jest.spyOn(global, "fetch").mockResolvedValue(answer);
+        const error = await service.scoped(own).validateConnection().catch((e: Error) => e);
+        expect(error).toMatchObject({ status: 503 });
+        expect((error as Error).message).not.toContain("Unexpected token");
+      }
+    });
+
+    it("an error object delivered with a success status is treated as the failure it describes", async () => {
+      jest.spyOn(global, "fetch").mockResolvedValue(ok({ code: 20003, message: "Authenticate", status: 401 }));
+      await expect(service.scoped({ ...own, organizationId: null, credentialId: null }).validateConnection()).rejects.toMatchObject({ code: "TWILIO_ACCOUNT_PROBLEM" });
+    });
+
+    it("a destination problem fails that call as a bad request and does not mark the account", async () => {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(400, { code: 21219, message: "The phone number is unverified." }));
+      await expect(service.scoped(own).startOutboundCall({ to: "+1", from: "+1", voiceUrl: "u", statusCallbackUrl: "s" })).rejects.toMatchObject({ status: 400 });
+      expect(markProblem).not.toHaveBeenCalled();
+    });
+  });
 });

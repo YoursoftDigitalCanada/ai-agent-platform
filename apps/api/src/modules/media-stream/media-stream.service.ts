@@ -47,15 +47,25 @@ export class MediaStreamService {
       case "start":
         return this.handleStart(connectionId, parsed, sendToTwilio, closeTwilio);
       case "media":
-        return this.handleMedia(parsed);
       case "dtmf":
       case "mark":
-        return { ok: true };
       case "stop":
-        return this.handleStop(connectionId, parsed);
+        // A connection may only act on the stream it started itself.
+        if (!this.ownsStream(connectionId, parsed.streamSid)) {
+          this.logger.warn(`Ignored a ${parsed.event} event for a stream this connection did not start.`);
+          return { ok: false, ignored: true };
+        }
+        if (parsed.event === "media") return this.handleMedia(parsed);
+        if (parsed.event === "stop") return this.handleStop(connectionId, parsed);
+        return { ok: true };
       default:
         return assertNever(parsed);
     }
+  }
+
+  private ownsStream(connectionId: string, streamSid: unknown) {
+    const own = this.connections.get(connectionId)?.streamSid;
+    return typeof streamSid === "string" && Boolean(own) && own === streamSid;
   }
 
   async handleDisconnect(connectionId: string) {

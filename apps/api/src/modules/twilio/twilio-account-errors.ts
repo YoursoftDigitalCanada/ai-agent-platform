@@ -1,30 +1,48 @@
 import { HttpException } from "@nestjs/common";
 
 /** Why a Twilio request failed, from the point of view of the platform. */
-export type TwilioFailureKind = "ACCOUNT" | "UNAVAILABLE" | "REQUEST";
+export type TwilioFailureKind = "ACCOUNT" | "UNAVAILABLE" | "DESTINATION" | "REQUEST";
 
-/** Twilio error codes that mean "something is wrong with the owner's account or number", not with Twilio or the request. */
+/** Twilio error codes that mean "something is wrong with the owner's account or caller number" and stop all calling. */
 const ACCOUNT_CODES = new Set([
   20003, // authentication failed
   20005, // account not active
   20008, // test credentials cannot do this
   21210, // 'From' number not verified
   21212, // invalid 'From' number
-  21215, // geographic permission
+  21606, // 'From' number not owned by the account
+]);
+
+/** Codes about one destination (trial-verified 'To', geographic permission, blocked 'To'): that call fails, calling goes on. */
+const DESTINATION_CODES = new Set([
+  21215, // geographic permission for this destination
   21216, // call to this number not allowed
   21219, // 'To' number not verified (trial account)
-  21606, // 'From' number not owned by the account
+  21408, // permission not enabled for the region of the 'To' number
   21608, // trial account: unverified destination
 ]);
 
-const ACCOUNT_MESSAGE = /insufficient\s+funds|low\s+balance|balance|account\s+(is\s+)?(suspended|closed|not\s+active|inactive|disabled)|authenticat/i;
+const ACCOUNT_MESSAGE = /insufficient\s+funds|low\s+balance|account\s+(is\s+)?(suspended|closed|not\s+active|inactive|disabled)|authenticat/i;
 
 export function classifyTwilioFailure(httpStatus: number, code: number | null, message: string | null): TwilioFailureKind {
   if (httpStatus === 429 || httpStatus >= 500) return "UNAVAILABLE";
-  if (httpStatus === 401 || httpStatus === 402 || httpStatus === 403) return "ACCOUNT";
+  if (code !== null && DESTINATION_CODES.has(code)) return "DESTINATION";
   if (code !== null && ACCOUNT_CODES.has(code)) return "ACCOUNT";
+  if (httpStatus === 401 || httpStatus === 402) return "ACCOUNT";
+  // A 403 with no account-level code is only an account problem when the text says so; otherwise it fails that one call.
   if (message && ACCOUNT_MESSAGE.test(message)) return "ACCOUNT";
   return "REQUEST";
+}
+
+/** A sentence for one call that Twilio refused because of its destination. */
+export function destinationProblemMessage(code: number | null): string {
+  if (code === 21215 || code === 21216 || code === 21408) {
+    return "Twilio does not allow calling this destination from this account (check the account's geographic permissions).";
+  }
+  if (code === 21219 || code === 21608) {
+    return "This Twilio account can only call verified numbers (trial restriction); this number is not verified.";
+  }
+  return "Twilio refused to call this number.";
 }
 
 /** `AC0123...cdef` -> `AC...cdef`: the type prefix and the last four characters. */
@@ -58,12 +76,6 @@ export function accountProblemMessage(httpStatus: number, code: number | null, r
   }
   if (code === 21210 || code === 21212 || code === 21606) {
     return "The caller number is not available on this Twilio account (it may have been released or is not verified).";
-  }
-  if (code === 21215 || code === 21216) {
-    return "The Twilio account is not permitted to call this destination (check its geographic permissions).";
-  }
-  if (code === 21219 || code === 21608) {
-    return "This Twilio account can only call verified numbers (trial restriction). Upgrade the Twilio account or verify the number.";
   }
   const detail = cleanTwilioText(raw, 160);
   return `Twilio refused the request${code ? ` (code ${code})` : ""}${detail ? `: ${detail}` : "."}`;

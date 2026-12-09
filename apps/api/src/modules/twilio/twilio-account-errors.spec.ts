@@ -1,4 +1,4 @@
-import { accountProblemMessage, classifyTwilioFailure, cleanTwilioText, maskSid } from "./twilio-account-errors";
+import { accountProblemMessage, classifyTwilioFailure, cleanTwilioText, destinationProblemMessage, maskSid } from "./twilio-account-errors";
 
 describe("Twilio failure classification", () => {
   it("treats authentication, suspension, funds and number problems as the owner's account problem", () => {
@@ -37,5 +37,19 @@ describe("Twilio failure classification", () => {
   it("masks a SID to its prefix and last four characters", () => {
     expect(maskSid(`AC${"1".repeat(28)}abcd`)).toBe("AC...abcd");
     expect(maskSid(null)).toBeNull();
+  });
+
+  it("treats errors about one destination as that call's problem, never the account's", () => {
+    for (const [status, code] of [[400, 21219], [400, 21608], [400, 21215], [400, 21216], [403, 21408]] as const) {
+      expect(classifyTwilioFailure(status, code, "anything about the account")).toBe("DESTINATION");
+    }
+    expect(destinationProblemMessage(21219)).toMatch(/verified/);
+    expect(destinationProblemMessage(21215)).toMatch(/geographic/);
+  });
+
+  it("an unknown 403 without an account-level code or text is a per-call failure", () => {
+    expect(classifyTwilioFailure(403, null, "Forbidden")).toBe("REQUEST");
+    expect(classifyTwilioFailure(403, 99999, "Not allowed")).toBe("REQUEST");
+    expect(classifyTwilioFailure(403, null, "Account is not active")).toBe("ACCOUNT");
   });
 });

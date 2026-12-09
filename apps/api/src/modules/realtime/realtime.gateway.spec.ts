@@ -41,7 +41,7 @@ describe("RealtimeGateway reliability", () => {
   const provider = {
     endCall: jest.fn().mockResolvedValue(undefined),
   };
-  const telephony = { resolve: jest.fn(() => provider) };
+  const telephony = { resolve: jest.fn(() => provider), forOrganization: jest.fn(async () => provider) };
   const toolRegistry = {
     availableForModel: jest.fn().mockResolvedValue([]),
     registerRealtimeTools: jest.fn((tools: unknown[]) => tools),

@@ -97,10 +97,12 @@ export class RealtimeGateway implements OnModuleDestroy {
       context,
       sendToTwilio: input.sendToTwilio,
       closeTwilio: input.closeTwilio,
-      endCall: () =>
-        this.telephony
-          .resolve({ organizationCountry: context.organizationCountry })
-          .endCall(input.callSid, { status: "completed" }),
+      endCall: async () =>
+        (
+          await this.telephony.forOrganization(context.organizationId, {
+            organizationCountry: context.organizationCountry,
+          })
+        ).endCall(input.callSid, { status: "completed" }),
       ready: false,
       startupAudio: [],
       startupStartedAt: contextStartedAt,
@@ -145,7 +147,7 @@ export class RealtimeGateway implements OnModuleDestroy {
         session: {
           type: "realtime",
           output_modalities: ["audio"],
-          instructions: prompt.instructions,
+          instructions: context.testCall ? testCallInstructions(context) : prompt.instructions,
           ...(realtimeTools.length ? { tools: realtimeTools, tool_choice: "auto" } : {}),
           audio: {
             input: {
@@ -328,11 +330,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     try {
       if (notifyCaller) {
         try {
-          await this.telephony
-            .resolve()
-            .endCall(connection.callSid, {
-              message: "We're experiencing technical difficulties. Please try again later.",
-            });
+          await (
+            await this.telephony.forOrganization(connection.context.organizationId)
+          ).endCall(connection.callSid, {
+            message: "We're experiencing technical difficulties. Please try again later.",
+          });
         } catch (error) {
           this.logger.error(`Unable to deliver Twilio fallback: ${readError(error)}`);
         }
@@ -382,10 +384,25 @@ function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
+/** The whole prompt of the owner's connection test call: say who is calling, then hang up. */
+function testCallInstructions(context: RealtimeAgentContext) {
+  const business = safeSingleLine(context.organizationName) || "the business";
+  return [
+    `TEST CALL. This is a short test call from the AI calling set-up of ${business}, placed to check that calling works.`,
+    `Say exactly this and nothing else: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye."`,
+    "Then use the end_call tool straight away.",
+    "Do not sell, ask questions or continue the conversation. If the person speaks, say in one short sentence that this is only a test call, then end the call.",
+  ].join("\n");
+}
+
 function buildStartupGreetingInstructions(
   context: RealtimeAgentContext,
   greetingInstructions?: string | null,
 ) {
+  if (context.testCall) {
+    const business = safeSingleLine(context.organizationName) || "the business";
+    return `Say: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye." Then end the call with the end_call tool.`;
+  }
   if (context.callDirection === "OUTBOUND") {
     return [
       languageInstruction(context.language),

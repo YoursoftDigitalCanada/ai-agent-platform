@@ -20,7 +20,7 @@ describe("VerificationService", () => {
   const provider = {
     verifyNumber: jest.fn(),
   };
-  const telephony = { resolve: jest.fn(() => provider) };
+  const telephony = { resolve: jest.fn(() => provider), forOrganization: jest.fn(async () => provider) };
   const config = {
     get: jest.fn(),
     getOrThrow: jest.fn(() => "jwt-secret"),
@@ -42,6 +42,7 @@ describe("VerificationService", () => {
   beforeEach(() => {
     jest.resetAllMocks();
     telephony.resolve.mockReturnValue(provider);
+    telephony.forOrganization.mockResolvedValue(provider);
     config.get.mockImplementation((key: string) =>
       key === "externalNumber.otpSecret" ? "otp-secret" : undefined,
     );

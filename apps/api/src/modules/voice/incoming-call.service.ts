@@ -12,6 +12,7 @@ import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { AutomationEngineService } from "../automation/automation-engine.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import type { TelephonyProviderName } from "../telephony/providers/telephony-provider.interface";
 
 @Injectable()
@@ -28,6 +29,7 @@ export class IncomingCallService {
     @Optional() private readonly customers?: CustomerResolverService,
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
     @Optional() private readonly automations?: AutomationEngineService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async handle(
@@ -163,7 +165,12 @@ export class IncomingCallService {
     });
 
     this.metrics.observe("webhook_processing_ms", webhookStartedAt);
-    return this.twiml.routing(options.mediaProvider);
+    // A business with its own Twilio account streams to an address that names its credential (see the media gateway).
+    const own =
+      !options.mediaProvider || options.mediaProvider === "TWILIO"
+        ? await this.twilioCredentials?.findRow(route.organizationId)
+        : null;
+    return own ? this.twiml.routing(options.mediaProvider, own.id) : this.twiml.routing(options.mediaProvider);
   }
 
   private async auditRoutingFailure(calledNumber: string, twilioCallSid: string) {

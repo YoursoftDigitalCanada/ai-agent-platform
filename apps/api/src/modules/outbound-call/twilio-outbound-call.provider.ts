@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { VoiceWebhookUrlService } from "../voice/voice-webhook-url.service";
@@ -15,7 +15,7 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
   }
 
   async startCall(input: StartOutboundCallInput) {
-    const provider = await this.providerForFromNumber(input.from);
+    const provider = await this.providerForFromNumber(input.organizationId, input.from);
     return provider.createOutboundCall({
       to: input.to,
       from: input.from,
@@ -45,30 +45,34 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
     return provider.endCall(input.providerCallSid, { message });
   }
 
-  private async providerForFromNumber(phoneNumber: string) {
+  private async providerForFromNumber(organizationId: string, phoneNumber: string) {
     const record = await this.prisma.phoneNumber.findFirst({
       where: { phoneNumber, deletedAt: null },
-      select: { provider: true, countryCode: true, country: true },
+      select: { organizationId: true, provider: true, countryCode: true, country: true },
       orderBy: { createdAt: "desc" },
     });
-    return record
-      ? this.telephony.resolve({
-          provider: record.provider,
-          organizationCountry: record.countryCode ?? record.country,
-        })
-      : this.telephony.resolve();
+    // The number must be the calling organisation's own: its account is the one that dials.
+    if (record && record.organizationId !== organizationId) {
+      throw new BadRequestException("The caller number does not belong to this organization.");
+    }
+    return this.telephony.forOrganization(organizationId, {
+      provider: record?.provider,
+      organizationCountry: record ? (record.countryCode ?? record.country) : undefined,
+    });
   }
 
   private async providerForCallSid(providerCallSid: string) {
     const outbound = await this.prisma.outboundCall.findFirst({
       where: { providerCallSid },
-      select: { phoneNumber: { select: { provider: true, countryCode: true, country: true } } },
+      select: {
+        organizationId: true,
+        phoneNumber: { select: { provider: true, countryCode: true, country: true } },
+      },
     });
-    return outbound?.phoneNumber
-      ? this.telephony.resolve({
-          provider: outbound.phoneNumber.provider,
-          organizationCountry: outbound.phoneNumber.countryCode ?? outbound.phoneNumber.country,
-        })
-      : this.telephony.resolve();
+    if (!outbound) return this.telephony.resolve();
+    return this.telephony.forOrganization(outbound.organizationId, {
+      provider: outbound.phoneNumber?.provider,
+      organizationCountry: outbound.phoneNumber ? (outbound.phoneNumber.countryCode ?? outbound.phoneNumber.country) : undefined,
+    });
   }
 }

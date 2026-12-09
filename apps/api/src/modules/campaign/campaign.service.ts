@@ -7,6 +7,7 @@ import { CustomerTimelineService } from "../customer-timeline/customer-timeline.
 import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { TwilioAccountProblemError } from "../twilio/twilio-account-errors";
 import { UsageService } from "../usage/usage.service";
 import { CampaignTargetService } from "./campaign-target.service";
 import type { CreateCampaignDto, UpdateCampaignDto } from "./dto/campaign.dto";
@@ -327,6 +328,16 @@ export class CampaignService {
       ]);
       return { dispatched: true, targetId: target.id, outboundCallId: outbound.id };
     } catch (error) {
+      if (error instanceof TwilioAccountProblemError) {
+        // The business's own Twilio account is the problem, not this contact: give the attempt back and stop dialing.
+        await this.prisma.campaignTarget.update({
+          where: { id: target.id },
+          data: { status: "PENDING", attemptCount: target.attemptCount, failureReason: safeError(error) },
+        });
+        await this.prisma.campaign.update({ where: { id: campaign.id }, data: { status: "PAUSED" } });
+        await this.audit(organizationId, "campaign.paused_twilio_problem", campaign.id);
+        return { dispatched: false, reason: "TWILIO_ACCOUNT_PROBLEM" };
+      }
       const attemptCount = target.attemptCount + 1;
       await this.prisma.campaignTarget.update({
         where: { id: target.id },

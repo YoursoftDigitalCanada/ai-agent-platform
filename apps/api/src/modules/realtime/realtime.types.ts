@@ -58,6 +58,8 @@ export interface RealtimeAgentContext {
   upcomingAppointmentAt?: string | null;
   /** Present only for calls started through the CRM integration. */
   crmSalesCall?: CrmSalesCallContext;
+  /** True only for the owner's connection test call: the agent says it is a test call and hangs up. */
+  testCall?: boolean;
   agentId: string;
   agentName: string;
   agentUpdatedAt?: string;

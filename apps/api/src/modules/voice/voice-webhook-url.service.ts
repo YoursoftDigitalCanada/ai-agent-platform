@@ -28,12 +28,16 @@ export class VoiceWebhookUrlService {
       : `${this.baseUrl}/api/v1/webhooks/twilio/outbound-status`;
   }
 
-  mediaStreamUrl(provider: TelephonyProviderName = "TWILIO"): string {
+  /**
+   * `credentialId` is given for a business with its own Twilio account: the stream address then names the credential
+   * whose token signs the websocket handshake (the signature is still checked against that token).
+   */
+  mediaStreamUrl(provider: TelephonyProviderName = "TWILIO", credentialId?: string): string {
     if (provider === "EXOTEL") {
       const token = this.exotelSignatures?.streamToken();
       return `${this.websocketBaseUrl}/ws/exotel-media${token ? `?token=${encodeURIComponent(token)}` : ""}`;
     }
-    return `${this.websocketBaseUrl}/ws/twilio-media`;
+    return `${this.websocketBaseUrl}/ws/twilio-media${credentialId ? `/${credentialId}` : ""}`;
   }
 
   private get baseUrl(): string {

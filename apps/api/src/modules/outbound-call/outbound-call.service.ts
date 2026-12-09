@@ -17,6 +17,7 @@ import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { DoNotCallService } from "../do-not-call/do-not-call.service";
 import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { UsageService } from "../usage/usage.service";
 import { OutboundCallProvider } from "./outbound-call.provider";
 import { isMachineAnswer, isTerminalOutboundStatus, outboundReasonType } from "./outbound-call.types";
@@ -46,6 +47,7 @@ export class OutboundCallService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly doNotCall?: DoNotCallService,
     @Optional() private readonly integrationEvents?: IntegrationEventService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async create(
@@ -56,7 +58,7 @@ export class OutboundCallService {
       phoneNumberId?: string;
       reasonType?: OutboundCallReasonType;
       reasonDescription: string;
-      source?: "MANUAL" | "CAMPAIGN" | "CRM";
+      source?: "MANUAL" | "CAMPAIGN" | "CRM" | "TEST";
       campaignTargetId?: string;
       /** Set only by the CRM integration. */
       crm?: {
@@ -87,6 +89,9 @@ export class OutboundCallService {
     if (!agent) throw new NotFoundException("Active AI agent not found.");
     await this.doNotCall?.assertCallable(context.organizationId, customer.phone);
 
+    // A business with its own Twilio account dials only from numbers of that account, and never while it is known to be broken.
+    await this.twilioCredentials?.assertUsable(context.organizationId);
+    const accountScope = (await this.twilioCredentials?.accountScope(context.organizationId)) ?? null;
     const phoneNumber = input.phoneNumberId
       ? await this.prisma.phoneNumber.findFirst({
           where: {
@@ -94,11 +99,12 @@ export class OutboundCallService {
             organizationId: context.organizationId,
             status: "ACTIVE",
             deletedAt: null,
+            twilioAccountSid: accountScope,
             OR: [{ agentId: input.agentId }, { agentId: null }],
           },
           select: { id: true, phoneNumber: true },
         })
-      : await this.selectOutboundNumber(context.organizationId, input.agentId);
+      : await this.selectOutboundNumber(context.organizationId, input.agentId, accountScope);
     if (!phoneNumber) {
       throw new BadRequestException("No active phone number is available for this agent.");
     }
@@ -136,6 +142,7 @@ export class OutboundCallService {
         metadata: {
           source,
           voicemailMode: "HANG_UP",
+          ...(source === "TEST" ? { testCall: true } : {}),
           ...(input.campaignTargetId ? { campaignTargetId: input.campaignTargetId } : {}),
           ...(input.crm ? { crm: input.crm.data } : {}),
         },
@@ -168,6 +175,7 @@ export class OutboundCallService {
         data: { status: "DIALING" },
       });
       const started = await this.provider.startCall({
+        organizationId: context.organizationId,
         to: customer.phone,
         from: phoneNumber.phoneNumber,
       });
@@ -250,7 +258,12 @@ export class OutboundCallService {
       (await this.defaultAgent(execution.organizationId))?.id;
     if (!agentId) throw new BadRequestException("No active AI agent is available for outbound call.");
 
-    const phoneNumber = await this.selectOutboundNumber(execution.organizationId, agentId);
+    await this.twilioCredentials?.assertUsable(execution.organizationId);
+    const phoneNumber = await this.selectOutboundNumber(
+      execution.organizationId,
+      agentId,
+      (await this.twilioCredentials?.accountScope(execution.organizationId)) ?? null,
+    );
     if (!phoneNumber) throw new BadRequestException("No active phone number is available for outbound call.");
 
     const customer = await this.customers.resolveCustomer({
@@ -317,6 +330,7 @@ export class OutboundCallService {
         data: { status: "DIALING" },
       });
       const started = await this.provider.startCall({
+        organizationId: execution.organizationId,
         to: execution.customerProfile.phone,
         from: phoneNumber.phoneNumber,
       });
@@ -386,9 +400,14 @@ export class OutboundCallService {
     callStatus?: string;
     answeredBy?: string | null;
     durationSeconds?: number | null;
+    /** Set for a request signed by a business's own account: the call must be that organisation's. */
+    organizationId?: string;
   }) {
     const outbound = await this.prisma.outboundCall.findFirst({
-      where: { providerCallSid: input.providerCallSid },
+      where: {
+        providerCallSid: input.providerCallSid,
+        ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+      },
       include: outboundInclude,
     });
     if (!outbound) throw new NotFoundException("Outbound call not found.");
@@ -509,12 +528,13 @@ export class OutboundCallService {
     });
   }
 
-  private selectOutboundNumber(organizationId: string, agentId: string) {
+  private selectOutboundNumber(organizationId: string, agentId: string, accountScope: string | null) {
     return this.prisma.phoneNumber.findFirst({
       where: {
         organizationId,
         status: "ACTIVE",
         deletedAt: null,
+        twilioAccountSid: accountScope,
         OR: [{ agentId }, { agentId: null }],
       },
       orderBy: [{ agentId: "desc" }, { createdAt: "asc" }],

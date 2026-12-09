@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, Optional } from "@nestjs/common";
 import { RecordingService } from "../recording/recording.service";
+import { TwilioWebhookAuthService } from "../twilio/twilio-webhook-auth.service";
 import { RealtimeGateway } from "../realtime/realtime.gateway";
 import { AudioPacketService } from "./audio-packet.service";
 import type {
@@ -20,12 +21,15 @@ export class MediaStreamService {
     private readonly audioPackets: AudioPacketService,
     private readonly realtime: RealtimeGateway,
     private readonly recordings: RecordingService,
+    @Optional() private readonly webhookAuth?: TwilioWebhookAuthService,
   ) {}
 
-  registerConnection(connectionId: string) {
+  /** `auth` is kept when the same connection announces itself again. */
+  registerConnection(connectionId: string, auth?: { credentialId: string | null }) {
     this.connections.set(connectionId, {
       connectionId,
       connectedAt: new Date(),
+      ...((auth ?? this.connections.get(connectionId)?.auth) ? { auth: auth ?? this.connections.get(connectionId)?.auth } : {}),
     });
   }
 
@@ -72,6 +76,12 @@ export class MediaStreamService {
     sendToTwilio?: (event: Record<string, unknown>) => boolean,
     closeTwilio?: () => void,
   ) {
+    // The account that signed this connection must own the call it starts a stream for.
+    await this.webhookAuth?.assertStreamOwner(
+      this.connections.get(connectionId)?.auth,
+      event.start.callSid,
+      event.start.accountSid,
+    );
     const session = await this.lifecycle.start(event);
     if (!sendToTwilio || !closeTwilio) {
       throw new BadRequestException("Twilio media sender is unavailable.");
@@ -79,6 +89,7 @@ export class MediaStreamService {
     this.connections.set(connectionId, {
       connectionId,
       connectedAt: new Date(),
+      auth: this.connections.get(connectionId)?.auth,
       streamSid: event.start.streamSid,
       twilioCallSid: event.start.callSid,
     });

@@ -10,6 +10,7 @@ import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.se
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { UsageService } from "../usage/usage.service";
+import { TwilioAccountProblemError } from "../twilio/twilio-account-errors";
 import { AutomationActionService } from "./automation-action.service";
 import { AutomationRepository } from "./automation-repository";
 import {
@@ -197,7 +198,8 @@ export class AutomationEngineService {
       return { completed: true, result };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Automation action failed.";
-      if (execution.attemptCount < 5) {
+      // An account-level Twilio problem of the business will not fix itself in a few seconds: no retries.
+      if (execution.attemptCount < 5 && !(error instanceof TwilioAccountProblemError)) {
         const retryAt = new Date(
           Date.now() + Math.min(15 * 60_000, 5_000 * 2 ** Math.max(0, execution.attemptCount - 1)),
         );

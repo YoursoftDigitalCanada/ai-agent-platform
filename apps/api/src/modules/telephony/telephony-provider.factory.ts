@@ -1,5 +1,6 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { ExotelProvider } from "./providers/exotel.provider";
 import { TelephonyProvider, TelephonyProviderName } from "./providers/telephony-provider.interface";
 import { TwilioProvider } from "./providers/twilio.provider";
@@ -15,8 +16,9 @@ export class TelephonyProviderFactory {
 
   constructor(
     private readonly config: ConfigService,
-    twilio: TwilioProvider,
+    private readonly twilio: TwilioProvider,
     exotel: ExotelProvider,
+    @Optional() private readonly credentials?: TwilioCredentialService,
   ) {
     this.providers = {
       TWILIO: twilio,
@@ -28,6 +30,19 @@ export class TelephonyProviderFactory {
     const providerName =
       normalizeProvider(input.provider) ?? this.providerForCountry(input.organizationCountry);
     return this.providers[providerName];
+  }
+
+  /**
+   * The provider to use for this organisation. A business with its own Twilio account always gets a Twilio provider
+   * bound to that account (whatever its country says). Any other organisation gets exactly what `resolve` gives.
+   */
+  async forOrganization(
+    organizationId: string,
+    input: { organizationCountry?: string | null; provider?: string | null } = {},
+  ): Promise<TelephonyProvider> {
+    const own = await this.credentials?.forOrganization(organizationId);
+    if (own) return this.twilio.scoped(own);
+    return this.resolve(input);
   }
 
   byName(provider: string | null | undefined) {

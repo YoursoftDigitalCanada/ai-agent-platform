@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { RealtimeMetricsService } from "../../../common/metrics/realtime-metrics.service";
+import type { TwilioCredentials } from "../../twilio/twilio-credential.service";
 import { TwilioService } from "../../twilio/twilio.service";
 import type {
   CallResult,
@@ -25,6 +26,11 @@ export class TwilioProvider implements TelephonyProvider {
 
   isConfigured() {
     return this.twilio.isConfigured();
+  }
+
+  /** A provider that talks to one business's own Twilio account and can never use the platform account. */
+  scoped(credentials: TwilioCredentials): TwilioProvider {
+    return new TwilioProvider(this.twilio.scoped(credentials), this.config, this.metrics);
   }
 
   async health(): Promise<TelephonyHealthResult> {

@@ -1,4 +1,6 @@
 export interface StartOutboundCallInput {
+  /** The organisation that places the call: decides which Twilio account is used. */
+  organizationId: string;
   to: string;
   from: string;
 }

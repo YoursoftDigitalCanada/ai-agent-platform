@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Injectable, InternalServerErrorException, Logger } from "@nestjs/common";
+import { BadRequestException, HttpException, Injectable, InternalServerErrorException, Logger, Optional } from "@nestjs/common";
 import type { OutboundCallStatus, Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
@@ -9,6 +9,7 @@ import { IntegrationEventService } from "../integration-webhook/integration-even
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { StorageService } from "../storage/storage.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { isTerminalOutboundStatus } from "../outbound-call/outbound-call.types";
 import { isInsideHardWindow } from "./calling-hours";
 import { CrmError } from "./crm-errors";
@@ -34,6 +35,7 @@ export class IntegrationCrmService {
     private readonly bodies: CrmCallBodyService,
     private readonly events: IntegrationEventService,
     private readonly storage: StorageService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async startCall(
@@ -61,11 +63,14 @@ export class IntegrationCrmService {
       });
     }
 
+    // A business with its own Twilio account: known account problems answer their own code, and only its numbers count.
+    await this.twilioCredentials?.assertUsable(scope.organizationId);
     const phoneNumber = await this.prisma.phoneNumber.findFirst({
       where: {
         organizationId: scope.organizationId,
         status: "ACTIVE",
         deletedAt: null,
+        twilioAccountSid: (await this.twilioCredentials?.accountScope(scope.organizationId)) ?? null,
         OR: [{ agentId: agent.id }, { agentId: null }],
       },
       select: { id: true },

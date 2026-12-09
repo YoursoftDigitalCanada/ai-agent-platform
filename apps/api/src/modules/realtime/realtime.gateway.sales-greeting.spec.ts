@@ -20,7 +20,7 @@ describe("QA realtime gateway: CRM sales call opening", () => {
     sessions as never,
     { forwardTwilioAudio: jest.fn() } as never,
     { process: jest.fn(), clear: jest.fn() } as never,
-    { resolve: jest.fn(() => provider) } as never,
+    { resolve: jest.fn(() => provider), forOrganization: jest.fn(async () => provider) } as never,
     { availableForModel: jest.fn().mockResolvedValue([]), registerRealtimeTools: jest.fn((tools: unknown[]) => tools) } as never,
     { startupContext: jest.fn().mockResolvedValue({ text: "", warm: true }), toolFor: jest.fn().mockReturnValue([]) } as never,
     metrics as never,

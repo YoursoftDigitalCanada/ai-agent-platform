@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import type { PhoneNumberStatus, Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
@@ -21,9 +22,16 @@ export class PhoneNumberService {
     @Optional() private readonly gates?: FeatureGateService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly locales?: OrganizationLocaleService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async sync(context: TenantContext) {
+    if (await this.twilioCredentials?.forOrganization(context.organizationId)) {
+      // Importing the platform account's numbers would hand this business numbers it does not own.
+      throw new ConflictException(
+        "This organization uses its own Twilio account. Its number is managed from the Sales CRM settings.",
+      );
+    }
     const locale = await this.locales?.getOrganizationLocale(context.organizationId);
     const provider = this.telephony.resolve({
       organizationCountry: locale?.country,
@@ -122,7 +130,8 @@ export class PhoneNumberService {
   ) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     const agent = await this.assertAgent(context.organizationId, input.agentId);
-    if (phoneNumber.twilioSid) {
+    // A number on the business's own Twilio account was pointed at the platform when it was connected; nothing to redo.
+    if (phoneNumber.twilioSid && !phoneNumber.twilioAccountSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
         smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),
@@ -159,7 +168,7 @@ export class PhoneNumberService {
 
   async disable(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
-    if (phoneNumber.twilioSid) {
+    if (phoneNumber.twilioSid && !phoneNumber.twilioAccountSid) {
       await this.telephony.byName(phoneNumber.provider).disableNumber(phoneNumber.twilioSid);
     }
     await this.phoneNumbers.updateStatus(context.organizationId, phoneNumberId, "INACTIVE");

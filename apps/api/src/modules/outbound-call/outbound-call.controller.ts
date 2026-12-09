@@ -5,9 +5,11 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
+  Optional,
   Query,
   Req,
   UseGuards,
@@ -20,6 +22,7 @@ import type { OutboundCallStatus } from "../../../generated/prisma";
 import type { JwtPayload } from "../auth/auth.types";
 import { TenantService } from "../tenant/tenant.service";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
+import { TwilioWebhookAuthService } from "../twilio/twilio-webhook-auth.service";
 import { ExotelSignatureService } from "../telephony/exotel-signature.service";
 import { CreateOutboundCallDto, ListOutboundCallsDto } from "./dto/outbound-call.dto";
 import { OutboundCallService } from "./outbound-call.service";
@@ -32,6 +35,7 @@ export class OutboundCallController {
     private readonly signatures: TwilioSignatureService,
     private readonly exotelSignatures: ExotelSignatureService,
     private readonly config: ConfigService,
+    @Optional() private readonly webhookAuth?: TwilioWebhookAuthService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -65,18 +69,32 @@ export class OutboundCallController {
   @HttpCode(200)
   async status(@Body() body: Record<string, unknown>, @Req() request: FastifyRequest) {
     const params = normalizeParams(body);
-    const valid = this.signatures.validateRequest({
+    const input = {
       url: `${this.baseUrl}${request.url.split("?")[0]}`,
       params,
       signature: signatureHeader(request),
-    });
-    if (!valid) throw new ForbiddenException("Invalid Twilio signature.");
-    await this.outboundCalls.handleStatusCallback({
-      providerCallSid: requiredString(body.CallSid, "CallSid"),
-      callStatus: optionalString(body.CallStatus),
-      answeredBy: optionalString(body.AnsweredBy),
-      durationSeconds: optionalNumber(body.CallDuration),
-    });
+    };
+    // The account that owns the call decides whose token must have signed this callback.
+    const auth = this.webhookAuth
+      ? await this.webhookAuth.authenticate(input)
+      : this.signatures.validateRequest(input)
+        ? { source: "PLATFORM" as const, organizationId: null }
+        : null;
+    if (!auth) throw new ForbiddenException("Invalid Twilio signature.");
+    const ownAccount = auth.source === "ORGANIZATION" && auth.organizationId ? auth.organizationId : undefined;
+    try {
+      await this.outboundCalls.handleStatusCallback({
+        providerCallSid: requiredString(body.CallSid, "CallSid"),
+        callStatus: optionalString(body.CallStatus),
+        answeredBy: optionalString(body.AnsweredBy),
+        durationSeconds: optionalNumber(body.CallDuration),
+        ...(ownAccount ? { organizationId: ownAccount } : {}),
+      });
+    } catch (error) {
+      // A business's number also reports inbound calls here; those are not outbound calls and need nothing.
+      if (ownAccount && error instanceof NotFoundException) return { ok: true };
+      throw error;
+    }
     return { ok: true };
   }
 

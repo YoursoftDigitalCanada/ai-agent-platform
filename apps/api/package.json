@@ -20,7 +20,8 @@
     "seed:beta": "ts-node scripts/beta-seed.ts",
     "db:generate": "prisma generate --config ../../prisma.config.ts",
     "db:migrate": "prisma migrate dev --config ../../prisma.config.ts",
-    "db:validate": "prisma validate --config ../../prisma.config.ts"
+    "db:validate": "prisma validate --config ../../prisma.config.ts",
+    "test:crm-e2e": "jest --config jest.config.e2e.cjs --runInBand"
   },
   "dependencies": {
     "@ai-agent-platform/shared": "workspace:*",

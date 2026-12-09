@@ -1,9 +1,11 @@
 import { Transform, Type } from "class-transformer";
+import { isCleanableName } from "../names";
 import {
   IsBoolean,
   IsEmail,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -39,6 +41,20 @@ function IsIanaTimezone(options?: ValidationOptions) {
     });
 }
 
+/** Names end up in a prompt and in screens: no NUL, and something must remain once flattened to one safe line. */
+export const isSafeName = (value: unknown) => isCleanableName(value, 120);
+
+function IsSafeName(options?: ValidationOptions) {
+  return (target: object, propertyName: string) =>
+    registerDecorator({
+      name: "isSafeName",
+      target: target.constructor,
+      propertyName,
+      options: { message: `${propertyName} must contain letters or digits and no control characters`, ...options },
+      validator: { validate: isSafeName },
+    });
+}
+
 const trim = ({ value }: { value: unknown }) => (typeof value === "string" ? value.trim() : value);
 
 export class ProvisionAgentDto {
@@ -46,6 +62,7 @@ export class ProvisionAgentDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
+  @IsSafeName()
   @MaxLength(100)
   name?: string;
 
@@ -61,6 +78,7 @@ export class ProvisionAgentDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
+  @IsSafeName()
   @MaxLength(120)
   greetingBusinessName!: string;
 }
@@ -69,6 +87,7 @@ export class ProvisionTenantDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
+  @IsSafeName()
   @MaxLength(120)
   businessName!: string;
 
@@ -90,12 +109,14 @@ export class ProvisionTenantDto {
   @MaxLength(2048)
   webhookUrl!: string;
 
+  /** Accepted for compatibility and ignored: it is personal data the platform has no use for, so it is not stored. */
   @IsOptional()
   @Transform(trim)
   @IsEmail()
   @MaxLength(254)
   ownerEmail?: string;
 
+  @IsObject()
   @ValidateNested()
   @Type(() => ProvisionAgentDto)
   agent!: ProvisionAgentDto;

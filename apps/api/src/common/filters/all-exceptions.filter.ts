@@ -16,7 +16,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       ...(code ? { code } : {}),
       message: exception instanceof Error ? exception.message : "Internal server error",
-      path: request.url,
+      path: request.url?.split("?")[0],
       requestId: request.requestId,
       timestamp: new Date().toISOString(),
     });

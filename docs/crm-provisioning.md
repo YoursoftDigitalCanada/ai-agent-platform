@@ -3,15 +3,17 @@
 Server-to-server routes the Sales CRM calls to set a business up on the platform without anyone opening the platform.
 All routes are under `/api/v1/provisioning/crm`, send `Authorization: Bearer <CRM_PROVISIONING_SECRET>`, and are off (404)
 until that variable is set to 32 or more characters. Limit: 60 requests a minute per client address
-(`CRM_PROVISIONING_RATE_LIMIT_PER_MINUTE` changes it).
+(`CRM_PROVISIONING_RATE_LIMIT_PER_MINUTE` changes it). Wrong-secret attempts are also counted on their own, across all addresses, with a ceiling of 600 a minute (`CRM_PROVISIONING_FAILURE_LIMIT_PER_MINUTE`); a correct secret is never charged to that counter.
+
+Proxy note: the limiter keys on the client address the server sees and never trusts `X-Forwarded-For`; `trustProxy` is not changed. Behind a reverse proxy that does not forward the real address, all callers share one address and therefore one 60-a-minute budget (failures included). Raise `CRM_PROVISIONING_RATE_LIMIT_PER_MINUTE`, or let the proxy preserve the client address, in that case.
 
 Environment: `CRM_PROVISIONING_SECRET`, `CRM_PROVISIONING_NUMBER_ALLOWLIST` (comma-separated E.164 numbers from the
 platform Twilio account), optional `CRM_PROVISIONING_RATE_LIMIT_PER_MINUTE`. Read at request time; no restart is needed to change them.
 
 | Route | Purpose |
 |---|---|
-| `PUT /tenants/:externalTenantId` | Find or create the organisation, one active agent and one active "Sales CRM" client. Idempotent. Body: `businessName`, `timezone` (IANA), `country?` (CA or IN), `language?` (en, fr, hi), `webhookUrl`, `ownerEmail?`, `agent: { name?, voice?, language?, greetingBusinessName }`, `rotate?`. Returns `{ organizationId, agentId, apiKey, webhookSecret, readiness }`; the two secrets are non-null only when the client was just created or `rotate` is true. |
-| `GET /tenants/:externalTenantId` | Readiness only. |
+| `PUT /tenants/:externalTenantId` | Find or create the organisation, one active agent and one active "Sales CRM" client. Idempotent. Body: `businessName`, `timezone` (IANA), `country?` (CA or IN), `language?` (en, fr, hi), `webhookUrl`, `ownerEmail?` (accepted and ignored, never stored), `agent: { name?, voice?, language?, greetingBusinessName }`, `rotate?`. Names (`businessName`, `agent.name`, `agent.greetingBusinessName`) are flattened to one safe line (line breaks, control, bidi and zero-width characters become spaces; letters, combining marks, digits, punctuation stay); a name with a NUL byte or nothing left is a 400 and nothing is created. An omitted optional field changes nothing on a repeat call. If the agent's prompt is still exactly the generated one, a changed `greetingBusinessName` regenerates it; an edited prompt is never touched. Returns `{ organizationId, agentId, apiKey, webhookSecret, readiness }`; the two secrets are non-null only when the client was just created or `rotate` is true. |
+| `GET /tenants/:externalTenantId` | Readiness only. `canPlaceCalls` is the same decision as the call endpoint (organisation ACTIVE or TRIAL_EXPIRED, the usage gate, an active agent and number, an active connection); each false has a sentence in `problems`. |
 | `PUT /tenants/:externalTenantId/phone-number` | Gives the organisation one outbound number from the allow-list. Body: `{ phoneNumber? }`. |
 | `DELETE /tenants/:externalTenantId/connection` | Revokes the client. Organisation, agent, number and data stay. |
 
@@ -19,6 +21,8 @@ Errors carry a stable `code`: `UNAUTHORIZED` 401, `RATE_LIMITED` 429, `TENANT_NO
 `AGENT_MISSING` 409, `PLAN_LIMIT` 402, `NO_PHONE_NUMBERS_CONFIGURED` 409, `NO_PHONE_NUMBER_AVAILABLE` 409,
 `PHONE_NUMBER_NOT_ALLOWED` 403, `PHONE_NUMBER_UNAVAILABLE` 409, `PHONE_NUMBER_NOT_ON_ACCOUNT` 422,
 `PHONE_NUMBER_NOT_VOICE_CAPABLE` 422, `PHONE_NUMBER_ALREADY_ASSIGNED` 409, `TELEPHONY_UNAVAILABLE` 503. Body validation errors are plain 400s.
+
+`externalTenantId` may be up to 128 characters (the routes are wildcard routes split in code, so the router's 100-character parameter limit does not apply). The number in answers is masked to the country code and last four digits (`+91******3210`).
 
 Isolation: an organisation is reachable only through `Organization.externalTenantId` (nullable, unique, null for every sign-up
 organisation). No route accepts a platform organisation id. Numbers already owned by any organisation are never taken.
@@ -55,7 +59,7 @@ Not built: the global account is assumed in every Twilio path. It would take
 `relation "campaigns" does not exist`). Nothing in the repository explains how production got past it; the later migration uses
 `CREATE TABLE IF NOT EXISTS` throughout, which suggests the table already existed there (created by hand or by a schema push)
 when the older migration ran. Fix, safe for existing databases: the foreign key in the older migration is wrapped in a check
-that the table exists, and `20261209140000_lead_import_campaign_fk` adds the key afterwards if it is missing. Verified on a
+that the table exists, and `20261209140000_lead_import_campaign_fk` adds the key afterwards if it is missing, as `NOT VALID` (old rows are never checked, so old data can not fail a deploy; new rows are) and validates it straight away only when no row would fail (always true on a fresh installation). Verified on a
 simulated production database (all migrations marked applied with their original checksums, then the fix deployed: only the new migration ran)
 and on an empty database (all migrations apply, `migrate status` clean). `migrate deploy` does not re-check edited applied files;
 `migrate dev` on a database that has the old checksum will report the edited migration, so developers with local copies should reset them.

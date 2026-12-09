@@ -1,6 +1,7 @@
-import { ForbiddenException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { randomBytes } from "node:crypto";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { AgentService } from "../agent/agent.service";
@@ -15,6 +16,7 @@ import { normalizeE164 } from "../voice/e164";
 import { CallRoutingService } from "../voice/call-routing.service";
 import { VoiceWebhookUrlService } from "../voice/voice-webhook-url.service";
 import { OrganizationProvisioningService } from "../organization-locale/organization-provisioning.service";
+import { cleanName } from "./names";
 import { defaultSalesAgentPrompt } from "./default-sales-prompt";
 import type { AssignPhoneNumberDto, ProvisionTenantDto } from "./dto/provisioning.dto";
 import { ProvisioningError } from "./provisioning-errors";
@@ -22,6 +24,8 @@ import { ProvisioningError } from "./provisioning-errors";
 export const CRM_CLIENT_NAME = "Sales CRM";
 const TRIAL_DAYS = 14;
 const LOCK_TIMEOUT_MS = 60_000;
+/** At most this many provisioning jobs run at once in one process; each uses two database connections. */
+const MAX_CONCURRENT_JOBS = 4;
 
 export interface Readiness {
   organizationId: string;
@@ -63,6 +67,9 @@ const organizationSelect = {
 @Injectable()
 export class CrmProvisioningService {
   private readonly logger = new Logger(CrmProvisioningService.name);
+  private readonly tenantQueues = new Map<string, Promise<unknown>>();
+  private activeJobs = 0;
+  private readonly jobWaiters: Array<() => void> = [];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -79,10 +86,15 @@ export class CrmProvisioningService {
 
   /** Idempotent. Secrets are returned only when the client is created now, or when `rotate` is true. */
   async provision(externalTenantId: string, input: ProvisionTenantDto) {
-    // Validate before anything is created.
+    // Validate and clean everything before anything is created.
     const webhookUrl = validateWebhookUrl(input.webhookUrl);
-    const businessName = input.businessName.trim();
-    const language = organizationLanguage(input.language);
+    const businessName = cleanName(input.businessName, 120);
+    const greetingName = cleanName(input.agent.greetingBusinessName, 120);
+    const agentName = input.agent.name === undefined ? "Sales Assistant" : cleanName(input.agent.name, 100);
+    const language = input.language === undefined ? undefined : organizationLanguage(input.language);
+    if (!businessName || !greetingName || !agentName) {
+      throw new BadRequestException("Names must contain letters or digits.");
+    }
 
     return this.withTenantLock(externalTenantId, async () => {
       let organization = await this.findOrganization(externalTenantId);
@@ -91,28 +103,35 @@ export class CrmProvisioningService {
         throw new ProvisioningError("ORGANIZATION_DELETED", "The platform organization for this tenant was deleted. Contact support.");
       }
       if (!organization) {
-        organization = await this.createOrganization(externalTenantId, input, businessName, language);
+        organization = await this.createOrganization(externalTenantId, input, businessName, language ?? "en");
         organizationCreated = true;
       } else {
         await this.syncOrganization(organization, { name: businessName, timezone: input.timezone, language });
       }
 
-      const agent = await this.ensureAgent(organization, input, businessName, language);
-      const client = await this.ensureClient(organization.id, webhookUrl, input.rotate === true);
-      await this.audit(organization.id, "provisioning.tenant_provisioned", "Organization", organization.id, {
-        organizationCreated,
-        agentCreated: agent.created,
-        clientCreated: client.created,
-        credentialsRotated: client.rotated,
-      });
-
-      return {
-        organizationId: organization.id,
-        agentId: agent.id,
-        apiKey: client.apiKey,
-        webhookSecret: client.webhookSecret,
-        readiness: await this.readinessOf(organization.id),
-      };
+      try {
+        const agent = await this.ensureAgent(organization, input, { agentName, greetingName, language: language ?? organizationLanguage(organization.language) });
+        const client = await this.ensureClient(organization.id, webhookUrl, input.rotate === true);
+        await this.audit(organization.id, "provisioning.tenant_provisioned", "Organization", organization.id, {
+          organizationCreated,
+          agentCreated: agent.created,
+          clientCreated: client.created,
+          credentialsRotated: client.rotated,
+        });
+        return {
+          organizationId: organization.id,
+          agentId: agent.id,
+          apiKey: client.apiKey,
+          webhookSecret: client.webhookSecret,
+          readiness: await this.readinessOf(organization.id),
+        };
+      } catch (error) {
+        // All or nothing for a new tenant: nothing else exists yet, so the new organisation is removed again.
+        if (organizationCreated) {
+          await this.prisma.organization.delete({ where: { id: organization.id } }).catch(() => undefined);
+        }
+        throw error;
+      }
     });
   }
 
@@ -123,26 +142,30 @@ export class CrmProvisioningService {
 
   /** Revokes the CRM's client: its key stops working and queued webhooks are dropped. Organisation and data stay. */
   async revokeConnection(externalTenantId: string) {
-    const organization = await this.requireOrganization(externalTenantId);
-    const clients = await this.prisma.integrationClient.findMany({
-      where: { organizationId: organization.id, active: true },
-      select: { id: true },
-    });
-    const now = new Date();
-    let droppedWebhooks = 0;
-    for (const client of clients) {
-      await this.prisma.integrationClient.update({ where: { id: client.id }, data: { active: false, revokedAt: now } });
-      const dropped = await this.prisma.webhookDelivery.updateMany({
-        where: { integrationClientId: client.id, organizationId: organization.id, status: "PENDING" },
-        data: { status: "FAILED", lastError: "The integration client was revoked.", nextAttemptAt: null },
+    return this.withTenantLock(externalTenantId, async () => {
+      const organization = await this.requireOrganization(externalTenantId);
+      const clients = await this.prisma.integrationClient.findMany({
+        where: { organizationId: organization.id, active: true },
+        select: { id: true },
       });
-      droppedWebhooks += dropped.count;
-    }
-    await this.audit(organization.id, "provisioning.connection_revoked", "IntegrationClient", clients[0]?.id, {
-      revokedClients: clients.length,
-      droppedWebhooks,
+      const now = new Date();
+      let droppedWebhooks = 0;
+      for (const client of clients) {
+        await this.prisma.integrationClient.update({ where: { id: client.id }, data: { active: false, revokedAt: now } });
+        const dropped = await this.prisma.webhookDelivery.updateMany({
+          where: { integrationClientId: client.id, organizationId: organization.id, status: "PENDING" },
+          data: { status: "FAILED", lastError: "The integration client was revoked.", nextAttemptAt: null },
+        });
+        droppedWebhooks += dropped.count;
+      }
+      if (clients.length) {
+        await this.audit(organization.id, "provisioning.connection_revoked", "IntegrationClient", clients[0].id, {
+          revokedClients: clients.length,
+          droppedWebhooks,
+        });
+      }
+      return { organizationId: organization.id, revoked: clients.length > 0, revokedClients: clients.length, droppedWebhooks };
     });
-    return { organizationId: organization.id, revoked: clients.length > 0, revokedClients: clients.length, droppedWebhooks };
   }
 
   /**
@@ -150,7 +173,11 @@ export class CrmProvisioningService {
    * Only numbers named in CRM_PROVISIONING_NUMBER_ALLOWLIST are ever considered; the platform's Twilio account
    * is checked to confirm the number is there and can carry voice.
    */
-  async assignPhoneNumber(externalTenantId: string, input: AssignPhoneNumberDto) {
+  assignPhoneNumber(externalTenantId: string, input: AssignPhoneNumberDto) {
+    return this.withTenantLock(externalTenantId, () => this.assignPhoneNumberLocked(externalTenantId, input));
+  }
+
+  private async assignPhoneNumberLocked(externalTenantId: string, input: AssignPhoneNumberDto) {
     const organization = await this.requireOrganization(externalTenantId);
     const agent = await this.activeAgent(organization.id);
     if (!agent) {
@@ -206,15 +233,11 @@ export class CrmProvisioningService {
 
       const voiceWebhookUrl = this.webhookUrls.voiceUrl(found.provider);
       const smsWebhookUrl = this.webhookUrls.smsUrl(found.provider);
+      // Claim the number in the database first (its unique key decides a race between organisations); the
+      // phone provider is contacted only for the number this organisation actually got.
+      let created: { id: string };
       try {
-        if (found.providerSid) await provider.assignNumber(found.providerSid, { voiceWebhookUrl, smsWebhookUrl });
-      } catch (error) {
-        this.logger.warn(`Could not point the number at the platform: ${error instanceof Error ? error.name : "error"}`);
-        throw new ProvisioningError("TELEPHONY_UNAVAILABLE", "The phone provider could not be reached. Try again shortly.");
-      }
-
-      try {
-        const created = await this.prisma.phoneNumber.create({
+        created = await this.prisma.phoneNumber.create({
           data: {
             organizationId: organization.id,
             agentId: agent.id,
@@ -232,17 +255,6 @@ export class CrmProvisioningService {
           },
           select: { id: true },
         });
-        this.routing.invalidate(candidate);
-        await this.usage.increment({
-          organizationId: organization.id,
-          resourceType: "PHONE_NUMBERS",
-          idempotencyKey: `phone-number:create:${created.id}`,
-        });
-        await this.audit(organization.id, "provisioning.phone_number_assigned", "PhoneNumber", created.id, {
-          phoneNumber: maskPhoneNumber(candidate),
-          agentId: agent.id,
-        });
-        return { organizationId: organization.id, assigned: true, outboundNumber: maskPhoneNumber(candidate), readiness: await this.readinessOf(organization.id) };
       } catch (error) {
         if ((error as { code?: string }).code === "P2002") {
           lastProblem = new ProvisioningError("PHONE_NUMBER_UNAVAILABLE", "This number is already in use.");
@@ -250,6 +262,24 @@ export class CrmProvisioningService {
         }
         throw error;
       }
+      try {
+        if (found.providerSid) await provider.assignNumber(found.providerSid, { voiceWebhookUrl, smsWebhookUrl });
+      } catch (error) {
+        await this.prisma.phoneNumber.delete({ where: { id: created.id } }).catch(() => undefined);
+        this.logger.warn(`Could not point the number at the platform: ${error instanceof Error ? error.name : "error"}`);
+        throw new ProvisioningError("TELEPHONY_UNAVAILABLE", "The phone provider could not be reached. Try again shortly.");
+      }
+      this.routing.invalidate(candidate);
+      await this.usage.increment({
+        organizationId: organization.id,
+        resourceType: "PHONE_NUMBERS",
+        idempotencyKey: `phone-number:create:${created.id}`,
+      });
+      await this.audit(organization.id, "provisioning.phone_number_assigned", "PhoneNumber", created.id, {
+        phoneNumber: maskPhoneNumber(candidate),
+        agentId: agent.id,
+      });
+      return { organizationId: organization.id, assigned: true, outboundNumber: maskPhoneNumber(candidate), readiness: await this.readinessOf(organization.id) };
     }
     if (requested && lastProblem) throw lastProblem;
     throw new ProvisioningError("NO_PHONE_NUMBER_AVAILABLE", "No free outbound number is available right now.");
@@ -303,8 +333,10 @@ export class CrmProvisioningService {
       }
     }
 
-    const canPlaceCalls =
-      Boolean(agent) && Boolean(number) && usageOk && Boolean(connection?.webhookUrl) && organization?.status === "ACTIVE";
+    // The same decision as the call endpoint: its key guard accepts ACTIVE and TRIAL_EXPIRED organisations and the
+    // usage gate (canReceiveCalls) decides the rest. The webhook address does not stop a call, so it is only a problem.
+    const statusOk = Boolean(organization && !organization.deletedAt && ["ACTIVE", "TRIAL_EXPIRED"].includes(organization.status));
+    const canPlaceCalls = Boolean(agent) && Boolean(number) && Boolean(connection) && usageOk && statusOk;
     return {
       organizationId,
       agentId: agent?.id ?? null,
@@ -374,15 +406,16 @@ export class CrmProvisioningService {
       language,
     };
     try {
-      const organization = await this.prisma.organization.create({ data, select: organizationSelect });
-      await this.prisma.auditEvent.createMany({
+      return await this.prisma.$transaction(async (tx) => {
+      const organization = await tx.organization.create({ data, select: organizationSelect });
+      await tx.auditEvent.createMany({
         data: [
           {
             organizationId: organization.id,
             action: "organization.created",
             entityType: "Organization",
             entityId: organization.id,
-            metadata: { source: "CRM_PROVISIONING", country, ownerEmail: input.ownerEmail ?? null },
+            metadata: { source: "CRM_PROVISIONING", country },
           },
           {
             organizationId: organization.id,
@@ -394,6 +427,7 @@ export class CrmProvisioningService {
         ],
       });
       return organization;
+      });
     } catch (error) {
       if ((error as { code?: string }).code === "P2002") {
         const raced = await this.findOrganization(externalTenantId);
@@ -405,7 +439,7 @@ export class CrmProvisioningService {
 
   private async syncOrganization(
     organization: OrganizationRow,
-    wanted: { name: string; timezone: string; language: "en" | "fr" | "hi" },
+    wanted: { name: string; timezone: string; language: "en" | "fr" | "hi" | undefined },
   ) {
     const data: Prisma.OrganizationUpdateInput = {};
     if (organization.name !== wanted.name) data.name = wanted.name;
@@ -413,7 +447,7 @@ export class CrmProvisioningService {
       data.timezone = wanted.timezone;
       data.businessHoursTimezone = wanted.timezone;
     }
-    if (organization.language !== wanted.language) data.language = wanted.language;
+    if (wanted.language !== undefined && organization.language !== wanted.language) data.language = wanted.language;
     if (!Object.keys(data).length) return;
     await this.prisma.organization.update({ where: { id: organization.id }, data });
     await this.audit(organization.id, "provisioning.organization_updated", "Organization", organization.id, {
@@ -424,13 +458,26 @@ export class CrmProvisioningService {
   private async ensureAgent(
     organization: OrganizationRow,
     input: ProvisionTenantDto,
-    businessName: string,
-    orgLanguage: "en" | "fr" | "hi",
+    wanted: { agentName: string; greetingName: string; language: "en" | "fr" | "hi" },
   ): Promise<{ id: string; created: boolean }> {
-    const active = await this.activeAgent(organization.id);
-    if (active) return { id: active.id, created: false };
-
+    const active = await this.prisma.agent.findFirst({
+      where: { organizationId: organization.id, status: "ACTIVE", deletedAt: null },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, systemPrompt: true },
+    });
     const context = this.systemContext(organization.id);
+    if (active) {
+      // A prompt that is still exactly what provisioning generated follows a changed business name; an edited one never does.
+      const generated = parseGeneratedPrompt(active.systemPrompt);
+      if (generated && generated.businessName !== wanted.greetingName) {
+        await this.agents.update(context, active.id, {
+          systemPrompt: defaultSalesAgentPrompt({ agentName: generated.agentName, businessName: wanted.greetingName }),
+        } as never);
+        await this.audit(organization.id, "provisioning.agent_prompt_refreshed", "Agent", active.id, {});
+      }
+      return { id: active.id, created: false };
+    }
+
     // A parked (inactive or draft) agent is switched back on rather than adding a second one.
     const parked = await this.prisma.agent.findFirst({
       where: { organizationId: organization.id, deletedAt: null },
@@ -443,17 +490,16 @@ export class CrmProvisioningService {
       return { id: parked.id, created: false };
     }
 
-    const name = input.agent.name?.trim() || "Sales Assistant";
     try {
       const agent = await this.agents.create(context, {
-        name,
+        name: wanted.agentName,
         description: "Outbound sales agent for the Sales CRM.",
-        language: input.agent.language ?? defaultAgentLanguage(orgLanguage),
+        language: input.agent.language ?? defaultAgentLanguage(wanted.language),
         voice: input.agent.voice ?? "alloy",
-        systemPrompt: defaultSalesAgentPrompt({ agentName: name, businessName: input.agent.greetingBusinessName.trim() || businessName }),
+        systemPrompt: defaultSalesAgentPrompt({ agentName: wanted.agentName, businessName: wanted.greetingName }),
         status: "ACTIVE",
       } as never);
-      await this.audit(organization.id, "provisioning.agent_created", "Agent", agent.id, { name });
+      await this.audit(organization.id, "provisioning.agent_created", "Agent", agent.id, { name: wanted.agentName });
       return { id: agent.id, created: true };
     } catch (error) {
       if (error instanceof ForbiddenException) {
@@ -558,17 +604,39 @@ export class CrmProvisioningService {
   }
 
   /**
-   * One provisioning request per tenant at a time. A PostgreSQL advisory lock is held by an open transaction
-   * on its own connection while the work runs on the normal pool.
+   * One provisioning job per tenant at a time, and a bounded number of jobs at once.
+   * Waiting happens in memory (a queue per tenant, then a small global limit), so waiting requests hold no database
+   * connection. A running job holds one transaction with a PostgreSQL advisory lock (this also serialises separate
+   * API processes) and uses the normal pool for its work: at most 2 connections per running job.
    */
-  private withTenantLock<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`crm-provisioning:${externalTenantId}`}))`;
-        return work();
-      },
-      { timeout: LOCK_TIMEOUT_MS, maxWait: LOCK_TIMEOUT_MS },
-    );
+  private async withTenantLock<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.tenantQueues.get(externalTenantId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(() => this.runBounded(externalTenantId, work));
+    const tail = run.catch(() => undefined);
+    this.tenantQueues.set(externalTenantId, tail);
+    try {
+      return await run;
+    } finally {
+      if (this.tenantQueues.get(externalTenantId) === tail) this.tenantQueues.delete(externalTenantId);
+    }
+  }
+
+  private async runBounded<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
+    if (this.activeJobs >= MAX_CONCURRENT_JOBS) await new Promise<void>((resolve) => this.jobWaiters.push(resolve));
+    else this.activeJobs += 1;
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`crm-provisioning:${externalTenantId}`}))`;
+          return work();
+        },
+        { timeout: LOCK_TIMEOUT_MS, maxWait: LOCK_TIMEOUT_MS },
+      );
+    } finally {
+      const next = this.jobWaiters.shift();
+      if (next) next(); // the slot passes straight to the next waiter
+      else this.activeJobs -= 1;
+    }
   }
 }
 
@@ -600,8 +668,21 @@ function safeE164(value: string): string {
   }
 }
 
-/** `+16475550123` -> `+1******0123`: the country prefix and the last four digits. */
+/** `+16475550123` -> `+1******0123`, `+919876543210` -> `+91******3210`: the country code and the last four digits. */
 export function maskPhoneNumber(phoneNumber: string): string {
-  if (phoneNumber.length <= 6) return "*".repeat(phoneNumber.length);
-  return `${phoneNumber.slice(0, 2)}${"*".repeat(phoneNumber.length - 6)}${phoneNumber.slice(-4)}`;
+  const countryCode = parsePhoneNumberFromString(phoneNumber)?.countryCallingCode ?? phoneNumber.slice(1, 2);
+  const prefix = `+${countryCode}`;
+  const hidden = phoneNumber.length - prefix.length - 4;
+  if (hidden < 1 || !phoneNumber.startsWith(prefix)) return "*".repeat(phoneNumber.length);
+  return `${prefix}${"*".repeat(hidden)}${phoneNumber.slice(-4)}`;
+}
+
+const GENERATED_FIRST_LINE = /^You are (.+), a friendly and professional AI sales assistant calling on behalf of (.+)\.$/;
+
+/** The names inside a prompt, but only when the prompt is exactly what provisioning generates for them. */
+export function parseGeneratedPrompt(prompt: string): { agentName: string; businessName: string } | null {
+  const match = GENERATED_FIRST_LINE.exec(prompt.split("\n")[0] ?? "");
+  if (!match) return null;
+  const [, agentName, businessName] = match;
+  return defaultSalesAgentPrompt({ agentName, businessName }) === prompt ? { agentName, businessName } : null;
 }

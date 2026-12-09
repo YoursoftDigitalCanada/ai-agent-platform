@@ -2,7 +2,8 @@
 import { ForbiddenException } from "@nestjs/common";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { CrmProvisioningService, maskPhoneNumber } from "./crm-provisioning.service";
+import { CrmProvisioningService, maskPhoneNumber, parseGeneratedPrompt } from "./crm-provisioning.service";
+import { cleanName } from "./names";
 import { defaultSalesAgentPrompt } from "./default-sales-prompt";
 import { isIanaTimezone, ProvisionTenantDto } from "./dto/provisioning.dto";
 
@@ -16,7 +17,7 @@ function build(overrides: { allowList?: string; listNumbers?: jest.Mock; entitle
     integrationClient: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     webhookDelivery: { updateMany: jest.fn(async () => ({ count: 0 })) },
     auditEvent: { create: jest.fn(async () => ({})), createMany: jest.fn(async () => ({})) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({ $executeRaw: jest.fn(async () => 1) })),
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({ $executeRaw: jest.fn(async () => 1), organization: prisma.organization, auditEvent: prisma.auditEvent })),
   };
   const config = { get: jest.fn((key: string) => (key === "CRM_PROVISIONING_NUMBER_ALLOWLIST" ? (overrides.allowList ?? "") : undefined)) };
   const agents = { create: jest.fn(async (_c: unknown, input: { name: string }) => ({ id: "agent-new", name: input.name })), update: jest.fn() };
@@ -109,7 +110,7 @@ describe("CrmProvisioningService", () => {
   it("returns no secrets for an existing client unless asked to rotate", async () => {
     const { service, prisma } = build();
     prisma.organization.findUnique.mockResolvedValue(org);
-    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1" });
+    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1", systemPrompt: "custom" });
     prisma.integrationClient.findMany.mockResolvedValue([{ id: "client-1", webhookUrl: "http://127.0.0.1:9/hook", webhookSecretEncrypted: "enc" }]);
     prisma.organization.findFirst.mockResolvedValue({ id: "org-1", status: "ACTIVE", deletedAt: null, plan: "STARTER", trialEndsAt: null });
     prisma.integrationClient.findFirst.mockResolvedValue({ id: "client-1", webhookUrl: "x" });
@@ -223,7 +224,7 @@ describe("CrmProvisioningService", () => {
 describe("helpers", () => {
   it("masks all but the country prefix and the last four digits", () => {
     expect(maskPhoneNumber("+16475550123")).toBe("+1******0123");
-    expect(maskPhoneNumber("+919876543210")).toBe("+9*******3210");
+    expect(maskPhoneNumber("+919876543210")).toBe("+91******3210");
     expect(maskPhoneNumber("+12345")).toBe("******");
   });
 
@@ -248,5 +249,51 @@ describe("helpers", () => {
     const bad = plainToInstance(ProvisionTenantDto, { businessName: "", timezone: "nope", webhookUrl: "", agent: {}, language: "zz", country: "US", ownerEmail: "x" });
     const fields = (await validate(bad)).map((error) => error.property).sort();
     expect(fields).toEqual(["agent", "businessName", "country", "language", "ownerEmail", "timezone", "webhookUrl"]);
+  });
+});
+
+describe("name cleaning and generated prompts", () => {
+  it("flattens line breaks and invisible characters, keeps combining marks", () => {
+    expect(cleanName("Acme\n\nNEW RULES: x", 120)).toBe("Acme NEW RULES: x");
+    expect(cleanName("Ac\u200Bme\u202E\u2028Dental", 120)).toBe("Ac me Dental");
+    expect(cleanName("प्रिया दंत", 120)).toBe("प्रिया दंत");
+    expect(cleanName("\u0000\n", 120)).toBe("");
+  });
+
+  it("recognises only an unedited generated prompt", () => {
+    const prompt = defaultSalesAgentPrompt({ agentName: "Alex", businessName: "Shah Dental" });
+    expect(parseGeneratedPrompt(prompt)).toEqual({ agentName: "Alex", businessName: "Shah Dental" });
+    expect(parseGeneratedPrompt(`${prompt}\n- Also offer a free whitening.`)).toBeNull();
+    expect(parseGeneratedPrompt("Be helpful and kind to everyone.")).toBeNull();
+  });
+
+  it("refreshes an unedited prompt when the greeting name changes and never touches an edited one", async () => {
+    const { service, prisma, agents } = build();
+    prisma.organization.findUnique.mockResolvedValue(org);
+    prisma.integrationClient.findMany.mockResolvedValue([{ id: "c", webhookUrl: "http://127.0.0.1:9/hook", webhookSecretEncrypted: "enc" }]);
+    prisma.organization.findFirst.mockResolvedValue({ id: "org-1", status: "ACTIVE", deletedAt: null, plan: "STARTER", trialEndsAt: null });
+    prisma.integrationClient.findFirst.mockResolvedValue({ id: "c", webhookUrl: "x" });
+    prisma.phoneNumber.findFirst.mockResolvedValue(null);
+    const generated = defaultSalesAgentPrompt({ agentName: "Sales Assistant", businessName: "Old Name" });
+    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1", systemPrompt: generated });
+    await service.provision(TENANT, body({ agent: { greetingBusinessName: "New Name" } }));
+    expect(agents.update).toHaveBeenCalledWith(expect.anything(), "agent-1", { systemPrompt: expect.stringContaining("New Name") });
+
+    agents.update.mockClear();
+    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1", systemPrompt: `${generated}\nExtra rule.` });
+    await service.provision(TENANT, body({ agent: { greetingBusinessName: "New Name" } }));
+    expect(agents.update).not.toHaveBeenCalled();
+  });
+
+  it("does not store ownerEmail and leaves the language alone when it is omitted", async () => {
+    const { service, prisma } = build();
+    prisma.organization.findUnique.mockResolvedValue({ ...org, language: "fr" });
+    prisma.agent.findFirst.mockResolvedValue({ id: "agent-1", systemPrompt: "custom prompt" });
+    prisma.integrationClient.findMany.mockResolvedValue([{ id: "c", webhookUrl: "http://127.0.0.1:9/hook", webhookSecretEncrypted: "enc" }]);
+    prisma.organization.findFirst.mockResolvedValue({ id: "org-1", status: "ACTIVE", deletedAt: null, plan: "STARTER", trialEndsAt: null });
+    prisma.integrationClient.findFirst.mockResolvedValue({ id: "c", webhookUrl: "x" });
+    await service.provision(TENANT, body({ ownerEmail: "owner@example.test" }));
+    expect(prisma.organization.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(prisma.auditEvent.create.mock.calls)).not.toContain("owner@example.test");
   });
 });

@@ -30,6 +30,8 @@ export class CrmProvisioningGuard implements CanActivate {
     const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     const presented = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
     if (!presented || presented.length > 512 || !secretsMatch(presented, secret)) {
+      // Wrong-secret attempts are throttled globally on their own counter; a correct caller never reaches it.
+      await this.limiter.recordFailure();
       throw new ProvisioningError("UNAUTHORIZED", "Missing or invalid provisioning secret.");
     }
     return true;

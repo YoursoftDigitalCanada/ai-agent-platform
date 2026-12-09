@@ -98,7 +98,7 @@ describeE2E("QA CRM provisioning API (adversarial)", () => {
     const tenant = newTenantId(label);
     const response = await call("PUT", `${BASE}/${tenant}`, tenantBody(overrides));
     expect(response.statusCode).toBe(200);
-    return { tenant, ...response.json() } as { tenant: string; organizationId: string; agentId: string; apiKey: string; webhookSecret: string; readiness: any };
+    return { ...response.json(), tenant } as { tenant: string; organizationId: string; agentId: string; apiKey: string; webhookSecret: string; readiness: any };
   }
 
   async function crmCall(apiKey: string, agentId: string, tag: string) {
@@ -385,7 +385,7 @@ describeE2E("QA CRM provisioning API (adversarial)", () => {
   // ------------------------------------------------------------------------------------------ races
   describe("idempotency and races", () => {
     async function advisoryState() {
-      const locks = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*)::bigint AS n FROM pg_locks WHERE locktype = 'advisory'`;
+      const locks = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*)::bigint AS n FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
       const idle = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*)::bigint AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`;
       return { advisory: Number(locks[0].n), idleInTx: Number(idle[0].n) };
     }

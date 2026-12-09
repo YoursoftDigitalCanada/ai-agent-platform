@@ -1198,7 +1198,7 @@ describeE2E("QA CRM integration (adversarial)", () => {
   // ---------------------------------------------------------------- round 3
   describe("round 3 start lock", () => {
     const withoutRedis = () => jest.spyOn(app.get(RedisService), "isAvailable", "get").mockReturnValue(false);
-    const advisoryLocks = async () => Number((await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'`)[0].n);
+    const advisoryLocks = async () => Number((await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)[0].n);
     const idleInTx = async () => Number((await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`)[0].n);
 
     beforeEach(async () => {

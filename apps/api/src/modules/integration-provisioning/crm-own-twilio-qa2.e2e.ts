@@ -630,7 +630,7 @@ describeE2E("QA per-organisation Twilio, round 3 (attacking the fixes)", () => {
       expect((await credentialRow(t.organizationId))!.status).toBe("ACTIVE");
       accounts.get(ACCOUNT_A.sid)!.hangCallAfterAccept = false;
       const next = await crmCall(t.apiKey, t.agentId);
-      expect(next.statusCode).toBeLessThan(300);
+      expect(next.statusCode).toBeLessThan(300); // a different destination is not blocked
     });
 
     it("OWNTW-R2-BUG-4: a call start that timed out but that Twilio accepted is not left as an orphan: when Twilio then rings the lead, the platform does not run a second, unlinked AI call for a call the CRM was told failed", async () => {
@@ -639,10 +639,12 @@ describeE2E("QA per-organisation Twilio, round 3 (attacking the fixes)", () => {
       account.hangCallAfterAccept = true;
       const response = await crmCall(t.apiKey, t.agentId);
       expect(response.statusCode).toBe(503);
+      expect(response.json().code).toBe("CALL_UNCONFIRMED");
       expect(account.acceptedCalls).toHaveLength(1);
       const acceptedSid = account.acceptedCalls[0];
       const outbound = await prisma.outboundCall.findFirstOrThrow({ where: { organizationId: t.organizationId }, orderBy: { createdAt: "desc" } });
-      expect(outbound.status).toBe("FAILED"); // the CRM has been told the call failed
+      expect(outbound.status).toBe("DIALING"); // unconfirmed by design: not failed, the CRM is told nothing final yet
+      expect(response.json().details).toEqual({ callId: outbound.id, status: "DIALING" });
 
       // Twilio really did place it: it asks the platform what to do when the lead answers
       const path = "/api/v1/webhooks/twilio/voice";

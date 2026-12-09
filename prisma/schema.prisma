@@ -781,6 +781,7 @@ model Organization {
   workflowTemplates          WorkflowTemplate[]
   promptTemplates            PromptTemplate[]
   promptBlocks               PromptBlock[]
+  integrationClients         IntegrationClient[]
 
   @@index([slug])
   @@index([status])
@@ -2893,4 +2894,26 @@ model RagSearchEvent {
   @@index([failed])
   @@index([createdAt])
   @@map("rag_search_events")
+}
+
+model IntegrationClient {
+  id                     String    @id @default(uuid())
+  organizationId         String
+  name                   String
+  keyPrefix              String
+  keyHash                String    @unique
+  webhookUrl             String?
+  webhookSecretEncrypted String?
+  active                 Boolean   @default(true)
+  lastUsedAt             DateTime?
+  createdByUserId        String?
+  revokedAt              DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, active])
+  @@map("integration_clients")
 }

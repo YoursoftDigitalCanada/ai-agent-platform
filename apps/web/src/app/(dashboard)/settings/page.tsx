@@ -29,8 +29,8 @@ const settingsSections = [
   },
   {
     title: "Integrations",
-    description: "Provider settings for voice, billing, and storage will appear here.",
-    href: "/settings",
+    description: "API keys and webhooks that let the Sales CRM place AI calls and receive results.",
+    href: "/settings/integrations",
     icon: Settings,
   },
 ];

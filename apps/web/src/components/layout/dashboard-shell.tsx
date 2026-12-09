@@ -20,6 +20,7 @@ import {
   Gauge,
   HelpCircle,
   LayoutDashboard,
+  KeyRound,
   LockKeyhole,
   LogOut,
   Menu,
@@ -212,6 +213,7 @@ const navigation: NavSection[] = [
           { href: "/settings/profile", label: "Profile", icon: UserRound, accent: "#2E9EC4" },
           { href: "/settings/security", label: "Security", icon: LockKeyhole, accent: "#DC2626" },
           { href: "/settings/prompts", label: "Prompt Templates", icon: SlidersHorizontal, accent: "#FDB515" },
+          { href: "/settings/integrations", label: "Integrations", icon: KeyRound, accent: "#7C3AED", roles: ["OWNER", "ADMIN"] },
         ],
       },
       {
@@ -272,6 +274,7 @@ const pageTitles = new Map<string, string>([
   ["/settings/profile", "Profile"],
   ["/settings/security", "Security"],
   ["/settings/prompts", "Prompt Templates"],
+  ["/settings/integrations", "Integrations"],
 ]);
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {

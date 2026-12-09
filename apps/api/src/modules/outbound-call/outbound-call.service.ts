@@ -52,8 +52,15 @@ export class OutboundCallService {
       phoneNumberId?: string;
       reasonType?: OutboundCallReasonType;
       reasonDescription: string;
-      source?: "MANUAL" | "CAMPAIGN";
+      source?: "MANUAL" | "CAMPAIGN" | "CRM";
       campaignTargetId?: string;
+      /** Set only by the CRM integration. */
+      crm?: {
+        externalLeadId: string;
+        idempotencyKey: string;
+        integrationClientId: string;
+        data: Prisma.InputJsonObject;
+      };
     },
   ) {
     const [customer, agent] = await Promise.all([
@@ -114,10 +121,18 @@ export class OutboundCallService {
         reasonDescription: input.reasonDescription,
         attemptNumber,
         scheduledAt: new Date(),
+        ...(input.crm
+          ? {
+              externalLeadId: input.crm.externalLeadId,
+              idempotencyKey: input.crm.idempotencyKey,
+              integrationClientId: input.crm.integrationClientId,
+            }
+          : {}),
         metadata: {
           source,
           voicemailMode: "HANG_UP",
           ...(input.campaignTargetId ? { campaignTargetId: input.campaignTargetId } : {}),
+          ...(input.crm ? { crm: input.crm.data } : {}),
         },
       },
       include: outboundInclude,

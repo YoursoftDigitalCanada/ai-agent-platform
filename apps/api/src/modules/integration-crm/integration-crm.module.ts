@@ -1,0 +1,15 @@
+import { Module } from "@nestjs/common";
+import { BillingModule } from "../billing/billing.module";
+import { CustomerModule } from "../customer/customer.module";
+import { DoNotCallModule } from "../do-not-call/do-not-call.module";
+import { IntegrationClientModule } from "../integration-client/integration-client.module";
+import { OutboundCallModule } from "../outbound-call/outbound-call.module";
+import { IntegrationCrmController } from "./integration-crm.controller";
+import { IntegrationCrmService } from "./integration-crm.service";
+
+@Module({
+  imports: [IntegrationClientModule, OutboundCallModule, CustomerModule, DoNotCallModule, BillingModule],
+  controllers: [IntegrationCrmController],
+  providers: [IntegrationCrmService],
+})
+export class IntegrationCrmModule {}

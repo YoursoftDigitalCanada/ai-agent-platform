@@ -782,6 +782,7 @@ model Organization {
   promptTemplates            PromptTemplate[]
   promptBlocks               PromptBlock[]
   integrationClients         IntegrationClient[]
+  doNotCallEntries           DoNotCall[]
 
   @@index([slug])
   @@index([status])
@@ -1602,6 +1603,9 @@ model OutboundCall {
   provider              CommunicationProvider  @default(TWILIO)
   providerCallSid       String?                @unique
   lastError             String?                @db.Text
+  externalLeadId        String?
+  idempotencyKey        String?
+  integrationClientId   String?
   metadata              Json                   @default("{}")
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
@@ -1630,6 +1634,8 @@ model OutboundCall {
   @@index([scheduledAt])
   @@index([providerCallSid])
   @@index([organizationId, status, scheduledAt])
+  @@index([integrationClientId])
+  @@unique([organizationId, idempotencyKey])
   @@map("outbound_calls")
 }
 
@@ -2916,4 +2922,19 @@ model IntegrationClient {
   @@index([organizationId])
   @@index([organizationId, active])
   @@map("integration_clients")
+}
+
+model DoNotCall {
+  id             String   @id @default(uuid())
+  organizationId String
+  phone          String
+  reason         String?
+  source         String   @default("INTEGRATION")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, phone])
+  @@index([organizationId])
+  @@map("do_not_call")
 }

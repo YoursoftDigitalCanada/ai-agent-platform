@@ -48,6 +48,7 @@ import { CampaignModule } from "./modules/campaign/campaign.module";
 import { E2ETestModule } from "./modules/e2e-test/e2e-test.module";
 import { PerformanceModule } from "./modules/performance/performance.module";
 import { PromptEngineModule } from "./modules/prompt-engine/prompt-engine.module";
+import { IntegrationCrmModule } from "./modules/integration-crm/integration-crm.module";
 import { IntegrationClientModule } from "./modules/integration-client/integration-client.module";
 
 @Module({
@@ -132,6 +133,7 @@ import { IntegrationClientModule } from "./modules/integration-client/integratio
     CustomerMemoryModule,
     PromptEngineModule,
     IntegrationClientModule,
+    IntegrationCrmModule,
     CallSummaryModule,
     AutomationModule,
     WorkflowBuilderModule,

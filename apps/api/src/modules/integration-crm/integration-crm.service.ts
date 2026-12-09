@@ -1,0 +1,239 @@
+import { Injectable, Logger } from "@nestjs/common";
+import type { OutboundCallStatus, Prisma } from "../../../generated/prisma";
+import { PrismaService } from "../../database/prisma.service";
+import { RedisService } from "../../redis/redis.service";
+import { FeatureGateService } from "../billing/feature-gate.service";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { DoNotCallService } from "../do-not-call/do-not-call.service";
+import { OutboundCallService } from "../outbound-call/outbound-call.service";
+import { isTerminalOutboundStatus } from "../outbound-call/outbound-call.types";
+import { isInsideHardWindow } from "./calling-hours";
+import { presentCrmCall } from "./crm-call.presenter";
+import { CrmError } from "./crm-errors";
+import type { StartCrmCallDto } from "./dto/start-call.dto";
+
+/** A call that has shown no sign of life for this long no longer blocks the organisation. */
+const STALE_ACTIVE_CALL_MS = 60 * 60 * 1000;
+const START_LOCK_TTL_SECONDS = 30;
+const ACTIVE_STATUSES: OutboundCallStatus[] = ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"];
+
+@Injectable()
+export class IntegrationCrmService {
+  private readonly logger = new Logger(IntegrationCrmService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outboundCalls: OutboundCallService,
+    private readonly customers: CustomerResolverService,
+    private readonly doNotCall: DoNotCallService,
+    private readonly gates: FeatureGateService,
+    private readonly redis: RedisService,
+  ) {}
+
+  async startCall(
+    scope: { organizationId: string; clientId: string },
+    input: StartCrmCallDto,
+    now: Date = new Date(),
+  ) {
+    const existing = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
+    if (existing) return { callId: existing.id, status: existing.status };
+
+    const agent = await this.prisma.agent.findFirst({
+      where: { id: input.agentId, organizationId: scope.organizationId, status: "ACTIVE", deletedAt: null },
+      select: { id: true },
+    });
+    if (!agent) throw new CrmError("AGENT_NOT_FOUND", "Active AI agent not found in this organization.");
+
+    if (await this.doNotCall.isBlocked(scope.organizationId, input.to)) {
+      throw new CrmError("DO_NOT_CALL", "This number is on the do-not-call list.");
+    }
+
+    const timezone = input.lead.timezone ?? (await this.organizationTimezone(scope.organizationId));
+    if (!isInsideHardWindow(now, timezone)) {
+      throw new CrmError("OUTSIDE_CALLING_HOURS", "Calls are only placed between 08:00 and 20:00 in the lead's timezone.", {
+        timezone,
+      });
+    }
+
+    const phoneNumber = await this.prisma.phoneNumber.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        status: "ACTIVE",
+        deletedAt: null,
+        OR: [{ agentId: agent.id }, { agentId: null }],
+      },
+      select: { id: true },
+    });
+    if (!phoneNumber) throw new CrmError("NO_PHONE_NUMBER", "No active phone number is available for this agent.");
+
+    if (!(await this.gates.canReceiveCalls(scope.organizationId))) {
+      throw new CrmError("USAGE_LIMIT", "The voice usage limit for this organization has been reached.");
+    }
+
+    const release = await this.acquireStartLock(scope.organizationId);
+    try {
+      if (await this.hasLiveCall(scope.organizationId, now)) {
+        throw new CrmError("BUSY", "The organization is already on a call. Try again in a few minutes.");
+      }
+
+      const customer = await this.customers.resolveCustomer({
+        organizationId: scope.organizationId,
+        name: input.lead.name,
+        phone: input.to,
+        email: input.lead.email,
+        company: input.lead.company,
+        interaction: "CALL",
+      });
+
+      try {
+        const outbound = await this.outboundCalls.create(
+          { organizationId: scope.organizationId },
+          {
+            customerProfileId: customer.id,
+            agentId: agent.id,
+            reasonType: "LEAD_FOLLOW_UP",
+            reasonDescription: reasonFor(input),
+            source: "CRM",
+            crm: {
+              externalLeadId: input.externalLeadId,
+              idempotencyKey: input.idempotencyKey,
+              integrationClientId: scope.clientId,
+              data: crmMetadata(input, scope.clientId),
+            },
+          },
+        );
+        return { callId: outbound.id, status: outbound.status };
+      } catch (error) {
+        // A concurrent identical request created the call first: return that one.
+        if ((error as { code?: string }).code === "P2002") {
+          const raced = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
+          if (raced) return { callId: raced.id, status: raced.status };
+        }
+        throw error;
+      }
+    } finally {
+      await release();
+    }
+  }
+
+  async getCall(organizationId: string, id: string) {
+    return presentCrmCall(await this.requireCrmCall(organizationId, id));
+  }
+
+  async cancelCall(organizationId: string, id: string) {
+    const call = await this.requireCrmCall(organizationId, id);
+    if (call.status !== "CANCELLED" && isTerminalOutboundStatus(call.status)) {
+      throw new CrmError("CALL_FINISHED", `A ${call.status.toLowerCase()} call cannot be cancelled.`);
+    }
+    await this.outboundCalls.cancel({ organizationId }, id);
+    return presentCrmCall(await this.requireCrmCall(organizationId, id));
+  }
+
+  async health(organizationId: string) {
+    const [organization, agents] = await Promise.all([
+      this.prisma.organization.findFirst({
+        where: { id: organizationId, deletedAt: null },
+        select: { name: true },
+      }),
+      this.prisma.agent.count({ where: { organizationId, status: "ACTIVE", deletedAt: null } }),
+    ]);
+    return { ok: true, organizationName: organization?.name ?? null, activeAgents: agents };
+  }
+
+  /** CRM calls only: a call placed any other way is invisible to an integration key. */
+  async requireCrmCall(organizationId: string, id: string) {
+    const call = await this.prisma.outboundCall.findFirst({
+      where: { id, organizationId, integrationClientId: { not: null } },
+      select: {
+        id: true,
+        externalLeadId: true,
+        idempotencyKey: true,
+        status: true,
+        durationSeconds: true,
+        startedAt: true,
+        endedAt: true,
+      },
+    });
+    if (!call) throw new CrmError("CALL_NOT_FOUND", "Call not found.");
+    return call;
+  }
+
+  private findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
+    return this.prisma.outboundCall.findFirst({
+      where: { organizationId, idempotencyKey },
+      select: { id: true, status: true },
+    });
+  }
+
+  private async organizationTimezone(organizationId: string) {
+    const organization = await this.prisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { timezone: true },
+    });
+    return organization?.timezone ?? "America/Toronto";
+  }
+
+  private async hasLiveCall(organizationId: string, now: Date) {
+    const live = await this.prisma.outboundCall.findFirst({
+      where: {
+        organizationId,
+        status: { in: ACTIVE_STATUSES },
+        createdAt: { gt: new Date(now.getTime() - STALE_ACTIVE_CALL_MS) },
+      },
+      select: { id: true },
+    });
+    return Boolean(live);
+  }
+
+  /** Serialises start requests per organisation so two requests cannot both pass the BUSY check. */
+  private async acquireStartLock(organizationId: string): Promise<() => Promise<void>> {
+    if (!this.redis.isAvailable) return async () => undefined;
+    const key = `crm-call:start-lock:${organizationId}`;
+    const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+    const acquired = await this.redis.cache.set(key, token, "EX", START_LOCK_TTL_SECONDS, "NX");
+    if (acquired !== "OK") {
+      throw new CrmError("BUSY", "Another call is being started for this organization. Try again shortly.");
+    }
+    return async () => {
+      try {
+        if ((await this.redis.cache.get(key)) === token) await this.redis.cache.del(key);
+      } catch (error) {
+        this.logger.warn(`Could not release call start lock: ${error instanceof Error ? error.name : "error"}`);
+      }
+    };
+  }
+}
+
+function reasonFor(input: StartCrmCallDto) {
+  const product = input.context.product?.trim();
+  return `AI sales call for ${input.lead.name}${product ? `: ${product}` : ""}`.slice(0, 500);
+}
+
+function crmMetadata(input: StartCrmCallDto, clientId: string): Prisma.InputJsonObject {
+  return {
+    integrationClientId: clientId,
+    externalLeadId: input.externalLeadId,
+    lead: {
+      name: input.lead.name,
+      company: input.lead.company ?? null,
+      email: input.lead.email ?? null,
+      timezone: input.lead.timezone ?? null,
+      language: input.lead.language ?? null,
+    },
+    context: {
+      product: input.context.product ?? null,
+      productDetails: input.context.productDetails ?? null,
+      pitch: input.context.pitch ?? null,
+      offers: input.context.offers ?? [],
+      faqs: (input.context.faqs ?? []).map((faq) => ({ question: faq.question, answer: faq.answer })),
+      objections: (input.context.objections ?? []).map((item) => ({
+        objection: item.objection,
+        answer: item.answer,
+      })),
+      callToAction: input.context.callToAction ?? null,
+      history: input.context.history ?? null,
+      neverSay: input.context.neverSay ?? [],
+      callerName: input.context.callerName ?? null,
+    },
+  };
+}

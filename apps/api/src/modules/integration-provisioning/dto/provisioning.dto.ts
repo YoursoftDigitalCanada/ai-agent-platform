@@ -135,3 +135,28 @@ export class AssignPhoneNumberDto {
   @MaxLength(32)
   phoneNumber?: string;
 }
+
+/** The business's own Twilio account and the number it uses for AI calls. */
+export class ConnectTwilioDto {
+  @Transform(trim)
+  @IsString()
+  @Matches(/^AC[0-9a-fA-F]{32}$/, { message: "accountSid must be a Twilio Account SID (AC followed by 32 hex characters)" })
+  accountSid!: string;
+
+  @Transform(trim)
+  @IsString()
+  @Matches(/^[A-Za-z0-9]{16,64}$/, { message: "authToken must be 16 to 64 letters or digits" })
+  authToken!: string;
+
+  @Transform(trim)
+  @IsString()
+  @Matches(/^\+[1-9]\d{6,14}$/, { message: "phoneNumber must be in E.164 format, for example +16475550123" })
+  phoneNumber!: string;
+}
+
+export class TestCallDto {
+  @Transform(trim)
+  @IsString()
+  @Matches(/^\+[1-9]\d{6,14}$/, { message: "to must be in E.164 format, for example +16475550123" })
+  to!: string;
+}

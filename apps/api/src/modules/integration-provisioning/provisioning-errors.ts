@@ -14,7 +14,17 @@ export type ProvisioningErrorCode =
   | "PHONE_NUMBER_NOT_ON_ACCOUNT"
   | "PHONE_NUMBER_NOT_VOICE_CAPABLE"
   | "PHONE_NUMBER_ALREADY_ASSIGNED"
-  | "TELEPHONY_UNAVAILABLE";
+  | "TELEPHONY_UNAVAILABLE"
+  | "TWILIO_CREDENTIALS_INVALID"
+  | "TWILIO_ACCOUNT_PROBLEM"
+  | "TWILIO_NOT_CONNECTED"
+  | "OWN_TWILIO_IN_USE"
+  | "NO_PHONE_NUMBER"
+  | "DO_NOT_CALL"
+  | "OUTSIDE_CALLING_HOURS"
+  | "BUSY"
+  | "USAGE_LIMIT"
+  | "TEST_CALL_LIMIT";
 
 const STATUS: Record<ProvisioningErrorCode, number> = {
   UNAUTHORIZED: 401,
@@ -31,6 +41,16 @@ const STATUS: Record<ProvisioningErrorCode, number> = {
   PHONE_NUMBER_NOT_VOICE_CAPABLE: 422,
   PHONE_NUMBER_ALREADY_ASSIGNED: 409,
   TELEPHONY_UNAVAILABLE: 503,
+  TWILIO_CREDENTIALS_INVALID: 422,
+  TWILIO_ACCOUNT_PROBLEM: 422,
+  TWILIO_NOT_CONNECTED: 409,
+  OWN_TWILIO_IN_USE: 409,
+  NO_PHONE_NUMBER: 422,
+  DO_NOT_CALL: 409,
+  OUTSIDE_CALLING_HOURS: 422,
+  BUSY: 429,
+  USAGE_LIMIT: 402,
+  TEST_CALL_LIMIT: 429,
 };
 
 /** An HTTP error with a stable machine-readable `code` the CRM switches on. */
@@ -38,7 +58,8 @@ export class ProvisioningError extends HttpException {
   constructor(
     readonly code: ProvisioningErrorCode,
     message: string,
+    extra: Record<string, unknown> = {},
   ) {
-    super({ code, message }, STATUS[code]);
+    super({ code, message, ...extra }, STATUS[code]);
   }
 }

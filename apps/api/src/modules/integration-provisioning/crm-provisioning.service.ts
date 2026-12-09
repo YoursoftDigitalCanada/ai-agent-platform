@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { randomBytes } from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
@@ -10,6 +10,8 @@ import { generateIntegrationKey, generateWebhookSecret } from "../integration-cl
 import { validateWebhookUrl } from "../integration-client/webhook-url";
 import { PortEncryptionService } from "../port-request/port-encryption.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { maskSid } from "../twilio/twilio-account-errors";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { UsageService } from "../usage/usage.service";
 import { normalizeE164 } from "../voice/e164";
@@ -38,6 +40,13 @@ export interface Readiness {
   plan: string;
   trialEndsAt: string | null;
   problems: string[];
+  /** True when the business has connected its own Twilio account. */
+  usesOwnTwilio: boolean;
+  /** The business's Twilio Account SID, masked (`AC...1234`), or null. */
+  twilioAccountSid: string | null;
+  twilioStatus: "NOT_CONNECTED" | "ACTIVE" | "PROBLEM";
+  /** The last account-level Twilio problem: one line, no secrets. */
+  twilioLastError: string | null;
 }
 
 type OrganizationRow = {
@@ -82,6 +91,7 @@ export class CrmProvisioningService {
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly routing: CallRoutingService,
     private readonly usage: UsageService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   /** Idempotent. Secrets are returned only when the client is created now, or when `rotate` is true. */
@@ -184,6 +194,12 @@ export class CrmProvisioningService {
       throw new ProvisioningError("AGENT_MISSING", "This organization has no active AI agent. Provision the tenant first.");
     }
 
+    if (await this.twilioCredentials?.forOrganization(organization.id)) {
+      throw new ProvisioningError(
+        "OWN_TWILIO_IN_USE",
+        "This business uses its own Twilio account. Disconnect it first to use a number from the platform pool.",
+      );
+    }
     const existing = await this.outboundNumberOf(organization.id, agent.id);
     const requested = input.phoneNumber ? normalizeE164(input.phoneNumber) : null;
     if (existing) {
@@ -287,7 +303,8 @@ export class CrmProvisioningService {
 
   // ----- readiness ---------------------------------------------------------------------------------------------
 
-  private async readinessOf(organizationId: string): Promise<Readiness> {
+  /** @internal shared with the Twilio connection service */
+  async readinessOf(organizationId: string): Promise<Readiness> {
     const organization = await this.prisma.organization.findFirst({
       where: { id: organizationId },
       select: { id: true, status: true, deletedAt: true, plan: true, trialEndsAt: true },
@@ -298,6 +315,12 @@ export class CrmProvisioningService {
 
     const number = await this.outboundNumberOf(organizationId, agent?.id ?? null);
     if (!number) problems.push("No outbound phone number is set up yet, so calls cannot be placed.");
+
+    const twilioRow = await this.twilioCredentials?.findRow(organizationId);
+    const twilioStatus: Readiness["twilioStatus"] = twilioRow ? twilioRow.status : "NOT_CONNECTED";
+    if (twilioRow?.status === "PROBLEM") {
+      problems.push(`The business's Twilio account has a problem: ${twilioRow.lastError ?? "reconnect Twilio in the settings."}`);
+    }
 
     const connection = await this.prisma.integrationClient.findFirst({
       where: { organizationId, active: true, name: CRM_CLIENT_NAME },
@@ -336,7 +359,8 @@ export class CrmProvisioningService {
     // The same decision as the call endpoint: its key guard accepts ACTIVE and TRIAL_EXPIRED organisations and the
     // usage gate (canReceiveCalls) decides the rest. The webhook address does not stop a call, so it is only a problem.
     const statusOk = Boolean(organization && !organization.deletedAt && ["ACTIVE", "TRIAL_EXPIRED"].includes(organization.status));
-    const canPlaceCalls = Boolean(agent) && Boolean(number) && Boolean(connection) && usageOk && statusOk;
+    const canPlaceCalls =
+      Boolean(agent) && Boolean(number) && Boolean(connection) && usageOk && statusOk && twilioStatus !== "PROBLEM";
     return {
       organizationId,
       agentId: agent?.id ?? null,
@@ -348,12 +372,17 @@ export class CrmProvisioningService {
       plan,
       trialEndsAt,
       problems,
+      usesOwnTwilio: Boolean(twilioRow),
+      twilioAccountSid: maskSid(twilioRow?.accountSid),
+      twilioStatus,
+      twilioLastError: twilioRow?.lastError ?? null,
     };
   }
 
   // ----- pieces ------------------------------------------------------------------------------------------------
 
-  private activeAgent(organizationId: string) {
+  /** @internal */
+  activeAgent(organizationId: string) {
     return this.prisma.agent.findFirst({
       where: { organizationId, status: "ACTIVE", deletedAt: null },
       orderBy: { createdAt: "asc" },
@@ -362,10 +391,12 @@ export class CrmProvisioningService {
   }
 
   /** The same selection the call endpoint uses: an active number that is this agent's or unassigned. */
-  private outboundNumberOf(organizationId: string, agentId: string | null) {
-    if (!agentId) return Promise.resolve(null);
+  private async outboundNumberOf(organizationId: string, agentId: string | null) {
+    if (!agentId) return null;
+    // A business with its own Twilio account only has numbers of that account; every other organisation, platform numbers.
+    const accountScope = (await this.twilioCredentials?.accountScope(organizationId)) ?? null;
     return this.prisma.phoneNumber.findFirst({
-      where: { organizationId, status: "ACTIVE", deletedAt: null, OR: [{ agentId }, { agentId: null }] },
+      where: { organizationId, status: "ACTIVE", deletedAt: null, twilioAccountSid: accountScope, OR: [{ agentId }, { agentId: null }] },
       orderBy: { createdAt: "asc" },
       select: { id: true, phoneNumber: true },
     });
@@ -375,7 +406,8 @@ export class CrmProvisioningService {
     return this.prisma.organization.findUnique({ where: { externalTenantId }, select: organizationSelect });
   }
 
-  private async requireOrganization(externalTenantId: string): Promise<OrganizationRow> {
+  /** @internal */
+  async requireOrganization(externalTenantId: string): Promise<OrganizationRow> {
     const organization = await this.findOrganization(externalTenantId);
     if (!organization || organization.deletedAt) {
       throw new ProvisioningError("TENANT_NOT_FOUND", "This tenant has not been provisioned.");
@@ -565,9 +597,10 @@ export class CrmProvisioningService {
     return { id: keep.id, created: false, rotated: rotate, apiKey, webhookSecret };
   }
 
-  private async assertPhoneCapacity(organizationId: string) {
+  /** @internal */
+  async assertPhoneCapacity(organizationId: string, amount = 1) {
     try {
-      await this.gates.assertAvailable(organizationId, "phoneNumbers");
+      await this.gates.assertAvailable(organizationId, "phoneNumbers", amount);
     } catch (error) {
       if (error instanceof ForbiddenException) {
         throw new ProvisioningError("PLAN_LIMIT", `A phone number cannot be added: ${error.message}`);
@@ -591,7 +624,8 @@ export class CrmProvisioningService {
     return { userId: "", organizationId, email: "provisioning@system.local", role: "OWNER" };
   }
 
-  private audit(
+  /** @internal */
+  audit(
     organizationId: string,
     action: string,
     entityType: string,
@@ -609,7 +643,8 @@ export class CrmProvisioningService {
    * connection. A running job holds one transaction with a PostgreSQL advisory lock (this also serialises separate
    * API processes) and uses the normal pool for its work: at most 2 connections per running job.
    */
-  private async withTenantLock<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
+  /** @internal */
+  async withTenantLock<T>(externalTenantId: string, work: () => Promise<T>): Promise<T> {
     const previous = this.tenantQueues.get(externalTenantId) ?? Promise.resolve();
     const run = previous.catch(() => undefined).then(() => this.runBounded(externalTenantId, work));
     const tail = run.catch(() => undefined);

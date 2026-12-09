@@ -118,9 +118,11 @@ describe("normalizeSalesOutcome with fixed transcripts", () => {
 });
 
 describe("parseCallbackAt", () => {
-  it("honours an explicit offset or Z", () => {
+  it("honours Z and an offset that agrees with the lead's zone; a disagreeing numeric offset is read as local time", () => {
     expect(parseCallbackAt("2026-12-11T15:00:00-05:00", TORONTO, CALL)?.toISOString()).toBe("2026-12-11T20:00:00.000Z");
     expect(parseCallbackAt("2026-12-11T20:00:00Z", TORONTO, CALL)?.toISOString()).toBe("2026-12-11T20:00:00.000Z");
+    // A numeric offset that disagrees with the zone is not trusted: 15:00 is the lead's local clock time.
+    expect(parseCallbackAt("2026-12-11T15:00:00+02:00", TORONTO, CALL)?.toISOString()).toBe("2026-12-11T20:00:00.000Z");
     expect(parseCallbackAt("2026-12-11T15:00+05:30", "Asia/Kolkata", CALL)?.toISOString()).toBe("2026-12-11T09:30:00.000Z");
   });
 
@@ -158,5 +160,30 @@ describe("formatWithOffset and the prompt", () => {
     for (const outcome of ["INTERESTED", "MEETING_REQUESTED", "CALLBACK_REQUESTED", "NOT_INTERESTED", "WRONG_NUMBER", "DO_NOT_CALL", "UNCLEAR"]) {
       expect(text).toContain(outcome);
     }
+  });
+});
+
+describe("round 1 fixes: opt-out wording and callback time", () => {
+  const msg = (speaker: string, text: string) => `[00:09] ${speaker}: ${text}`;
+
+  it("reads UNKNOWN speakers and continuation lines of a multi-line message", () => {
+    expect(leadAskedToStop(msg("UNKNOWN", "Never call me."))).toBe(true);
+    expect(leadAskedToStop(`${msg("USER", "Well, hello.")}\nPlease stop calling me.`)).toBe(true);
+    expect(leadAskedToStop(`${msg("ASSISTANT", "Hello.")}\nI will stop calling if you wish.`)).toBe(false);
+    expect(leadAskedToStop(`${msg("ASSISTANT", "Hello.")}\n${msg("USER", "Tell me more.")}`)).toBe(false);
+  });
+
+  it("does not treat a negated or time-limited request as an opt-out", () => {
+    expect(leadAskedToStop(msg("USER", "Please don't stop calling."))).toBe(false);
+    expect(leadAskedToStop(msg("USER", "Don't call me before noon, call me after."))).toBe(false);
+  });
+
+  it("the prompt example uses the lead's real offset on the example date", () => {
+    expect(salesSummaryInstructions("America/Toronto", new Date("2026-07-06T15:00:00Z"))).toContain("2026-07-09T15:00:00-04:00");
+    expect(salesSummaryInstructions("America/Toronto", new Date("2026-12-14T15:00:00Z"))).toContain("2026-12-17T15:00:00-05:00");
+  });
+
+  it("rejects impossible dates", () => {
+    expect(parseCallbackAt("2027-02-29T10:00:00", "America/Toronto", new Date("2027-02-01T15:00:00Z"))).toBeNull();
   });
 });

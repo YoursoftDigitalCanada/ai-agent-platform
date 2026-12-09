@@ -12,6 +12,7 @@ import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService, voiceTenant } from "./realtime-session.service";
 import type { OpenAiRealtimeEvent, RealtimeAgentContext, RealtimeConnection } from "./realtime.types";
 import { PromptOrchestrator } from "../prompt-engine/orchestrator/prompt-orchestrator.service";
+import { safeSingleLine } from "../prompt-engine/orchestrator/sales-call-prompt";
 
 @Injectable()
 export class RealtimeGateway implements OnModuleDestroy {
@@ -413,6 +414,15 @@ function outboundStartupGreeting(context: RealtimeAgentContext) {
   const reason = context.outboundReasonDescription?.trim();
   const reasonType = context.outboundReasonType?.toUpperCase() ?? "";
 
+  if (context.crmSalesCall) {
+    const caller = safeSingleLine(context.crmSalesCall.callerName) || "the business";
+    const lead = safeSingleLine(context.crmSalesCall.leadName) || "the right person";
+    return [
+      `Start by saying: "Hello, may I speak with ${lead}? This is an AI assistant calling on behalf of ${caller}."`,
+      "After that, stop speaking and wait for the caller's response.",
+      "Then briefly explain why you are calling, using only the sales call details in your instructions.",
+    ].join(" ");
+  }
   if (reasonType.includes("APPOINTMENT_REMINDER") && context.upcomingAppointmentAt) {
     return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I'm calling to remind you about your appointment."`;
   }

@@ -9,8 +9,9 @@ const CLOSE = "</crm_data>";
  */
 export function buildSalesCallBlock(sales?: CrmSalesCallContext | null): string {
   if (!sales) return "";
-  const caller = clean(sales.callerName) || "the business";
-  const callTo = clean(sales.leadName);
+  // The only CRM text outside the data block: short, single-line, name-like.
+  const caller = safeSingleLine(sales.callerName) || "the business";
+  const callTo = safeSingleLine(sales.leadName);
 
   const rules = [
     "SALES CALL",
@@ -61,7 +62,21 @@ function add(lines: string[], label: string, value: string | null | undefined) {
   if (text) lines.push(`${label}: ${text}`);
 }
 
-/** Stops the business's text from closing the data tag early. */
+/** Escapes angle brackets so no CRM text can write or close a tag, however it is nested. */
 function clean(value: string | null | undefined) {
-  return (value ?? "").replace(/<\/?\s*crm_data[^>]*>/gi, "").trim();
+  return (value ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;").trim();
+}
+
+/**
+ * A short, single-line, name-like string for the few places where CRM text has to appear outside
+ * the data block (the spoken opening). Only letters, digits, spaces and a few name punctuation marks survive.
+ */
+export function safeSingleLine(value: string | null | undefined, maxLength = 60): string {
+  return (value ?? "")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N} .,'&()@-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength)
+    .trim();
 }

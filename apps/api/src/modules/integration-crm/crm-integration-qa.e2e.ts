@@ -28,6 +28,8 @@ import { WebhookDeliveryService } from "../integration-webhook/webhook-delivery.
 import { verifyWebhookSignature } from "../integration-webhook/webhook-signature";
 import { IntegrationCrmService } from "./integration-crm.service";
 import { RedisService } from "../../redis/redis.service";
+import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
+import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { isInsideHardWindow } from "./calling-hours";
 
 const DATABASE_URL = process.env.CRM_E2E_DATABASE_URL ?? "";
@@ -1190,6 +1192,124 @@ describeE2E("QA CRM integration (adversarial)", () => {
       await outboundCalls.handleStatusCallback({ providerCallSid: call.providerCallSid as string, callStatus: "ringing" });
       await outboundCalls.handleStatusCallback({ providerCallSid: call.providerCallSid as string, callStatus: "busy" });
       expect((await prisma.outboundCall.findUniqueOrThrow({ where: { id: call.id } })).status).toBe("BUSY");
+    });
+  });
+
+  // ---------------------------------------------------------------- round 3
+  describe("round 3 start lock", () => {
+    const withoutRedis = () => jest.spyOn(app.get(RedisService), "isAvailable", "get").mockReturnValue(false);
+    const advisoryLocks = async () => Number((await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory'`)[0].n);
+    const idleInTx = async () => Number((await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`)[0].n);
+
+    beforeEach(async () => {
+      await settle("A");
+      await settle("B");
+    });
+    afterEach(async () => {
+      await sleep(100);
+      expect(await advisoryLocks()).toBe(0);
+      expect(await idleInTx()).toBe(0);
+    });
+
+    for (const mode of ["redis", "database"] as const) {
+      describe(`claim via ${mode}`, () => {
+        let spy: jest.SpyInstance | undefined;
+        beforeEach(() => { spy = mode === "database" ? withoutRedis() : undefined; });
+        afterEach(() => spy?.mockRestore());
+
+        it("12 identical concurrent requests: one call, all 200", async () => {
+          const request = startRequest(`r3-same-${mode}`);
+          const before = provider.startCall.mock.calls.length;
+          const responses = await Promise.all(Array.from({ length: 12 }, () => startCall(request)));
+          expect(responses.map((r) => r.statusCode)).toEqual(Array(12).fill(200));
+          expect(new Set(responses.map((r) => r.json().callId)).size).toBe(1);
+          expect(provider.startCall.mock.calls.length - before).toBe(1);
+        });
+
+        it("8 different keys at once: exactly one call, the rest 429 BUSY", async () => {
+          const before = provider.startCall.mock.calls.length;
+          const responses = await Promise.all(Array.from({ length: 8 }, (_, i) => startCall(startRequest(`r3-diff-${mode}-${i}`))));
+          expect(responses.filter((r) => r.statusCode === 200)).toHaveLength(1);
+          expect(responses.filter((r) => r.statusCode === 429)).toHaveLength(7);
+          expect(provider.startCall.mock.calls.length - before).toBe(1);
+        });
+
+        it("two organisations start at the same moment and neither blocks the other", async () => {
+          const [a, b] = await Promise.all([startCall(startRequest(`r3-orgs-${mode}`)), startCall(startRequest(`r3-orgs-${mode}`, {}, "B"), "B")]);
+          expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+        });
+
+        it("a campaign dispatch and a CRM start at the same moment make one call", async () => {
+          const context = { organizationId: orgs.A.id, userId: "qa", email: "qa@example.test", role: "OWNER" as const };
+          for (let round = 0; round < 3; round += 1) {
+            await settle("A");
+            const profile = await profileFor("A", uniquePhone(`r3-camp-${mode}${round}`));
+            const campaign = await campaigns.create(context as never, { name: `QA r3 ${mode} ${suffix} ${round}`, campaignType: "FOLLOW_UP", assignedAgentId: orgs.A.agentId, scheduleType: "IMMEDIATE", customerProfileIds: [profile.id] } as never);
+            await campaigns.start(context as never, campaign.id);
+            const before = provider.startCall.mock.calls.length;
+            await Promise.all([campaigns.dispatchNext(orgs.A.id, campaign.id), startCall(startRequest(`r3-crm-${mode}${round}`))]);
+            expect([round, provider.startCall.mock.calls.length - before]).toEqual([round, 1]);
+            await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "CANCELLED" } });
+          }
+        });
+
+        it("releases the claim when the provider fails and when the customer step throws", async () => {
+          provider.startCall.mockRejectedValueOnce(new Error("provider down"));
+          expect((await startCall(startRequest(`r3-fail-${mode}`))).statusCode).toBeGreaterThanOrEqual(500);
+          expect((await startCall(startRequest(`r3-after-fail-${mode}`))).statusCode).toBe(200);
+          await settle("A");
+          const resolver = jest.spyOn(app.get(CustomerResolverService), "resolveCustomer").mockRejectedValueOnce(new Error("boom"));
+          expect((await startCall(startRequest(`r3-throw-${mode}`))).statusCode).toBeGreaterThanOrEqual(500);
+          resolver.mockRestore();
+          expect((await startCall(startRequest(`r3-after-throw-${mode}`))).statusCode).toBe(200);
+        });
+      });
+    }
+
+    it("a slow holder: other starts of that organisation get BUSY within about 5 seconds, a campaign refuses at once, other organisations are free, and release frees it", async () => {
+      const lock = app.get(OutboundStartLockService);
+      for (const down of [false, true]) {
+        const spy = down ? withoutRedis() : undefined;
+        try {
+          await settle("A");
+          const release = await lock.tryAcquire(orgs.A.id);
+          expect(release).not.toBeNull();
+          expect(await lock.tryAcquire(orgs.A.id)).toBeNull();
+          const other = await lock.tryAcquire(orgs.B.id);
+          expect(other).not.toBeNull();
+          await other!();
+          const started = Date.now();
+          const busy = await startCall(startRequest(`r3-slow-${down}`));
+          expect([busy.statusCode, busy.json().code]).toEqual([429, "BUSY"]);
+          expect(Date.now() - started).toBeLessThan(6500);
+          const context = { organizationId: orgs.A.id, userId: "qa", email: "qa@example.test", role: "OWNER" as const };
+          const profile = await profileFor("A", uniquePhone(`r3-slow-camp${down}`));
+          const campaign = await campaigns.create(context as never, { name: `QA r3 slow ${suffix} ${down}`, campaignType: "FOLLOW_UP", assignedAgentId: orgs.A.agentId, scheduleType: "IMMEDIATE", customerProfileIds: [profile.id] } as never);
+          await campaigns.start(context as never, campaign.id);
+          const t0 = Date.now();
+          expect(await campaigns.dispatchNext(orgs.A.id, campaign.id)).toEqual({ dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" });
+          expect(Date.now() - t0).toBeLessThan(1500);
+          await prisma.campaign.update({ where: { id: campaign.id }, data: { status: "CANCELLED" } });
+          await release!();
+          await release!(); // a second release is harmless
+          expect((await startCall(startRequest(`r3-slow-after-${down}`))).statusCode).toBe(200);
+        } finally {
+          spy?.mockRestore();
+        }
+      }
+    });
+
+    it("a Prisma error during start is a generic 500 with no database text, no paths and no SQL", async () => {
+      const resolver = jest.spyOn(app.get(CustomerResolverService), "resolveCustomer").mockRejectedValueOnce(Object.assign(new Error("Invalid `this.prisma.contact.create()` invocation in /srv/app/customer-resolver.service.ts:40 Unique constraint failed on the fields: (`organizationId`, `phone`)"), { code: "P2003", name: "PrismaClientKnownRequestError" }));
+      const response = await startCall(startRequest("r3-generic"));
+      resolver.mockRestore();
+      expect(response.statusCode).toBe(500);
+      const text = response.body;
+      for (const leak of ["prisma", "Prisma", "invocation", "/srv/app", "Unique constraint", "organizationId", "phone"]) expect(text).not.toContain(leak);
+      // A unique violation on the contact (lost race) is answered with the winning call, not a 500.
+      const to = uniquePhone("r3-race-contact");
+      const results = await Promise.all(Array.from({ length: 6 }, () => startCall(startRequest("r3-race-contact", { to }))));
+      expect(results.every((r) => r.statusCode === 200 || r.statusCode === 429)).toBe(true);
     });
   });
 

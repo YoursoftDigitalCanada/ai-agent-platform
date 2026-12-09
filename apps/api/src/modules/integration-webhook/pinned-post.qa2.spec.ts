@@ -128,3 +128,45 @@ describe("QA2 postPinned", () => {
     });
   });
 });
+
+describe("QA3 postPinned deadline hygiene", () => {
+  const servers: Server[] = [];
+  afterAll(() => Promise.all(servers.map((s) => new Promise((r) => { s.closeAllConnections(); s.close(r); }))));
+  const listen = (server: Server) => new Promise<number>((resolve) => { servers.push(server); server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)); });
+  const target = { address: "127.0.0.1", family: 4 as const };
+
+  it("clears its deadline timer after success and after failure, and raises no unhandled error after destroy", async () => {
+    const problems: unknown[] = [];
+    const onProblem = (e: unknown) => problems.push(e);
+    process.on("unhandledRejection", onProblem);
+    process.on("uncaughtException", onProblem);
+    const deadlines: Array<{ _destroyed?: boolean }> = [];
+    const realSetTimeout = global.setTimeout;
+    const spy = jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      const timer = realSetTimeout(fn, ms, ...rest);
+      if (ms === 61_234 || ms === 401) deadlines.push(timer as unknown as { _destroyed?: boolean });
+      return timer;
+    }) as never);
+    try {
+      const ok = await listen(createHttpServer((_q, r) => r.end("ok")));
+      await postPinned(new URL(`http://127.0.0.1:${ok}/x`), target, {}, "{}", 61_234);
+      const drip = await listen(createHttpServer((_q, r) => { r.statusCode = 200; r.write("a"); const t = setInterval(() => r.write("a"), 50); r.on("close", () => clearInterval(t)); }));
+      await expect(postPinned(new URL(`http://127.0.0.1:${drip}/x`), target, {}, "{}", 401)).rejects.toThrow();
+      const refused = await new Promise<number>((resolve) => { const s = createHttpServer(); s.listen(0, "127.0.0.1", () => { const p = (s.address() as AddressInfo).port; s.close(() => resolve(p)); }); });
+      await expect(postPinned(new URL(`http://127.0.0.1:${refused}/x`), target, {}, "{}", 61_234)).rejects.toThrow();
+      await new Promise((r) => realSetTimeout(r, 300));
+      expect(deadlines).toHaveLength(3);
+      expect(deadlines.map((t) => t._destroyed)).toEqual([true, true, true]);
+      expect(problems).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onProblem);
+      process.off("uncaughtException", onProblem);
+      spy.mockRestore();
+    }
+  }, 20000);
+
+  it("a response that finishes just before the deadline still resolves", async () => {
+    const port = await listen(createHttpServer((_q, r) => setTimeout(() => r.end("late"), 300)));
+    await expect(postPinned(new URL(`http://127.0.0.1:${port}/x`), target, {}, "{}", 2000)).resolves.toMatchObject({ status: 200 });
+  });
+});

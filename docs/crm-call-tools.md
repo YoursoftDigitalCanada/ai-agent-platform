@@ -140,11 +140,11 @@ interprets it in the lead's timezone. Answer: `{"success":true,"message":"A call
 Answer: `{"success":true,"message":"Noted. You will not be called again."}`.
 This tool is special because an opt-out must never be lost:
 
-- It is **never rate limited** and never refused.
+- It is **never rate limited** and never refused. The local record and ending the call happen on every request; the request to the CRM and the history row happen **at most once per call** (a repeat in the same call sends nothing new to the CRM).
 - The platform **writes the number on its own do-not-call list first** (source `CRM_TOOL`), from the call's own record, whatever the CRM
   does, and the call ends politely. The request to the CRM is best effort: if it is slow, down or answers badly the CRM gets
   `call.follow_up_needed` and the CRM should record the opt-out on its side too.
-- If the platform's database refuses the write, it retries three times, then keeps the record and retries every 30 seconds and
+- If the platform's database refuses the write, it retries three times, then keeps the record and retries every 30 seconds (20 attempts, then every 5 minutes with a single log line) and
   again when the call ends (it is never only logged). While the database is completely down nothing survives a platform restart; the
   call still ends and the CRM is told by the follow-up event.
 

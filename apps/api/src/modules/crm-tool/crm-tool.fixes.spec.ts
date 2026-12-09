@@ -125,4 +125,69 @@ describe("CRM tools fixes", () => {
     expect(isPrivateHost("::ffff:0:5db8:d822")).toBe(false);
     expect(isPrivateHost("2606:4700:4700::1111")).toBe(false);
   });
+
+  describe("do-not-call is forwarded and recorded once per call", () => {
+    it("a repeat in the same call still writes the local record and ends the call, but sends nothing and records no new history", async () => {
+      const first = await service.run(ctx(), "mark_do_not_call", {});
+      await tick();
+      expect(requests).toHaveLength(1);
+      expect(prisma.toolExecution.create).toHaveBeenCalledTimes(1);
+      const again = await service.run(ctx(), "mark_do_not_call", {});
+      const third = await service.run(ctx(), "mark_do_not_call", { anything: 1 } as never);
+      await tick();
+      expect([first.endCall, again.endCall, third.endCall]).toEqual([true, true, true]);
+      expect(requests).toHaveLength(1);
+      expect(prisma.toolExecution.create).toHaveBeenCalledTimes(1);
+      expect(events.emitFollowUp).not.toHaveBeenCalled();
+      expect(doNotCall.addMany).toHaveBeenCalledTimes(3); // the local record is never skipped
+    });
+
+    it("ten at once send one request and one history row", async () => {
+      await Promise.all(Array.from({ length: 10 }, () => service.run(ctx(), "mark_do_not_call", {})));
+      await tick();
+      expect(requests).toHaveLength(1);
+      expect(prisma.toolExecution.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("another call gets its own forward", async () => {
+      await service.run(ctx(), "mark_do_not_call", {});
+      await service.run(ctx({ callId: "call-2" }), "mark_do_not_call", {});
+      expect(requests).toHaveLength(2);
+    });
+
+    it("a failed first forward is not repeated by a second request in the same call (one follow-up only)", async () => {
+      prisma.integrationClient.findFirst.mockResolvedValue(null);
+      await service.run(ctx(), "mark_do_not_call", {});
+      await service.run(ctx(), "mark_do_not_call", {});
+      expect(events.emitFollowUp).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("queued do-not-call retries stay quiet", () => {
+    it("after 20 attempts it logs once and then retries only every 5 minutes", async () => {
+      jest.useFakeTimers();
+      try {
+        const errors = jest.spyOn((service as any).logger, "error").mockImplementation(() => undefined);
+        doNotCall.addMany.mockRejectedValue(new Error("db down"));
+        const run = service.run(ctx(), "mark_do_not_call", {});
+        await jest.advanceTimersByTimeAsync(1000);
+        await run;
+        expect((service as any).pendingDoNotCall.size).toBe(1);
+        for (let i = 0; i < 25; i += 1) await jest.advanceTimersByTimeAsync(30_000);
+        const queuedLogs = errors.mock.calls.filter((c: any[]) => /retrying every 5 minutes/.test(String(c[0])));
+        expect(queuedLogs).toHaveLength(1);
+        const before = doNotCall.addMany.mock.calls.length;
+        for (let i = 0; i < 60; i += 1) await jest.advanceTimersByTimeAsync(30_000); // 30 more minutes
+        const slowAttempts = doNotCall.addMany.mock.calls.length - before;
+        expect(slowAttempts).toBeGreaterThanOrEqual(5);
+        expect(slowAttempts).toBeLessThanOrEqual(7); // about one every 5 minutes, not one every 30 seconds
+        expect(errors.mock.calls.filter((c: any[]) => /retrying every 5 minutes/.test(String(c[0])))).toHaveLength(1);
+        doNotCall.addMany.mockResolvedValue({});
+        await jest.advanceTimersByTimeAsync(6 * 60_000);
+        expect((service as any).pendingDoNotCall.size).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
 });

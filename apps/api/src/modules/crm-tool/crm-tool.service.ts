@@ -67,6 +67,8 @@ export class CrmToolService implements OnModuleDestroy {
   /** Do-not-call records the database refused: retried in the background and when the call ends. */
   private readonly pendingDoNotCall = new Map<string, PendingDoNotCall>();
   private pendingTimer?: NodeJS.Timeout;
+  /** Calls whose do-not-call request was already forwarded to the CRM and written to the history. Bounded. */
+  private readonly doNotCallForwarded = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -155,6 +157,16 @@ export class CrmToolService implements OnModuleDestroy {
   private async runDoNotCall(context: CrmToolContext, startedAt: number): Promise<CrmToolOutcome> {
     const name: CrmToolName = "mark_do_not_call";
     const recording = this.recordDoNotCall(context);
+    // The local record and ending the call are never limited. The CRM is told, and the history written, once per call.
+    if (this.doNotCallForwarded.has(context.callId)) {
+      await recording;
+      return this.outcome({ success: true, message: CRM_TOOL_FALLBACK[name] }, false, true);
+    }
+    this.doNotCallForwarded.add(context.callId);
+    if (this.doNotCallForwarded.size > MAX_TRACKED_CALLS) {
+      const oldest = this.doNotCallForwarded.values().next().value;
+      if (oldest !== undefined) this.doNotCallForwarded.delete(oldest);
+    }
     let answer: CrmAnswer | null = null;
     let failure: "TIMEOUT" | "ERROR" | "BAD_ANSWER" | "ENDED" | null = null;
     if (this.ended.has(context.callId)) {
@@ -400,11 +412,21 @@ export class CrmToolService implements OnModuleDestroy {
   private startPendingTimer() {
     if (this.pendingTimer) return;
     this.pendingTimer = setInterval(() => {
+      const now = Date.now();
       for (const [callId, pending] of this.pendingDoNotCall) {
+        // After the fast attempts are used up it keeps trying, but slowly and without more log lines.
+        if (pending.attempts >= MAX_PENDING_ATTEMPTS && pending.nextSlowAt && now < pending.nextSlowAt) continue;
         void this.writeDoNotCall(pending, 1).then((written) => {
-          if (written) this.pendingDoNotCall.delete(callId);
-          else if (pending.attempts >= MAX_PENDING_ATTEMPTS) {
-            this.logger.error(`Do-not-call record for call ${callId} could not be written after ${pending.attempts} attempts.`);
+          if (written) {
+            this.pendingDoNotCall.delete(callId);
+            return;
+          }
+          if (pending.attempts >= MAX_PENDING_ATTEMPTS) {
+            pending.nextSlowAt = Date.now() + SLOW_RETRY_MS;
+            if (!pending.logged) {
+              pending.logged = true;
+              this.logger.error(`Do-not-call record for call ${callId} could not be written after ${pending.attempts} attempts; retrying every 5 minutes.`);
+            }
           }
         });
       }
@@ -456,12 +478,15 @@ const MAX_TRACKED_CALLS = 2_000;
 const MAX_PENDING_ATTEMPTS = 20;
 const PENDING_RETRY_MS = 30_000;
 const TERMINAL_OUTBOUND = new Set(["COMPLETED", "FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"]);
+const SLOW_RETRY_MS = 5 * 60_000;
 
 interface PendingDoNotCall {
   callId: string;
   organizationId: string;
   phone: string;
   attempts: number;
+  nextSlowAt?: number;
+  logged?: boolean;
 }
 
 /** Argument names with each value shortened to a cleaned 60 character summary. */

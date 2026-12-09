@@ -4,6 +4,7 @@ import { AuthModule } from "../auth/auth.module";
 import { CustomerTimelineModule } from "../customer-timeline/customer-timeline.module";
 import { CustomerModule } from "../customer/customer.module";
 import { DoNotCallModule } from "../do-not-call/do-not-call.module";
+import { IntegrationWebhookModule } from "../integration-webhook/integration-webhook.module";
 import { TenantModule } from "../tenant/tenant.module";
 import { TelephonyModule } from "../telephony/telephony.module";
 import { UsageModule } from "../usage/usage.module";
@@ -23,6 +24,7 @@ import { TwilioOutboundCallProvider } from "./twilio-outbound-call.provider";
     UsageModule,
     AnalyticsModule,
     DoNotCallModule,
+    IntegrationWebhookModule,
   ],
   controllers: [OutboundCallController],
   providers: [

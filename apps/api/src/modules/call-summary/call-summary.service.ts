@@ -6,6 +6,7 @@ import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { DoNotCallService } from "../do-not-call/do-not-call.service";
+import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import { OpenAiProvider } from "../openai/openai.provider";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
@@ -43,6 +44,7 @@ export class CallSummaryService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customerMemory?: CustomerMemoryContextService,
     @Optional() private readonly doNotCall?: DoNotCallService,
+    @Optional() private readonly integrationEvents?: IntegrationEventService,
   ) {}
 
   async generateForTranscript(input: { organizationId: string; transcriptId: string }) {
@@ -163,6 +165,8 @@ export class CallSummaryService {
       }),
       this.trackUsage(input.organizationId, summary.id, response.tokenUsage, estimatedCostMicros),
     ]);
+    // Tells the CRM the summary is ready. Sends nothing unless the call came from the CRM integration.
+    await this.integrationEvents?.emitSummarized(input.organizationId, context.callId, generatedAt);
     return summary;
   }
 

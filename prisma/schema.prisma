@@ -783,6 +783,7 @@ model Organization {
   promptBlocks               PromptBlock[]
   integrationClients         IntegrationClient[]
   doNotCallEntries           DoNotCall[]
+  webhookDeliveries          WebhookDelivery[]
 
   @@index([slug])
   @@index([status])
@@ -2949,4 +2950,36 @@ model DoNotCall {
   @@unique([organizationId, phone])
   @@index([organizationId])
   @@map("do_not_call")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+model WebhookDelivery {
+  id                  String                @id @default(uuid())
+  organizationId      String
+  integrationClientId String
+  eventId             String                @unique
+  type                String
+  callId              String
+  payload             Json
+  status              WebhookDeliveryStatus @default(PENDING)
+  attempts            Int                   @default(0)
+  lastStatusCode      Int?
+  lastError           String?
+  nextAttemptAt       DateTime?
+  deliveredAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([integrationClientId])
+  @@index([callId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_deliveries")
 }

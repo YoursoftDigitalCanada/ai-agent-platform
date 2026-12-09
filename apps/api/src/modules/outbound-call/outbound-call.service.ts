@@ -15,6 +15,7 @@ import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { DoNotCallService } from "../do-not-call/do-not-call.service";
+import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
 import { OutboundCallProvider } from "./outbound-call.provider";
@@ -44,6 +45,7 @@ export class OutboundCallService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly doNotCall?: DoNotCallService,
+    @Optional() private readonly integrationEvents?: IntegrationEventService,
   ) {}
 
   async create(
@@ -476,6 +478,7 @@ export class OutboundCallService {
         providerCallSid: cancelled.providerCallSid,
       }),
     ]);
+    await this.integrationEvents?.emitFinished(cancelled.organizationId, cancelled.id, "CANCELLED");
     return toOutboundCallResponse(cancelled);
   }
 
@@ -631,6 +634,8 @@ export class OutboundCallService {
         appointmentBooked,
       }),
     ]);
+    // Tells the CRM the call ended. Sends nothing unless the call came from the CRM integration.
+    await this.integrationEvents?.emitFinished(outbound.organizationId, outbound.id, outbound.status);
   }
 
   private async handleVoicemail(outbound: LoadedOutboundCall) {
@@ -734,6 +739,7 @@ export class OutboundCallService {
       }),
       this.audit(organizationId, "outbound_call.failed", outbound.id, { reason: reason.slice(0, 500) }),
     ]);
+    await this.integrationEvents?.emitFinished(organizationId, outbound.id, "FAILED");
   }
 
   private audit(organizationId: string, action: string, entityId: string, metadata?: Prisma.InputJsonValue) {

@@ -87,6 +87,14 @@ function setup() {
       del: jest.fn(async (key: string) => redisStore.delete(key)),
     },
   };
+  const bodies = {
+    build: jest.fn(async (organizationId: string, id: string) => {
+      const call = calls.find((item) => item.id === id && item.organizationId === organizationId);
+      return call ? { callId: call.id, status: call.status, transcript: [] } : null;
+    }),
+  };
+  const events = { latestEvent: jest.fn(async () => null) };
+  const storage = { download: jest.fn() };
   const service = new IntegrationCrmService(
     prisma as never,
     outboundCalls as never,
@@ -94,8 +102,11 @@ function setup() {
     doNotCall as never,
     gates as never,
     redis as never,
+    bodies as never,
+    events as never,
+    storage as never,
   );
-  return { service, calls, prisma, outboundCalls, customers, doNotCall, gates, redis, redisStore };
+  return { service, calls, prisma, outboundCalls, customers, doNotCall, gates, redis, redisStore, bodies, events, storage };
 }
 
 async function codeOf(promise: Promise<unknown>) {
@@ -321,6 +332,62 @@ describe("IntegrationCrmService tenant isolation", () => {
 
     calls[0].status = "COMPLETED";
     expect(await codeOf(service.cancelCall(ORG_A, "call-1"))).toEqual({ code: "CALL_FINISHED", status: 409 });
+  });
+});
+
+describe("IntegrationCrmService GET call and recording", () => {
+  it("returns the event-shaped body with the id and type of the newest event", async () => {
+    const { service, events } = setup();
+    await service.startCall(scopeA, request(), NOW);
+    events.latestEvent.mockResolvedValueOnce({ eventId: "evt_1", type: "call.finished" } as never);
+
+    expect(await service.getCall(ORG_A, "call-1")).toEqual({
+      id: "evt_1",
+      type: "call.finished",
+      callId: "call-1",
+      status: "RINGING",
+      transcript: [],
+    });
+    expect(await service.getCall(ORG_A, "call-1")).toEqual(expect.objectContaining({ id: null, type: null }));
+  });
+
+  function withRecording(size = 1000) {
+    const ctx = setup();
+    ctx.prisma.outboundCall.findFirst.mockResolvedValue({ callId: "tw-call" } as never);
+    (ctx.prisma as any).callRecording = {
+      findFirst: jest.fn(async () => ({ storagePath: "org/rec.wav", mimeType: "audio/wav" })),
+    };
+    ctx.storage.download.mockResolvedValue({ body: Buffer.alloc(size, 1) });
+    return ctx;
+  }
+
+  it("streams the whole recording, or a byte range, or refuses an impossible range", async () => {
+    const { service } = withRecording(1000);
+    const whole = await service.readRecording(ORG_A, "call-1");
+    expect(whole).toMatchObject({ status: 200, contentType: "audio/wav", size: 1000 });
+    expect(whole.body).toHaveLength(1000);
+
+    const part = await service.readRecording(ORG_A, "call-1", "bytes=100-199");
+    expect(part).toMatchObject({ status: 206, start: 100, end: 199 });
+    expect(part.body).toHaveLength(100);
+
+    expect(await service.readRecording(ORG_A, "call-1", "bytes=900-")).toMatchObject({ status: 206, start: 900, end: 999 });
+    expect(await service.readRecording(ORG_A, "call-1", "bytes=-100")).toMatchObject({ status: 206, start: 900, end: 999 });
+    expect(await service.readRecording(ORG_A, "call-1", "bytes=5000-6000")).toMatchObject({ status: 416 });
+  });
+
+  it("404 RECORDING_NOT_AVAILABLE without a recording, and 404 CALL_NOT_FOUND across organisations", async () => {
+    const ctx = withRecording();
+    (ctx.prisma as any).callRecording.findFirst.mockResolvedValue(null);
+    expect(await codeOf(ctx.service.readRecording(ORG_A, "call-1"))).toEqual({ code: "RECORDING_NOT_AVAILABLE", status: 404 });
+
+    const other = setup();
+    expect(await codeOf(other.service.readRecording(ORG_B, "call-1"))).toEqual({ code: "CALL_NOT_FOUND", status: 404 });
+    expect(other.prisma.outboundCall.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ organizationId: ORG_B, integrationClientId: { not: null } }),
+      }),
+    );
   });
 });
 

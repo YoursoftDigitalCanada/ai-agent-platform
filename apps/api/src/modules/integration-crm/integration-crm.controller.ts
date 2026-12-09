@@ -8,8 +8,10 @@ import {
   Post,
   Put,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
 import { IntegrationKeyGuard, type IntegrationRequest } from "../../common/guards/integration-key.guard";
 import { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 import { IntegrationCrmService } from "./integration-crm.service";
@@ -40,6 +42,32 @@ export class IntegrationCrmController {
   @Get("calls/:id")
   getCall(@Req() request: IntegrationRequest, @Param("id", ParseUUIDPipe) id: string) {
     return this.crm.getCall(scopeOf(request).organizationId, id);
+  }
+
+  @Get("calls/:id/recording")
+  async recording(
+    @Req() request: IntegrationRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const rangeHeader = request.headers.range;
+    const result = await this.crm.readRecording(
+      scopeOf(request).organizationId,
+      id,
+      Array.isArray(rangeHeader) ? rangeHeader[0] : rangeHeader,
+    );
+    reply.header("content-type", result.contentType).header("accept-ranges", "bytes").header("cache-control", "private, no-store");
+    if (result.status === 416) {
+      return reply.status(416).header("content-range", `bytes */${result.size}`).send();
+    }
+    if (result.status === 206) {
+      return reply
+        .status(206)
+        .header("content-range", `bytes ${result.start}-${result.end}/${result.size}`)
+        .header("content-length", result.body.length)
+        .send(result.body);
+    }
+    return reply.status(200).header("content-length", result.body.length).send(result.body);
   }
 
   @Post("calls/:id/cancel")

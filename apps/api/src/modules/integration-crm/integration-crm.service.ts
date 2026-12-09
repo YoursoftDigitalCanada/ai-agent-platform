@@ -5,10 +5,12 @@ import { RedisService } from "../../redis/redis.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { DoNotCallService } from "../do-not-call/do-not-call.service";
+import { CrmCallBodyService } from "../integration-webhook/crm-call-body.service";
+import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
+import { StorageService } from "../storage/storage.service";
 import { isTerminalOutboundStatus } from "../outbound-call/outbound-call.types";
 import { isInsideHardWindow } from "./calling-hours";
-import { presentCrmCall } from "./crm-call.presenter";
 import { CrmError } from "./crm-errors";
 import type { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 
@@ -28,6 +30,9 @@ export class IntegrationCrmService {
     private readonly doNotCall: DoNotCallService,
     private readonly gates: FeatureGateService,
     private readonly redis: RedisService,
+    private readonly bodies: CrmCallBodyService,
+    private readonly events: IntegrationEventService,
+    private readonly storage: StorageService,
   ) {}
 
   async startCall(
@@ -116,8 +121,10 @@ export class IntegrationCrmService {
     }
   }
 
+  /** The freshest body for the call: the webhook event shape, plus the id and type of the newest event. */
   async getCall(organizationId: string, id: string) {
-    return presentCrmCall(await this.requireCrmCall(organizationId, id));
+    await this.requireCrmCall(organizationId, id);
+    return this.presentBody(organizationId, id);
   }
 
   async cancelCall(organizationId: string, id: string) {
@@ -126,7 +133,51 @@ export class IntegrationCrmService {
       throw new CrmError("CALL_FINISHED", `A ${call.status.toLowerCase()} call cannot be cancelled.`);
     }
     await this.outboundCalls.cancel({ organizationId }, id);
-    return presentCrmCall(await this.requireCrmCall(organizationId, id));
+    return this.presentBody(organizationId, id);
+  }
+
+  /** The recording's bytes (the whole file, or the requested byte range). */
+  async readRecording(organizationId: string, id: string, rangeHeader?: string) {
+    const call = await this.prisma.outboundCall.findFirst({
+      where: { id, organizationId, integrationClientId: { not: null } },
+      select: { callId: true },
+    });
+    if (!call) throw new CrmError("CALL_NOT_FOUND", "Call not found.");
+    const recording = call.callId
+      ? await this.prisma.callRecording.findFirst({
+          where: { callId: call.callId, organizationId, status: "AVAILABLE", storagePath: { not: null } },
+          orderBy: { createdAt: "desc" },
+          select: { storagePath: true, mimeType: true },
+        })
+      : null;
+    if (!recording?.storagePath) {
+      throw new CrmError("RECORDING_NOT_AVAILABLE", "There is no recording for this call yet.");
+    }
+    const file = await this.storage.download(recording.storagePath);
+    const size = file.body.length;
+    const contentType = recording.mimeType || file.contentType || "audio/wav";
+    const range = parseRange(rangeHeader, size);
+    if (range === "invalid") return { status: 416 as const, contentType, size, body: Buffer.alloc(0) };
+    if (range) {
+      return {
+        status: 206 as const,
+        contentType,
+        size,
+        start: range.start,
+        end: range.end,
+        body: file.body.subarray(range.start, range.end + 1),
+      };
+    }
+    return { status: 200 as const, contentType, size, body: file.body };
+  }
+
+  private async presentBody(organizationId: string, id: string) {
+    const [body, latest] = await Promise.all([
+      this.bodies.build(organizationId, id),
+      this.events.latestEvent(organizationId, id),
+    ]);
+    if (!body) throw new CrmError("CALL_NOT_FOUND", "Call not found.");
+    return { id: latest?.eventId ?? null, type: latest?.type ?? null, ...body };
   }
 
   async addDoNotCall(organizationId: string, input: AddDoNotCallDto) {
@@ -212,6 +263,23 @@ export class IntegrationCrmService {
       }
     };
   }
+}
+
+function parseRange(header: string | undefined, size: number): { start: number; end: number } | "invalid" | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === "" && match[2] === "")) return null;
+  let start: number;
+  let end: number;
+  if (match[1] === "") {
+    const suffix = Number(match[2]);
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
+  }
+  return start >= size || start > end ? "invalid" : { start, end };
 }
 
 function reasonFor(input: StartCrmCallDto) {

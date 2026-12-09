@@ -237,6 +237,29 @@ describe("CallSummaryService", () => {
       expect(doNotCall.addMany).not.toHaveBeenCalled();
     });
 
+    it("tells the CRM integration the summary is ready", async () => {
+      const integrationEvents = { emitSummarized: jest.fn().mockResolvedValue(null) };
+      const withEvents = new CallSummaryService(
+        repository as never,
+        ai as never,
+        customers as never,
+        redis as never,
+        config as never,
+        timeline as never,
+        usage as never,
+        analytics as never,
+        undefined,
+        undefined,
+        integrationEvents as never,
+      );
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Send me details."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "INTERESTED" }));
+
+      await withEvents.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+
+      expect(integrationEvents.emitSummarized).toHaveBeenCalledWith("org-1", "call-1", expect.any(Date));
+    });
+
     it("leaves other calls exactly as before: no sales fields, no sales instructions", async () => {
       repository.transcriptContext.mockResolvedValue(
         transcriptFor({ outboundCall: { metadata: { source: "CAMPAIGN" } } }, "[00:00:04] USER: Stop calling me."),

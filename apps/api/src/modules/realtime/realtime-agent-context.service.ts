@@ -4,7 +4,7 @@ import { CustomerMemoryContextService } from "../customer-memory/customer-memory
 import { GreetingService } from "../customer-memory/greeting.service";
 import { PromptMemoryBuilder } from "../customer-memory/prompt-memory.builder";
 import type { TenantContext } from "../tenant/tenant.service";
-import type { RealtimeAgentContext, RealtimeVoice } from "./realtime.types";
+import type { CrmSalesCallContext, RealtimeAgentContext, RealtimeVoice } from "./realtime.types";
 import { RealtimeSessionRepository } from "./repositories/realtime-session.repository";
 
 @Injectable()
@@ -83,6 +83,18 @@ export class RealtimeAgentContextService {
       ),
       upcomingAppointmentAt:
         callSession.call.appointments[0]?.startTime.toISOString() ?? null,
+      ...crmSalesCallField(callSession.call.outboundCall?.metadata),
+      ...(callSession.call.outboundCall?.integrationClientId &&
+      jsonRecord(callSession.call.outboundCall.metadata)?.crm
+        ? {
+            crmCall: {
+              outboundCallId: callSession.call.outboundCall.id,
+              integrationClientId: callSession.call.outboundCall.integrationClientId,
+              externalLeadId: callSession.call.outboundCall.externalLeadId ?? null,
+            },
+          }
+        : {}),
+      ...(jsonRecord(callSession.call.outboundCall?.metadata)?.testCall === true ? { testCall: true } : {}),
       agentId: agent.id,
       agentName: agent.name,
       agentUpdatedAt: agent.updatedAt?.toISOString(),
@@ -183,6 +195,42 @@ export class RealtimeAgentContextService {
       personalizedGreeting,
     });
   }
+}
+
+function crmSalesCallField(metadata: unknown): { crmSalesCall?: CrmSalesCallContext } {
+  const crm = jsonRecord(jsonRecord(metadata)?.crm);
+  if (!crm) return {};
+  const context = jsonRecord(crm.context) ?? {};
+  const lead = jsonRecord(crm.lead) ?? {};
+  return {
+    crmSalesCall: {
+      callerName: jsonString(context, "callerName"),
+      leadName: jsonString(lead, "name"),
+      leadCompany: jsonString(lead, "company"),
+      product: jsonString(context, "product"),
+      productDetails: jsonString(context, "productDetails"),
+      pitch: jsonString(context, "pitch"),
+      offers: jsonStringArray(context.offers) ?? [],
+      faqs: jsonPairs(context.faqs, "question", "answer"),
+      objections: jsonPairs(context.objections, "objection", "answer").map(({ question, answer }) => ({
+        objection: question,
+        answer,
+      })),
+      callToAction: jsonString(context, "callToAction"),
+      history: jsonString(context, "history"),
+      neverSay: jsonStringArray(context.neverSay) ?? [],
+    },
+  };
+}
+
+function jsonPairs(value: unknown, questionKey: string, answerKey: string) {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const record = jsonRecord(item);
+    const question = record ? jsonString(record, questionKey) : null;
+    const answer = record ? jsonString(record, answerKey) : null;
+    return question && answer ? [{ question, answer }] : [];
+  });
 }
 
 function jsonString(value: unknown, key: string) {

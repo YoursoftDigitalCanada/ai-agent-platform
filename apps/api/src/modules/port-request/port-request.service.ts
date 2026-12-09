@@ -3,12 +3,14 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { PortRequestStatus, Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { StorageService } from "../storage/storage.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { UsageService } from "../usage/usage.service";
 import { normalizeE164 } from "../voice/e164";
@@ -47,6 +49,7 @@ export class PortRequestService {
     private readonly porting: TwilioPortingService,
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly usage: UsageService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async create(context: TenantContext, input: CreatePortRequestDto) {
@@ -307,6 +310,12 @@ export class PortRequestService {
     input: AdminUpdatePortRequestDto,
     adminId: string,
   ) {
+    if (await this.twilioCredentials?.forOrganization(request.organizationId)) {
+      // A ported number lands on the platform's Twilio account, which this business does not use.
+      throw new ConflictException(
+        "This organization uses its own Twilio account, so a number ported to the platform account cannot be used for it.",
+      );
+    }
     const provider = this.telephony.resolve({ organizationCountry: request.countryCode });
     const inventory = await provider.listNumbers();
     const providerNumber = inventory.find(

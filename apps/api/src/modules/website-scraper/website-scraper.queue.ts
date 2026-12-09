@@ -22,7 +22,7 @@ export class WebsiteScraperQueue implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    setImmediate(() => void this.processPending());
+    setImmediate(() => void this.processPending().catch(() => undefined));
   }
 
   async enqueue(input: {
@@ -37,7 +37,7 @@ export class WebsiteScraperQueue implements OnModuleInit {
       attempt: 1,
     };
     await this.redis.queueConnection.lpush(QUEUE_KEY, JSON.stringify(job));
-    setImmediate(() => void this.processPending());
+    setImmediate(() => void this.processPending().catch(() => undefined));
   }
 
   private async processPending() {

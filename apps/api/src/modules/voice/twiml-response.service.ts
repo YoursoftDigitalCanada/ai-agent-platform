@@ -6,15 +6,23 @@ import type { TelephonyProviderName } from "../telephony/providers/telephony-pro
 export class TwiMLResponseService {
   constructor(private readonly urls: VoiceWebhookUrlService) {}
 
-  routing(provider: TelephonyProviderName = "TWILIO"): string {
+  routing(provider: TelephonyProviderName = "TWILIO", streamCredentialId?: string | null): string {
+    const streamUrl = streamCredentialId
+      ? this.urls.mediaStreamUrl(provider, streamCredentialId)
+      : this.urls.mediaStreamUrl(provider);
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       "<Response>",
       "<Connect>",
-      `<Stream url="${escapeXml(this.urls.mediaStreamUrl(provider))}" />`,
+      `<Stream url="${escapeXml(streamUrl)}" />`,
       "</Connect>",
       "</Response>",
     ].join("");
+  }
+
+  /** Ends the call at once, with nothing spoken and nothing connected. */
+  hangup(): string {
+    return ['<?xml version="1.0" encoding="UTF-8"?>', "<Response>", "<Hangup/>", "</Response>"].join("");
   }
 
   unavailable(): string {

@@ -99,6 +99,79 @@ describe("RealtimeAgentContextService", () => {
     );
   });
 
+  it("reads the CRM sales context from the outbound call metadata, and adds nothing for other calls", async () => {
+    const base = {
+      id: "call-session-1",
+      callId: "call-1",
+      organizationId: "org-1",
+      call: {
+        organizationId: "org-1",
+        callerNumber: "+14165550100",
+        calledNumber: "+14165550111",
+        direction: "OUTBOUND",
+        metadata: {},
+        appointments: [],
+        organization: { name: "Zodo CRM" },
+        agent: {
+          id: "agent-1",
+          name: "Reception",
+          systemPrompt: "Be helpful.",
+          language: "en-US",
+          voice: "alloy",
+          status: "ACTIVE",
+          deletedAt: null,
+          knowledgeBases: [],
+        },
+        outboundCall: { reasonType: "LEAD_FOLLOW_UP", reasonDescription: "AI sales call", metadata: {} },
+      },
+    };
+    sessions.findCallSessionByStreamSid.mockResolvedValueOnce(base);
+    const plain = await service.load("MZ1");
+    expect(plain).not.toHaveProperty("crmSalesCall");
+
+    sessions.findCallSessionByStreamSid.mockResolvedValueOnce({
+      ...base,
+      call: {
+        ...base.call,
+        outboundCall: {
+          ...base.call.outboundCall,
+          metadata: {
+            source: "CRM",
+            crm: {
+              lead: { name: "Priya Shah", company: "Shah Dental" },
+              context: {
+                product: "Website redesign",
+                pitch: "We rebuild clinic sites.",
+                offers: ["Free review"],
+                faqs: [{ question: "How long?", answer: "Two weeks." }, { question: "bad" }],
+                objections: [{ objection: "Too dear", answer: "Start small." }],
+                callToAction: "a 15-minute call",
+                history: "Emailed 3 Dec.",
+                neverSay: ["discounts"],
+                callerName: "Rakesh from Yoursoft",
+              },
+            },
+          },
+        },
+      },
+    });
+    const crm = await service.load("MZ2");
+    expect(crm.crmSalesCall).toEqual({
+      callerName: "Rakesh from Yoursoft",
+      leadName: "Priya Shah",
+      leadCompany: "Shah Dental",
+      product: "Website redesign",
+      productDetails: null,
+      pitch: "We rebuild clinic sites.",
+      offers: ["Free review"],
+      faqs: [{ question: "How long?", answer: "Two weeks." }],
+      objections: [{ objection: "Too dear", answer: "Start small." }],
+      callToAction: "a 15-minute call",
+      history: "Emailed 3 Dec.",
+      neverSay: ["discounts"],
+    });
+  });
+
   it("injects bounded prior call summaries for a returning caller", async () => {
     memory.getPromptMemory.mockResolvedValue({ summary: "", facts: [] });
     sessions.recentCustomerSummaries.mockResolvedValue([

@@ -14,9 +14,12 @@ export class TwilioSMSProvider implements SMSProvider {
 
   async send(input: SendSmsProviderInput): Promise<SendSmsProviderResult> {
     const locale = await this.locales.getOrganizationLocale(input.organizationId);
-    const result = await this.telephony
-      .resolve({ organizationCountry: locale.country, provider: locale.telephonyProvider })
-      .sendSms(input);
+    // A business with its own Twilio account sends from that account.
+    const provider = await this.telephony.forOrganization(input.organizationId, {
+      organizationCountry: locale.country,
+      provider: locale.telephonyProvider,
+    });
+    const result = await provider.sendSms(input);
     return {
       provider: result.provider,
       providerMessageId: result.providerMessageId,

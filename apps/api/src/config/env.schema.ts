@@ -22,6 +22,8 @@ const envSchema = z.object({
   TWILIO_API_KEY: z.string().optional().default(""),
   TWILIO_API_SECRET: z.string().optional().default(""),
   TWILIO_PHONE_NUMBER: z.string().optional().default(""),
+  /** Deadline for every request to Twilio, in milliseconds (1000 or more). */
+  TWILIO_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(10000),
   TELEPHONY_DEFAULT_PROVIDER: z.enum(["TWILIO", "EXOTEL"]).default("TWILIO"),
   TELEPHONY_PROVIDER_CA: z.enum(["TWILIO", "EXOTEL"]).optional(),
   TELEPHONY_PROVIDER_IN: z.enum(["TWILIO", "EXOTEL"]).optional(),
@@ -151,6 +153,7 @@ export const envConfig = () => {
       authToken: env.TWILIO_AUTH_TOKEN,
       apiKey: env.TWILIO_API_KEY,
       apiSecret: env.TWILIO_API_SECRET,
+      requestTimeoutMs: env.TWILIO_REQUEST_TIMEOUT_MS,
       phoneNumber: env.TWILIO_PHONE_NUMBER,
     },
     telephony: {

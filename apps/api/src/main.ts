@@ -1,3 +1,4 @@
+import { redactLogText } from "./common/redact-log";
 import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
@@ -11,6 +12,14 @@ import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter";
 import { RequestIdInterceptor } from "./common/interceptors/request-id.interceptor";
 import type { ApiConfig } from "./config/env.schema";
+
+// Last resort: a promise that nobody handled is logged and the process keeps serving live calls. The paths known to need it are
+// caught where they start; this only stops one missed case from ending every call in progress.
+process.on("unhandledRejection", (reason) => {
+  const name = reason instanceof Error ? redactLogText(reason.name, 60) : typeof reason;
+  const message = reason instanceof Error ? redactLogText(reason.message) : "";
+  console.error(`Unhandled promise rejection (process kept running): ${name} ${message}`);
+});
 
 async function bootstrap(): Promise<void> {
   const adapter = new FastifyAdapter({

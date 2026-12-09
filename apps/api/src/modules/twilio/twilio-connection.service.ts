@@ -1,7 +1,8 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../../generated/prisma";
 import type { TenantContext } from "../tenant/tenant.service";
 import { TwilioConnectionRepository } from "./repositories/twilio-connection.repository";
+import { TwilioCredentialService } from "./twilio-credential.service";
 import { TwilioService } from "./twilio.service";
 
 @Injectable()
@@ -9,10 +10,13 @@ export class TwilioConnectionService {
   constructor(
     private readonly provider: TwilioService,
     private readonly connections: TwilioConnectionRepository,
+    @Optional() private readonly credentials?: TwilioCredentialService,
   ) {}
 
   async verify(context: TenantContext) {
-    const account = await this.provider.validateConnection();
+    // A business with its own Twilio account is checked against that account, never the platform's.
+    const own = await this.credentials?.forOrganization(context.organizationId);
+    const account = await (own ? this.provider.scoped(own) : this.provider).validateConnection();
     const connection = await this.connections.upsert({
       organizationId: context.organizationId,
       accountSid: account.accountSid,

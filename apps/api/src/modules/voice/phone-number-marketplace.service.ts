@@ -8,6 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { CountryCode } from "libphonenumber-js";
 import { Prisma } from "../../../generated/prisma";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { BillingService } from "../billing/billing.service";
 import type { TenantContext } from "../tenant/tenant.service";
@@ -39,9 +40,20 @@ export class PhoneNumberMarketplaceService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly billing?: BillingService,
     @Optional() private readonly locales?: OrganizationLocaleService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
+  /** Buying, searching and releasing numbers happen on the platform account, never on a business's own account. */
+  private async assertNoOwnTwilio(organizationId: string) {
+    if (await this.twilioCredentials?.forOrganization(organizationId)) {
+      throw new ConflictException(
+        "This organization uses its own Twilio account. Its number is managed from the Sales CRM settings.",
+      );
+    }
+  }
+
   async search(context: TenantContext, query: SearchMarketplaceNumbersQueryDto) {
+    await this.assertNoOwnTwilio(context.organizationId);
     const countryCode = normalizeCountry(query.country);
     const locale = await this.locales?.getOrganizationLocale(context.organizationId);
     this.assertOrganizationCountry(locale?.country, countryCode);
@@ -90,6 +102,7 @@ export class PhoneNumberMarketplaceService {
   }
 
   async purchase(context: TenantContext, input: PurchaseMarketplaceNumberDto) {
+    await this.assertNoOwnTwilio(context.organizationId);
     const countryCode = normalizeCountry(input.country);
     const locale = await this.locales?.getOrganizationLocale(context.organizationId);
     this.assertOrganizationCountry(locale?.country, countryCode);
@@ -174,6 +187,12 @@ export class PhoneNumberMarketplaceService {
 
   async release(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
+    // Releasing would delete a number the business owns on its own Twilio account.
+    if (phoneNumber.twilioAccountSid) {
+      throw new ConflictException(
+        "This number belongs to the business's own Twilio account and is managed from the Sales CRM settings.",
+      );
+    }
     if (!phoneNumber.twilioSid) {
       throw new BadRequestException("Phone number does not have a provider number ID.");
     }
@@ -202,7 +221,7 @@ export class PhoneNumberMarketplaceService {
   ) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
     const agent = await this.assertAgent(context.organizationId, input.agentId);
-    if (phoneNumber.twilioSid) {
+    if (phoneNumber.twilioSid && !phoneNumber.twilioAccountSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
         smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),
@@ -221,7 +240,7 @@ export class PhoneNumberMarketplaceService {
 
   async activate(context: TenantContext, phoneNumberId: string) {
     const phoneNumber = await this.getScopedPhoneNumber(context.organizationId, phoneNumberId);
-    if (phoneNumber.twilioSid) {
+    if (phoneNumber.twilioSid && !phoneNumber.twilioAccountSid) {
       await this.telephony.byName(phoneNumber.provider).assignNumber(phoneNumber.twilioSid, {
         voiceWebhookUrl: this.webhookUrls.voiceUrl(phoneNumber.provider),
         smsWebhookUrl: this.webhookUrls.smsUrl(phoneNumber.provider),

@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
 import { VoiceWebhookUrlService } from "../voice/voice-webhook-url.service";
@@ -15,16 +15,30 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
   }
 
   async startCall(input: StartOutboundCallInput) {
-    const provider = await this.providerForFromNumber(input.from);
+    const provider = await this.providerForFromNumber(input.organizationId, input.from);
     return provider.createOutboundCall({
       to: input.to,
       from: input.from,
       voiceUrl:
         provider.name === "EXOTEL"
           ? this.webhookUrls.mediaStreamUrl("EXOTEL")
-          : this.webhookUrls.voiceUrl("TWILIO"),
-      statusCallbackUrl: this.webhookUrls.outboundStatusUrl(provider.name),
+          : withCorrelation(this.webhookUrls.voiceUrl("TWILIO"), input.correlationId),
+      statusCallbackUrl: withCorrelation(this.webhookUrls.outboundStatusUrl(provider.name), provider.name === "EXOTEL" ? undefined : input.correlationId),
     });
+  }
+
+  async findCall(input: { organizationId: string; from: string; to: string; since: Date }) {
+    const number = await this.prisma.phoneNumber.findFirst({
+      where: { phoneNumber: input.from, organizationId: input.organizationId },
+      select: { provider: true, countryCode: true, country: true },
+    });
+    const provider = await this.telephony.forOrganization(input.organizationId, {
+      provider: number?.provider ?? "TWILIO",
+      organizationCountry: number?.countryCode ?? number?.country ?? undefined,
+    });
+    const finder = (provider as unknown as { findRecentCall?: (i: { from: string; to: string; since: Date }) => Promise<Array<{ providerCallSid: string; status: string }>> }).findRecentCall;
+    if (!finder) return [];
+    return finder.call(provider, { from: input.from, to: input.to, since: input.since });
   }
 
   async cancelCall(providerCallSid: string) {
@@ -45,30 +59,39 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
     return provider.endCall(input.providerCallSid, { message });
   }
 
-  private async providerForFromNumber(phoneNumber: string) {
+  private async providerForFromNumber(organizationId: string, phoneNumber: string) {
     const record = await this.prisma.phoneNumber.findFirst({
       where: { phoneNumber, deletedAt: null },
-      select: { provider: true, countryCode: true, country: true },
+      select: { organizationId: true, provider: true, countryCode: true, country: true },
       orderBy: { createdAt: "desc" },
     });
-    return record
-      ? this.telephony.resolve({
-          provider: record.provider,
-          organizationCountry: record.countryCode ?? record.country,
-        })
-      : this.telephony.resolve();
+    // The number must be the calling organisation's own: its account is the one that dials.
+    if (record && record.organizationId !== organizationId) {
+      throw new BadRequestException("The caller number does not belong to this organization.");
+    }
+    return this.telephony.forOrganization(organizationId, {
+      provider: record?.provider,
+      organizationCountry: record ? (record.countryCode ?? record.country) : undefined,
+    });
   }
 
   private async providerForCallSid(providerCallSid: string) {
     const outbound = await this.prisma.outboundCall.findFirst({
       where: { providerCallSid },
-      select: { phoneNumber: { select: { provider: true, countryCode: true, country: true } } },
+      select: {
+        organizationId: true,
+        phoneNumber: { select: { provider: true, countryCode: true, country: true } },
+      },
     });
-    return outbound?.phoneNumber
-      ? this.telephony.resolve({
-          provider: outbound.phoneNumber.provider,
-          organizationCountry: outbound.phoneNumber.countryCode ?? outbound.phoneNumber.country,
-        })
-      : this.telephony.resolve();
+    if (!outbound) return this.telephony.resolve();
+    return this.telephony.forOrganization(outbound.organizationId, {
+      provider: outbound.phoneNumber?.provider,
+      organizationCountry: outbound.phoneNumber ? (outbound.phoneNumber.countryCode ?? outbound.phoneNumber.country) : undefined,
+    });
   }
+}
+
+/** The address Twilio is given: the correlation id is part of the URL it signs and calls back. */
+function withCorrelation(url: string, correlationId?: string): string {
+  return correlationId ? `${url}?oc=${encodeURIComponent(correlationId)}` : url;
 }

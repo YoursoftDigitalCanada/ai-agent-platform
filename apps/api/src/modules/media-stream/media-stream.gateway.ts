@@ -1,10 +1,11 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { ConfigService } from "@nestjs/config";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { MediaStreamService } from "./media-stream.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
 import { ExotelSignatureService } from "../telephony/exotel-signature.service";
 
@@ -30,6 +31,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
     private readonly signatures: TwilioSignatureService,
     private readonly exotelSignatures: ExotelSignatureService,
+    @Optional() private readonly credentials?: TwilioCredentialService,
   ) {}
 
   onModuleInit() {
@@ -48,7 +50,22 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     this.pendingAudioPackets.clear();
   }
 
+  /** Never rejects: any failure while checking or opening the connection closes that one socket and nothing else. */
   private async handleUpgrade(request: IncomingMessage, socket: Socket, head: Buffer) {
+    try {
+      await this.upgrade(request, socket, head);
+    } catch (error) {
+      this.logger.error(`Media WebSocket upgrade failed: ${error instanceof Error ? error.name : "error"}`);
+      try {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      } catch {
+        // the socket is already unusable
+      }
+      socket.destroy();
+    }
+  }
+
+  private async upgrade(request: IncomingMessage, socket: Socket, head: Buffer) {
     const provider = mediaProviderForPath(request.url);
     if (!provider) {
       return;
@@ -60,7 +77,8 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    if (!this.validateMediaUpgrade(provider, request)) {
+    const authenticated = await this.validateMediaUpgrade(provider, request);
+    if (!authenticated) {
       this.logger.warn(`Rejected unauthenticated ${provider} media WebSocket upgrade.`);
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
@@ -76,7 +94,7 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
 
     const connectionId = randomUUID();
     this.sockets.set(connectionId, socket);
-    this.mediaStreams.registerConnection(connectionId);
+    this.mediaStreams.registerConnection(connectionId, authenticated.auth);
     socket.write(createHandshakeResponse(websocketKey));
 
     let buffer: Buffer<ArrayBufferLike> = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
@@ -84,7 +102,9 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     let finalized = false;
 
     const enqueueFrame = (frame: WebSocketFrame) => {
-      frameQueue = frameQueue.then(() => this.handleFrame(connectionId, socket, frame, provider));
+      frameQueue = frameQueue
+        .then(() => this.handleFrame(connectionId, socket, frame, provider))
+        .catch((error) => this.logger.warn(`Media frame handling failed: ${readError(error)}`));
     };
 
     const finalize = () => {
@@ -94,7 +114,10 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
       finalized = true;
       this.sockets.delete(connectionId);
       this.pendingAudioPackets.delete(connectionId);
-      void frameQueue.finally(() => this.mediaStreams.handleDisconnect(connectionId));
+      void frameQueue
+        .catch(() => undefined)
+        .then(() => this.mediaStreams.handleDisconnect(connectionId))
+        .catch((error) => this.logger.warn(`Media stream cleanup failed: ${readError(error)}`));
     };
 
     socket.on("data", (chunk) => {
@@ -122,18 +145,38 @@ export class MediaStreamGateway implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private validateMediaUpgrade(provider: "TWILIO" | "EXOTEL", request: IncomingMessage): boolean {
+  /**
+   * Returns null when the handshake is not authentic. For Twilio the signed address decides the account: the plain
+   * address is validated with the platform token, and an address that names a business's credential is validated with
+   * that credential's own token. One account's token never validates the other's address.
+   */
+  private async validateMediaUpgrade(
+    provider: "TWILIO" | "EXOTEL",
+    request: IncomingMessage,
+  ): Promise<{ auth?: { credentialId: string | null } } | null> {
     if (provider === "EXOTEL") {
       const token = new URL(request.url ?? "", "http://localhost").searchParams.get("token");
-      return this.exotelSignatures.validateStreamToken(token);
+      return this.exotelSignatures.validateStreamToken(token) ? {} : null;
     }
     const signatureHeader = request.headers["x-twilio-signature"];
     const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
-    return this.signatures.validateRequest({
+    const credentialId = twilioCredentialIdFromPath(request.url);
+    if (credentialId === "invalid") return null;
+    if (credentialId) {
+      const row = await this.credentials?.findRowById(credentialId);
+      if (!row || !this.credentials) return null;
+      const valid = this.signatures.validateWithToken(
+        { url: `${this.mediaStreamUrl("TWILIO")}/${credentialId}`, params: {}, signature },
+        this.credentials.toCredentials(row).authToken,
+      );
+      return valid ? { auth: { credentialId } } : null;
+    }
+    const valid = this.signatures.validateRequest({
       url: this.mediaStreamUrl("TWILIO"),
       params: {},
       signature,
     });
+    return valid ? { auth: { credentialId: null } } : null;
   }
 
   private mediaStreamUrl(provider: "TWILIO" | "EXOTEL"): string {
@@ -234,9 +277,19 @@ function mediaProviderForPath(url?: string): "TWILIO" | "EXOTEL" | null {
   }
 
   const path = url.split("?")[0];
-  if (path === TWILIO_MEDIA_PATH) return "TWILIO";
+  if (path === TWILIO_MEDIA_PATH || path.startsWith(`${TWILIO_MEDIA_PATH}/`)) return "TWILIO";
   if (path === EXOTEL_MEDIA_PATH) return "EXOTEL";
   return null;
+}
+
+const CREDENTIAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The credential id in `/ws/twilio-media/<id>`: null for the plain path, "invalid" for anything else. */
+function twilioCredentialIdFromPath(url?: string): string | null | "invalid" {
+  const path = (url ?? "").split("?")[0];
+  if (path === TWILIO_MEDIA_PATH) return null;
+  const id = path.slice(TWILIO_MEDIA_PATH.length + 1);
+  return CREDENTIAL_ID.test(id) ? id : "invalid";
 }
 
 function isAllowedOrigin(origin: string | undefined, provider: "TWILIO" | "EXOTEL"): boolean {

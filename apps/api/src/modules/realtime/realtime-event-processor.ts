@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Prisma } from "../../../generated/prisma";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
@@ -9,6 +9,8 @@ import { RealtimeSessionService, voiceTenant } from "./realtime-session.service"
 import type { OpenAiRealtimeEvent, RealtimeConnection } from "./realtime.types";
 import { DeferredPersistenceService } from "./deferred-persistence.service";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
+import type { CrmToolName } from "../crm-tool/crm-tool.definitions";
+import { CrmToolService } from "../crm-tool/crm-tool.service";
 import { ToolExecutorService } from "../tool/tool-executor.service";
 
 interface PlaybackState {
@@ -48,6 +50,7 @@ export class RealtimeEventProcessor {
     private readonly persistence: DeferredPersistenceService,
     private readonly metrics: RealtimeMetricsService,
     private readonly toolExecutor: ToolExecutorService,
+    @Optional() private readonly crmTools?: CrmToolService,
   ) {}
 
   async process(connection: RealtimeConnection, event: OpenAiRealtimeEvent) {
@@ -294,6 +297,36 @@ export class RealtimeEventProcessor {
           instructions:
             "Say one brief, natural closing sentence to the customer. Do not ask another question and do not mention tools or call disconnection.",
         });
+        return;
+      }
+      const crmCall = connection.context.crmCall;
+      if (connection.crmTools && crmCall && this.crmTools?.isCrmTool(toolCall.name)) {
+        const outcome = await this.crmTools.run(
+          {
+            organizationId: connection.context.organizationId,
+            callId: connection.context.callId,
+            outboundCallId: crmCall.outboundCallId,
+            integrationClientId: crmCall.integrationClientId,
+            leadPhone: connection.context.callerNumber,
+            agentId: connection.context.agentId,
+            conversationId: connection.conversationId,
+          },
+          toolCall.name as CrmToolName,
+          parseToolArguments(toolCall.arguments),
+        );
+        this.connections.send(connection.streamSid, {
+          type: "conversation.item.create",
+          item: { type: "function_call_output", call_id: toolCall.callId, output: outcome.output },
+        });
+        if (outcome.endCall) {
+          this.endCallRequested.add(connection.streamSid);
+          this.requestResponse(connection, {
+            instructions:
+              "Apologise briefly, confirm that they will not be called again, and say goodbye in one or two short sentences. Do not ask a question and do not mention tools.",
+          });
+        } else {
+          this.requestResponse(connection, {});
+        }
         return;
       }
       if (toolCall.name === "search_knowledge") {

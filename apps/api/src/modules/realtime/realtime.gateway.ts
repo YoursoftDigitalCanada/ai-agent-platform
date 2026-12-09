@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
 import { RealtimeMetricsService } from "../../common/metrics/realtime-metrics.service";
 import { TelephonyProviderFactory } from "../telephony/telephony-provider.factory";
+import { CrmToolService } from "../crm-tool/crm-tool.service";
 import { ToolRegistryService } from "../tool/tool-registry.service";
 import { RealtimeAgentContextService } from "./realtime-agent-context.service";
 import { RealtimeAudioBridge } from "./realtime-audio-bridge";
@@ -12,6 +13,7 @@ import { RealtimeKnowledgeService } from "./realtime-knowledge.service";
 import { RealtimeSessionService, voiceTenant } from "./realtime-session.service";
 import type { OpenAiRealtimeEvent, RealtimeAgentContext, RealtimeConnection } from "./realtime.types";
 import { PromptOrchestrator } from "../prompt-engine/orchestrator/prompt-orchestrator.service";
+import { safeSingleLine } from "../prompt-engine/orchestrator/sales-call-prompt";
 
 @Injectable()
 export class RealtimeGateway implements OnModuleDestroy {
@@ -32,6 +34,7 @@ export class RealtimeGateway implements OnModuleDestroy {
     private readonly knowledge: RealtimeKnowledgeService,
     private readonly metrics: RealtimeMetricsService,
     private readonly promptOrchestrator: PromptOrchestrator,
+    @Optional() private readonly crmTools?: CrmToolService,
   ) {}
 
   async start(input: {
@@ -96,10 +99,12 @@ export class RealtimeGateway implements OnModuleDestroy {
       context,
       sendToTwilio: input.sendToTwilio,
       closeTwilio: input.closeTwilio,
-      endCall: () =>
-        this.telephony
-          .resolve({ organizationCountry: context.organizationCountry })
-          .endCall(input.callSid, { status: "completed" }),
+      endCall: async () =>
+        (
+          await this.telephony.forOrganization(context.organizationId, {
+            organizationCountry: context.organizationCountry,
+          })
+        ).endCall(input.callSid, { status: "completed" }),
       ready: false,
       startupAudio: [],
       startupStartedAt: contextStartedAt,
@@ -128,9 +133,13 @@ export class RealtimeGateway implements OnModuleDestroy {
       for (const queued of queuedEvents.splice(0)) {
         void this.processProviderEvent(connection, queued);
       }
+      // The CRM tools exist only in a call that was started through the CRM integration (never a test call).
+      const crmToolDefinitions = this.crmTools?.definitionsFor(context) ?? [];
+      connection.crmTools = crmToolDefinitions.length > 0;
       const realtimeTools = [
         ...tools,
         ...this.toolRegistry.registerRealtimeTools(this.knowledge.toolFor(context)),
+        ...crmToolDefinitions,
         endCallTool,
       ];
       const prompt = await this.promptOrchestrator.build({
@@ -144,7 +153,7 @@ export class RealtimeGateway implements OnModuleDestroy {
         session: {
           type: "realtime",
           output_modalities: ["audio"],
-          instructions: prompt.instructions,
+          instructions: context.testCall ? testCallInstructions(context) : prompt.instructions,
           ...(realtimeTools.length ? { tools: realtimeTools, tool_choice: "auto" } : {}),
           audio: {
             input: {
@@ -282,7 +291,12 @@ export class RealtimeGateway implements OnModuleDestroy {
       return;
     }
     this.logger.warn(`OpenAI Realtime disconnected: ${reason}`);
-    await this.terminate(streamSid, connection, "failed", reason, true);
+    try {
+      await this.terminate(streamSid, connection, "failed", reason, true);
+    } catch (error) {
+      // Called with `void` by the connection manager: a rejection here would end the process.
+      this.logger.error(`Could not finish a call after OpenAI closed: ${readError(error)}`);
+    }
   }
 
   private async processProviderEvent(
@@ -294,7 +308,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     } catch (error) {
       const reason = readError(error);
       this.logger.error(`OpenAI Realtime event failed: ${reason}`);
-      await this.fail(connection.streamSid, reason, true);
+      try {
+        await this.fail(connection.streamSid, reason, true);
+      } catch (failure) {
+        this.logger.error(`Realtime failure handling failed: ${readError(failure)}`);
+      }
     }
   }
 
@@ -303,7 +321,11 @@ export class RealtimeGateway implements OnModuleDestroy {
     if (!connection) {
       return;
     }
-    await this.terminate(streamSid, connection, "failed", reason, notifyCaller);
+    try {
+      await this.terminate(streamSid, connection, "failed", reason, notifyCaller);
+    } catch (error) {
+      this.logger.error(`Could not record a failed call: ${readError(error)}`);
+    }
   }
 
   private async terminate(
@@ -323,15 +345,20 @@ export class RealtimeGateway implements OnModuleDestroy {
       connection.inputGapTimer = undefined;
     }
     this.events.clear(streamSid);
+    if (this.crmTools) {
+      this.crmTools.forget(connection.context.callId);
+      // A do-not-call record the database refused during the call is written now, as part of ending the call.
+      void this.crmTools.flushDoNotCall(connection.context.callId).catch(() => undefined);
+    }
 
     try {
       if (notifyCaller) {
         try {
-          await this.telephony
-            .resolve()
-            .endCall(connection.callSid, {
-              message: "We're experiencing technical difficulties. Please try again later.",
-            });
+          await (
+            await this.telephony.forOrganization(connection.context.organizationId)
+          ).endCall(connection.callSid, {
+            message: "We're experiencing technical difficulties. Please try again later.",
+          });
         } catch (error) {
           this.logger.error(`Unable to deliver Twilio fallback: ${readError(error)}`);
         }
@@ -381,10 +408,40 @@ function pcmuDurationMs(base64Payload: string): number {
   return (Buffer.byteLength(base64Payload, "base64") / 8_000) * 1_000;
 }
 
+/** A business name for inside a quoted spoken script: no quotes, backticks, braces or line breaks that could end the quote. */
+export function spokenName(name: string | null | undefined) {
+  const cleaned = safeSingleLine(name)
+    // An apostrophe inside a word (Joe's) is kept as the modifier letter U+02BC, which can not end a quote.
+    .replace(/(\p{L})['\u2019](?=\p{L})/gu, "$1\u02BC")
+    .replace(/["'`\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB\u2039\u203A\u300C-\u300F\uFF02\uFF07{}<>\\]/g, " ")
+    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+    .replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B-\u200F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return cleaned || "the business";
+}
+
+/** The whole prompt of the owner's connection test call: say who is calling, then hang up. */
+function testCallInstructions(context: RealtimeAgentContext) {
+  const business = spokenName(context.organizationName);
+  return [
+    `TEST CALL. This is a short test call from the AI calling set-up of ${business}, placed to check that calling works.`,
+    `Say exactly this and nothing else: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye."`,
+    "Then use the end_call tool straight away.",
+    "Do not sell, ask questions or continue the conversation. If the person speaks, say in one short sentence that this is only a test call, then end the call.",
+  ].join("\n");
+}
+
 function buildStartupGreetingInstructions(
   context: RealtimeAgentContext,
   greetingInstructions?: string | null,
 ) {
+  if (context.testCall) {
+    const business = spokenName(context.organizationName);
+    return `Say: "Hello, this is a test call from ${business}'s AI assistant. Nothing is needed from you. Goodbye." Then end the call with the end_call tool.`;
+  }
   if (context.callDirection === "OUTBOUND") {
     return [
       languageInstruction(context.language),
@@ -413,6 +470,15 @@ function outboundStartupGreeting(context: RealtimeAgentContext) {
   const reason = context.outboundReasonDescription?.trim();
   const reasonType = context.outboundReasonType?.toUpperCase() ?? "";
 
+  if (context.crmSalesCall) {
+    const caller = safeSingleLine(context.crmSalesCall.callerName) || "the business";
+    const lead = safeSingleLine(context.crmSalesCall.leadName) || "the right person";
+    return [
+      `Start by saying: "Hello, may I speak with ${lead}? This is an AI assistant calling on behalf of ${caller}."`,
+      "After that, stop speaking and wait for the caller's response.",
+      "Then briefly explain why you are calling, using only the sales call details in your instructions.",
+    ].join(" ");
+  }
   if (reasonType.includes("APPOINTMENT_REMINDER") && context.upcomingAppointmentAt) {
     return `Start by saying: "Hello ${person}, this is ${agent} from ${company}. I'm calling to remind you about your appointment."`;
   }

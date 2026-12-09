@@ -1,5 +1,21 @@
 export type RealtimeVoice = "alloy" | "echo" | "shimmer" | "verse" | "cedar" | "coral";
 
+/** Sales-call details the CRM sent with the call request (OutboundCall.metadata.crm). */
+export interface CrmSalesCallContext {
+  callerName: string | null;
+  leadName: string | null;
+  leadCompany: string | null;
+  product: string | null;
+  productDetails: string | null;
+  pitch: string | null;
+  offers: string[];
+  faqs: Array<{ question: string; answer: string }>;
+  objections: Array<{ objection: string; answer: string }>;
+  callToAction: string | null;
+  history: string | null;
+  neverSay: string[];
+}
+
 export interface RealtimeAgentContext {
   organizationId: string;
   callId: string;
@@ -40,6 +56,15 @@ export interface RealtimeAgentContext {
   campaignQualificationQuestions?: string[] | null;
   campaignObjectionHandling?: Record<string, unknown> | null;
   upcomingAppointmentAt?: string | null;
+  /** Present only for calls started through the CRM integration. */
+  crmSalesCall?: CrmSalesCallContext;
+  /**
+   * The CRM call this live call belongs to. Present only for calls started through the CRM integration; it decides
+   * whether the CRM tools are registered and which lead they may touch. Never taken from the model.
+   */
+  crmCall?: { outboundCallId: string; integrationClientId: string; externalLeadId: string | null };
+  /** True only for the owner's connection test call: the agent says it is a test call and hangs up. */
+  testCall?: boolean;
   agentId: string;
   agentName: string;
   agentUpdatedAt?: string;
@@ -60,6 +85,8 @@ export interface RealtimeConnection {
   closeTwilio: () => void;
   endCall?: () => Promise<void>;
   ready: boolean;
+  /** The CRM tools were registered for this live call (a CRM-started call only). */
+  crmTools?: boolean;
   startupAudio: string[];
   inputAudioOriginAt?: number;
   startupKnowledgeWarm?: boolean;

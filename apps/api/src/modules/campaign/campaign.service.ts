@@ -4,8 +4,11 @@ import { PrismaService } from "../../database/prisma.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { OutboundCallUnconfirmedError } from "../outbound-call/outbound-call-unconfirmed.error";
+import { TwilioAccountProblemError } from "../twilio/twilio-account-errors";
 import { UsageService } from "../usage/usage.service";
 import { CampaignTargetService } from "./campaign-target.service";
 import type { CreateCampaignDto, UpdateCampaignDto } from "./dto/campaign.dto";
@@ -20,6 +23,7 @@ export class CampaignService {
     private readonly usage: UsageService,
     @Optional() private readonly timeline?: CustomerTimelineService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly startLock?: OutboundStartLockService,
   ) {}
 
   async create(context: TenantContext, input: CreateCampaignDto) {
@@ -236,6 +240,17 @@ export class CampaignService {
       await this.audit(organizationId, "campaign.paused_usage_limit", campaign.id);
       return { dispatched: false, reason: "VOICE_LIMIT" };
     }
+    // The live-call check and the call creation are one step per organisation, shared with the CRM start path.
+    const release = this.startLock ? await this.startLock.tryAcquire(organizationId) : async () => undefined;
+    if (!release) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
+    try {
+      return await this.dispatchLocked(organizationId, campaign);
+    } finally {
+      await release();
+    }
+  }
+
+  private async dispatchLocked(organizationId: string, campaign: Awaited<ReturnType<CampaignService["findOwned"]>>) {
     const organizationActiveCall = await this.prisma.campaignTarget.findFirst({
       where: {
         campaign: { organizationId },
@@ -247,6 +262,16 @@ export class CampaignService {
       select: { id: true },
     });
     if (organizationActiveCall) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
+    // One live call per organisation, whatever started it (CRM, manual, automation). Stale rows stop blocking after an hour.
+    const otherLiveCall = await this.prisma.outboundCall.findFirst({
+      where: {
+        organizationId,
+        status: { in: ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"] },
+        createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    if (otherLiveCall) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
     const active = campaign.targets.some(
       (target) => target.outboundCall && !["COMPLETED", "FAILED", "BUSY", "NO_ANSWER", "VOICEMAIL", "CANCELLED"].includes(target.outboundCall.status),
     );
@@ -304,6 +329,24 @@ export class CampaignService {
       ]);
       return { dispatched: true, targetId: target.id, outboundCallId: outbound.id };
     } catch (error) {
+      if (error instanceof OutboundCallUnconfirmedError) {
+        // The provider may have placed the call: the target follows that call (it settles on its own) and is never dialed again.
+        await this.prisma.campaignTarget.update({
+          where: { id: target.id },
+          data: { status: "CALL_CREATED", outboundCallId: error.outboundCallId, failureReason: null },
+        });
+        return { dispatched: true, targetId: target.id, outboundCallId: error.outboundCallId };
+      }
+      if (error instanceof TwilioAccountProblemError) {
+        // The business's own Twilio account is the problem, not this contact: give the attempt back and stop dialing.
+        await this.prisma.campaignTarget.update({
+          where: { id: target.id },
+          data: { status: "PENDING", attemptCount: target.attemptCount, failureReason: safeError(error) },
+        });
+        await this.prisma.campaign.update({ where: { id: campaign.id }, data: { status: "PAUSED" } });
+        await this.audit(organizationId, "campaign.paused_twilio_problem", campaign.id);
+        return { dispatched: false, reason: "TWILIO_ACCOUNT_PROBLEM" };
+      }
       const attemptCount = target.attemptCount + 1;
       await this.prisma.campaignTarget.update({
         where: { id: target.id },

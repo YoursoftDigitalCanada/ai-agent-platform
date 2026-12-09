@@ -8,7 +8,7 @@ describe("TwilioSMSProvider", () => {
       status: "queued",
     });
     const telephony = {
-      resolve: jest.fn(() => ({ sendSms })),
+      forOrganization: jest.fn(async () => ({ sendSms })),
     };
     const locales = {
       getOrganizationLocale: jest.fn().mockResolvedValue({
@@ -27,7 +27,7 @@ describe("TwilioSMSProvider", () => {
     };
     const result = await provider.send(input);
 
-    expect(telephony.resolve).toHaveBeenCalledWith({
+    expect(telephony.forOrganization).toHaveBeenCalledWith("org-1", {
       organizationCountry: "CA",
       provider: "TWILIO",
     });

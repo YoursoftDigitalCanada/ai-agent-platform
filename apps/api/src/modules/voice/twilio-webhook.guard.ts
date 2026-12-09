@@ -4,9 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
+import { TwilioWebhookAuthService } from "../twilio/twilio-webhook-auth.service";
 import { normalizeE164 } from "./e164";
 import { CallRepository } from "./repositories/call.repository";
 import { PhoneNumberRepository } from "./repositories/phone-number.repository";
@@ -21,6 +23,7 @@ export class TwilioWebhookGuard implements CanActivate {
     private readonly webhookUrls: VoiceWebhookUrlService,
     private readonly phoneNumbers: PhoneNumberRepository,
     private readonly calls: CallRepository,
+    @Optional() private readonly auth?: TwilioWebhookAuthService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -28,11 +31,12 @@ export class TwilioWebhookGuard implements CanActivate {
     const header = request.headers["x-twilio-signature"];
     const signature = Array.isArray(header) ? header[0] : header;
     const params = normalizeParams(request.body);
-    const valid = this.signatures.validateRequest({
-      url: this.webhookUrls.voiceUrl(),
-      params,
-      signature,
-    });
+    // Twilio signs the full address it called, including the correlation query of our own outbound calls.
+    const requestUrl = request.url ?? "";
+    const query = requestUrl.includes("?") ? requestUrl.slice(requestUrl.indexOf("?")) : "";
+    const input = { url: `${this.webhookUrls.voiceUrl()}${query}`, params, signature };
+    // The account that owns the call or the called number decides whose token must have signed the request.
+    const valid = this.auth ? Boolean(await this.auth.authenticate(input)) : this.signatures.validateRequest(input);
 
     if (!valid) {
       this.logger.warn("Rejected invalid Twilio webhook signature.");

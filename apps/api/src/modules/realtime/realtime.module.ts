@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ConversationRepository } from "../conversation/repositories/conversation.repository";
 import { MessageRepository } from "../conversation/repositories/message.repository";
+import { CrmToolModule } from "../crm-tool/crm-tool.module";
 import { MemoryModule } from "../memory/memory.module";
 import { RagModule } from "../rag/rag.module";
 import { RecordingModule } from "../recording/recording.module";
@@ -31,6 +32,7 @@ import { PromptEngineModule } from "../prompt-engine/prompt-engine.module";
     TelephonyModule,
     RecordingModule,
     ToolModule,
+    CrmToolModule,
     BillingModule,
     PromptEngineModule,
   ],

@@ -30,6 +30,7 @@ export interface PromptLayer {
     | "agent_role"
     | "workflow"
     | "campaign"
+    | "sales_call"
     | "lead_customer_context"
     | "tool_instructions"
     | "memory_knowledge"

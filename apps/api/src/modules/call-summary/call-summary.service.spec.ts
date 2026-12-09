@@ -135,6 +135,146 @@ describe("CallSummaryService", () => {
     );
   });
 
+  describe("sales calls started by the CRM", () => {
+    function transcriptFor(overrides: Record<string, unknown>, fullText: string) {
+      return {
+        id: "transcript-1",
+        callId: "call-1",
+        conversationId: null,
+        fullText,
+        call: {
+          callerNumber: "+14165550100",
+          calledNumber: "+14165550200",
+          startedAt: new Date("2026-12-09T19:00:00Z"),
+          durationSeconds: 90,
+          agent: { id: "agent-1", name: "Agent" },
+          organization: { timezone: "America/Toronto" },
+          ...overrides,
+        },
+      };
+    }
+    const crmCall = {
+      outboundCall: { metadata: { source: "CRM", crm: { lead: { timezone: "America/Toronto" }, context: {} } } },
+    };
+    const modelJson = (extra: Record<string, unknown>) => ({
+      content: JSON.stringify({
+        summary: "Lead asked for a callback.",
+        intent: "Callback",
+        sentiment: "NEUTRAL",
+        outcome: "FOLLOW_UP_REQUIRED",
+        nextAction: "Call back Friday",
+        followUpRequired: true,
+        confidenceScore: 0.9,
+        ...extra,
+      }),
+      model: "gpt-5.2",
+      tokenUsage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
+    });
+
+    beforeEach(() => {
+      customers.findByPhone.mockResolvedValue({ id: "customer-1" });
+      repository.upsert.mockImplementation(async (input) => ({ id: "summary-1", ...input }));
+    });
+
+    it("asks for and stores salesOutcome and callbackAt, resolved in the lead's timezone", async () => {
+      repository.transcriptContext.mockResolvedValue(
+        transcriptFor(crmCall, "[00:00:09] USER: Call me Friday at 3."),
+      );
+      ai.generateResponse.mockResolvedValue(
+        modelJson({ salesOutcome: "CALLBACK_REQUESTED", callbackAt: "2026-12-11T15:00:00-05:00" }),
+      );
+
+      await service.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+
+      const request = ai.generateResponse.mock.calls[0][0];
+      expect(request.instructions).toContain("salesOutcome");
+      expect(request.instructions).toContain("Wednesday, December 9, 2026");
+      expect(repository.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "FOLLOW_UP_REQUIRED",
+          salesOutcome: "CALLBACK_REQUESTED",
+          callbackAt: new Date("2026-12-11T20:00:00Z"),
+        }),
+      );
+    });
+
+    it("stores DO_NOT_CALL for 'stop calling me' whatever the model says", async () => {
+      repository.transcriptContext.mockResolvedValue(
+        transcriptFor(crmCall, "[00:00:04] USER: Stop calling me."),
+      );
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "NOT_INTERESTED", callbackAt: null }));
+
+      await service.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+
+      expect(repository.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ salesOutcome: "DO_NOT_CALL", callbackAt: null }),
+      );
+    });
+
+    it("adds the number to the do-not-call list when the lead asked to stop, and only then", async () => {
+      const doNotCall = { addMany: jest.fn().mockResolvedValue({ added: 1, alreadyListed: 0 }) };
+      const withList = new CallSummaryService(
+        repository as never,
+        ai as never,
+        customers as never,
+        redis as never,
+        config as never,
+        timeline as never,
+        usage as never,
+        analytics as never,
+        undefined,
+        doNotCall as never,
+      );
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Please stop calling me."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "DO_NOT_CALL" }));
+      await withList.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+      expect(doNotCall.addMany).toHaveBeenCalledWith("org-1", ["+14165550100"], expect.objectContaining({ source: "AI_CALL" }));
+
+      doNotCall.addMany.mockClear();
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Not interested, thanks."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "NOT_INTERESTED" }));
+      await withList.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+      expect(doNotCall.addMany).not.toHaveBeenCalled();
+    });
+
+    it("tells the CRM integration the summary is ready", async () => {
+      const integrationEvents = { emitSummarized: jest.fn().mockResolvedValue(null) };
+      const withEvents = new CallSummaryService(
+        repository as never,
+        ai as never,
+        customers as never,
+        redis as never,
+        config as never,
+        timeline as never,
+        usage as never,
+        analytics as never,
+        undefined,
+        undefined,
+        integrationEvents as never,
+      );
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Send me details."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "INTERESTED" }));
+
+      await withEvents.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+
+      expect(integrationEvents.emitSummarized).toHaveBeenCalledWith("org-1", "call-1", expect.any(Date));
+    });
+
+    it("leaves other calls exactly as before: no sales fields, no sales instructions", async () => {
+      repository.transcriptContext.mockResolvedValue(
+        transcriptFor({ outboundCall: { metadata: { source: "CAMPAIGN" } } }, "[00:00:04] USER: Stop calling me."),
+      );
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "DO_NOT_CALL" }));
+
+      await service.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+
+      expect(ai.generateResponse.mock.calls[0][0].instructions).not.toContain("salesOutcome");
+      const saved = repository.upsert.mock.calls[0][0];
+      expect(saved).not.toHaveProperty("salesOutcome");
+      expect(saved).not.toHaveProperty("callbackAt");
+    });
+  });
+
   it("does not persist a summary when OpenAI fails", async () => {
     repository.transcriptContext.mockResolvedValue({
       id: "transcript-1",

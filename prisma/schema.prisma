@@ -598,6 +598,11 @@ enum TwilioConnectionStatus {
   DISCONNECTED
 }
 
+enum OrganizationTwilioStatus {
+  ACTIVE
+  PROBLEM
+}
+
 enum CallDirection {
   INBOUND
   OUTBOUND
@@ -713,6 +718,7 @@ model Organization {
   billingCompanyName           String?
   billingAddress               Json?
   taxRegion                    String?
+  externalTenantId             String?             @unique
   createdAt                    DateTime            @default(now())
   updatedAt                    DateTime            @updatedAt
   deletedAt                    DateTime?
@@ -743,6 +749,7 @@ model Organization {
   outboundCalls              OutboundCall[]
   campaigns                  Campaign[]
   twilioConnections          TwilioConnection[]
+  twilioCredential           OrganizationTwilioCredential?
   calls                      Call[]
   callSessions               CallSession[]
   realtimeSessions           RealtimeSession[]
@@ -781,6 +788,9 @@ model Organization {
   workflowTemplates          WorkflowTemplate[]
   promptTemplates            PromptTemplate[]
   promptBlocks               PromptBlock[]
+  integrationClients         IntegrationClient[]
+  doNotCallEntries           DoNotCall[]
+  webhookDeliveries          WebhookDelivery[]
 
   @@index([slug])
   @@index([status])
@@ -1364,6 +1374,10 @@ model PhoneNumber {
   purchaseSource  PurchaseSource?
   status          PhoneNumberStatus   @default(UNASSIGNED)
   twilioSid       String?
+  /// The Twilio account that owns this number: null means the platform's own Twilio account.
+  twilioAccountSid     String?
+  /// The webhook settings the number had on the owner's account before the platform took it over (restored on disconnect).
+  twilioPreviousConfig Json?
   voiceWebhookUrl String?
   smsWebhookUrl   String?
   monthlyCost     Decimal?            @db.Decimal(20, 2)
@@ -1601,6 +1615,16 @@ model OutboundCall {
   provider              CommunicationProvider  @default(TWILIO)
   providerCallSid       String?                @unique
   lastError             String?                @db.Text
+  externalLeadId        String?
+  idempotencyKey        String?
+  integrationClientId   String?
+  /// Put in the voice and status-callback URLs of the call, so a webhook finds exactly the call it belongs to.
+  correlationId         String?                @unique
+  /// The provider gave no readable answer to the call start: the call may exist and settles later.
+  unconfirmed           Boolean                @default(false)
+  unconfirmedAt         DateTime?
+  unconfirmedFrom       String?
+  unconfirmedTo         String?
   metadata              Json                   @default("{}")
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
@@ -1629,6 +1653,9 @@ model OutboundCall {
   @@index([scheduledAt])
   @@index([providerCallSid])
   @@index([organizationId, status, scheduledAt])
+  @@index([integrationClientId])
+  @@index([unconfirmed, unconfirmedAt])
+  @@unique([organizationId, idempotencyKey])
   @@map("outbound_calls")
 }
 
@@ -1802,6 +1829,16 @@ model CallTranscript {
   @@map("call_transcripts")
 }
 
+enum SalesOutcome {
+  INTERESTED
+  MEETING_REQUESTED
+  CALLBACK_REQUESTED
+  NOT_INTERESTED
+  WRONG_NUMBER
+  DO_NOT_CALL
+  UNCLEAR
+}
+
 model CallSummary {
   id                  String    @id @default(uuid())
   organizationId      String
@@ -1815,6 +1852,8 @@ model CallSummary {
   outcome             Outcome
   nextAction          String?   @db.Text
   followUpRequired    Boolean   @default(false)
+  salesOutcome        SalesOutcome?
+  callbackAt          DateTime?
   confidenceScore     Float
   summaryVersion      String
   model               String
@@ -1911,6 +1950,27 @@ model TwilioConnection {
   @@index([status])
   @@index([deletedAt])
   @@map("twilio_connections")
+}
+
+/// A business's own Twilio account for AI calls (one per organisation). The tokens are encrypted at rest.
+model OrganizationTwilioCredential {
+  id                    String                   @id @default(uuid())
+  organizationId        String                   @unique
+  accountSid            String
+  authTokenEncrypted    String
+  apiKeySid             String?
+  apiKeySecretEncrypted String?
+  status                OrganizationTwilioStatus @default(ACTIVE)
+  lastVerifiedAt        DateTime?
+  lastError             String?
+  lastErrorAt           DateTime?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([accountSid])
+  @@map("organization_twilio_credentials")
 }
 
 model Widget {
@@ -2893,4 +2953,73 @@ model RagSearchEvent {
   @@index([failed])
   @@index([createdAt])
   @@map("rag_search_events")
+}
+
+model IntegrationClient {
+  id                     String    @id @default(uuid())
+  organizationId         String
+  name                   String
+  keyPrefix              String
+  keyHash                String    @unique
+  webhookUrl             String?
+  webhookSecretEncrypted String?
+  active                 Boolean   @default(true)
+  lastUsedAt             DateTime?
+  createdByUserId        String?
+  revokedAt              DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([organizationId, active])
+  @@map("integration_clients")
+}
+
+model DoNotCall {
+  id             String   @id @default(uuid())
+  organizationId String
+  phone          String
+  reason         String?
+  source         String   @default("INTEGRATION")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, phone])
+  @@index([organizationId])
+  @@map("do_not_call")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
+model WebhookDelivery {
+  id                  String                @id @default(uuid())
+  organizationId      String
+  integrationClientId String
+  eventId             String                @unique
+  type                String
+  callId              String
+  payload             Json
+  status              WebhookDeliveryStatus @default(PENDING)
+  attempts            Int                   @default(0)
+  lastStatusCode      Int?
+  lastError           String?
+  nextAttemptAt       DateTime?
+  deliveredAt         DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([integrationClientId])
+  @@index([callId, createdAt])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_deliveries")
 }

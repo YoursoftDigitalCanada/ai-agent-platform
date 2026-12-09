@@ -2,6 +2,7 @@ import { ForbiddenException, forwardRef, Inject, Injectable, NotFoundException, 
 import { ConfigService } from "@nestjs/config";
 import type { CommunicationStatus } from "../../../generated/prisma";
 import { TwilioSignatureService } from "../twilio/twilio-signature.service";
+import { TwilioWebhookAuthService } from "../twilio/twilio-webhook-auth.service";
 import { normalizeE164 } from "../voice/e164";
 import { CommunicationThreadService } from "./communication-thread.service";
 import { MessageRepository } from "./repositories/message.repository";
@@ -19,10 +20,11 @@ export class DeliveryWebhookService {
     @Optional() private readonly customers?: CustomerResolverService,
     @Optional() private readonly customerTimeline?: CustomerTimelineService,
     @Optional() @Inject(forwardRef(() => AutomationEngineService)) private readonly automations?: AutomationEngineService,
+    @Optional() private readonly webhookAuth?: TwilioWebhookAuthService,
   ) {}
 
   async status(params: Record<string, string>, signature?: string) {
-    this.assertSignature("status", params, signature);
+    await this.assertSignature("status", params, signature);
     const providerMessageId = params.MessageSid;
     if (!providerMessageId) throw new NotFoundException("Twilio message identifier is missing.");
     const message = await this.messages.findByProviderId(providerMessageId);
@@ -50,7 +52,7 @@ export class DeliveryWebhookService {
   }
 
   async inbound(params: Record<string, string>, signature?: string, endpoint = "inbound") {
-    this.assertSignature(endpoint, params, signature);
+    await this.assertSignature(endpoint, params, signature);
     const to = normalizeE164(params.To ?? "");
     const from = normalizeE164(params.From ?? "");
     const body = (params.Body ?? "").trim().slice(0, 1600);
@@ -92,12 +94,14 @@ export class DeliveryWebhookService {
     return message;
   }
 
-  private assertSignature(kind: string, params: Record<string, string>, signature?: string) {
+  private async assertSignature(kind: string, params: Record<string, string>, signature?: string) {
     const suffix = kind ? `/${kind}` : "";
     const url = `${this.baseUrl}/api/v1/webhooks/twilio/sms${suffix}`;
-    if (!this.signatures.validateRequest({ url, params, signature })) {
-      throw new ForbiddenException("Invalid Twilio signature.");
-    }
+    // The account that owns the message or the receiving number decides whose token must have signed the request.
+    const valid = this.webhookAuth
+      ? Boolean(await this.webhookAuth.authenticate({ url, params, signature }))
+      : this.signatures.validateRequest({ url, params, signature });
+    if (!valid) throw new ForbiddenException("Invalid Twilio signature.");
   }
 
   private get baseUrl() {

@@ -7,6 +7,7 @@ import { PromptTemplateService } from "../templates/prompt-template.service";
 import { PromptVariableService } from "../variables/prompt-variable.service";
 import { PromptVersionService } from "../versioning/prompt-version.service";
 import { PromptResolver } from "./prompt-resolver.service";
+import { buildSalesCallBlock } from "./sales-call-prompt";
 
 @Injectable()
 export class PromptOrchestrator {
@@ -90,6 +91,7 @@ export class PromptOrchestrator {
       : "";
     const organizationPrompt = this.buildOrganizationLayer(variables);
     const campaignPrompt = this.buildCampaignLayer(variables);
+    const salesCallPrompt = buildSalesCallBlock(input.context.crmSalesCall, input.availableToolNames ?? []);
     const leadCustomerContext = this.buildLeadCustomerLayer(variables);
     const toolInstructions = this.buildToolInstructionLayer(input, variables);
     const finalOutputRules = [
@@ -103,6 +105,8 @@ export class PromptOrchestrator {
       this.layer("agent_role", "Agent Role Prompt", agentRolePrompt, "agent.systemPrompt"),
       this.layer("workflow", "Workflow Prompt", workflowPrompt, "prompt_template"),
       this.layer("campaign", "Campaign Prompt", campaignPrompt, "campaign"),
+      // Only present for calls started through the CRM integration; other calls keep their exact layers.
+      ...(salesCallPrompt ? [this.layer("sales_call", "Sales Call", salesCallPrompt, "crm_integration")] : []),
       this.layer("lead_customer_context", "Lead / Customer Context", leadCustomerContext, "crm"),
       this.layer("tool_instructions", "Tool Instructions", toolInstructions, "tool_registry"),
       this.layer("memory_knowledge", "Memory / Knowledge", memoryKnowledge, "memory_injector"),

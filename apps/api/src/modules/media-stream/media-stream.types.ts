@@ -72,6 +72,8 @@ export interface TwilioStopEvent {
 
 export interface MediaStreamConnectionState {
   connectionId: string;
+  /** Which Twilio account signed the websocket handshake: a business's credential id, or null for the platform account. */
+  auth?: { credentialId: string | null };
   streamSid?: string;
   twilioCallSid?: string;
   connectedAt: Date;

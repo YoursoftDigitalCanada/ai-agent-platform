@@ -83,6 +83,7 @@ describe("OutboundCallService", () => {
       }),
     );
     expect(provider.startCall).toHaveBeenCalledWith({
+      organizationId: "org-1",
       to: "+14165550100",
       from: "+15551234567",
     });
@@ -135,7 +136,7 @@ describe("OutboundCallService", () => {
     expect(prisma.outboundCall.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ leadId: "lead-1" }) }),
     );
-    expect(provider.startCall).toHaveBeenCalledWith({ to: "+14165550100", from: "+15551234567" });
+    expect(provider.startCall).toHaveBeenCalledWith({ organizationId: "org-1", to: "+14165550100", from: "+15551234567" });
     expect(result.providerCallSid).toBe("CA_MANUAL");
   });
 

@@ -51,15 +51,18 @@ export class VerificationService {
       now,
     });
     try {
+      const provider = await this.telephony.forOrganization(context.organizationId, {
+        organizationCountry: record.countryCode,
+      });
       if (deliveryMethod === "SMS") {
-        await this.telephony.resolve({ organizationCountry: record.countryCode }).verifyNumber({
+        await provider.verifyNumber({
           to: record.phoneNumber,
           from: sender.phoneNumber,
           code,
           method: "SMS",
         });
       } else {
-        await this.telephony.resolve({ organizationCountry: record.countryCode }).verifyNumber({
+        await provider.verifyNumber({
           to: record.phoneNumber,
           from: sender.phoneNumber,
           code,

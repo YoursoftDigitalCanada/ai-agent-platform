@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
   Injectable,
@@ -5,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import type { OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import type {
   OutboundCallReasonType,
   OutboundCallStatus,
@@ -14,14 +16,29 @@ import { PrismaService } from "../../database/prisma.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { DoNotCallService } from "../do-not-call/do-not-call.service";
+import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import type { TenantContext } from "../tenant/tenant.service";
+import { TwilioCredentialService } from "../twilio/twilio-credential.service";
 import { UsageService } from "../usage/usage.service";
+import { isUnconfirmedError } from "../twilio/twilio-account-errors";
+import { OutboundCallUnconfirmedError } from "./outbound-call-unconfirmed.error";
 import { OutboundCallProvider } from "./outbound-call.provider";
 import { isMachineAnswer, isTerminalOutboundStatus, outboundReasonType } from "./outbound-call.types";
 
 type AutomationExecutionForOutbound = Prisma.AutomationExecutionGetPayload<{
   include: { workflow: true; customerProfile: true };
 }>;
+
+/** How long an unconfirmed start waits for its own webhook before Twilio is asked once. */
+const UNCONFIRMED_WINDOW_MS = 120_000;
+/** If Twilio can not even be asked for this long, the start is settled as failed. */
+const UNCONFIRMED_HARD_LIMIT_MS = 600_000;
+const SETTLE_SWEEP_MS = 30_000;
+const SETTLE_ORGANIZATIONS_PER_SWEEP = 10;
+const SETTLE_ORGANIZATION_CANDIDATES = 50;
+const SETTLE_PER_ORGANIZATION = 3;
+const LOOKUP_TIMEOUT_MS = 15_000;
 
 const ACTIVE_OUTBOUND_STATUSES: OutboundCallStatus[] = [
   "PENDING",
@@ -32,8 +49,12 @@ const ACTIVE_OUTBOUND_STATUSES: OutboundCallStatus[] = [
 ];
 
 @Injectable()
-export class OutboundCallService {
+export class OutboundCallService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OutboundCallService.name);
+  private settleTimer?: NodeJS.Timeout;
+  private settling = false;
+  /** Organisations whose Twilio look-up failed in the previous sweep. */
+  private lookupFailed = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -42,6 +63,9 @@ export class OutboundCallService {
     @Optional() private readonly timeline?: CustomerTimelineService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly doNotCall?: DoNotCallService,
+    @Optional() private readonly integrationEvents?: IntegrationEventService,
+    @Optional() private readonly twilioCredentials?: TwilioCredentialService,
   ) {}
 
   async create(
@@ -52,8 +76,15 @@ export class OutboundCallService {
       phoneNumberId?: string;
       reasonType?: OutboundCallReasonType;
       reasonDescription: string;
-      source?: "MANUAL" | "CAMPAIGN";
+      source?: "MANUAL" | "CAMPAIGN" | "CRM" | "TEST";
       campaignTargetId?: string;
+      /** Set only by the CRM integration. */
+      crm?: {
+        externalLeadId: string;
+        idempotencyKey: string;
+        integrationClientId: string;
+        data: Prisma.InputJsonObject;
+      };
     },
   ) {
     const [customer, agent] = await Promise.all([
@@ -74,7 +105,11 @@ export class OutboundCallService {
     if (!customer) throw new NotFoundException("Customer profile not found.");
     if (!customer.phone) throw new BadRequestException("Customer does not have a callable phone number.");
     if (!agent) throw new NotFoundException("Active AI agent not found.");
+    await this.doNotCall?.assertCallable(context.organizationId, customer.phone);
 
+    // A business with its own Twilio account dials only from numbers of that account, and never while it is known to be broken.
+    await this.twilioCredentials?.assertUsable(context.organizationId);
+    const accountScope = (await this.twilioCredentials?.accountScope(context.organizationId)) ?? null;
     const phoneNumber = input.phoneNumberId
       ? await this.prisma.phoneNumber.findFirst({
           where: {
@@ -82,11 +117,12 @@ export class OutboundCallService {
             organizationId: context.organizationId,
             status: "ACTIVE",
             deletedAt: null,
+            twilioAccountSid: accountScope,
             OR: [{ agentId: input.agentId }, { agentId: null }],
           },
           select: { id: true, phoneNumber: true },
         })
-      : await this.selectOutboundNumber(context.organizationId, input.agentId);
+      : await this.selectOutboundNumber(context.organizationId, input.agentId, accountScope);
     if (!phoneNumber) {
       throw new BadRequestException("No active phone number is available for this agent.");
     }
@@ -106,6 +142,7 @@ export class OutboundCallService {
     const outbound = await this.prisma.outboundCall.create({
       data: {
         organizationId: context.organizationId,
+        correlationId: randomUUID(),
         customerProfileId: customer.id,
         leadId: lead?.id ?? null,
         agentId: agent.id,
@@ -114,10 +151,19 @@ export class OutboundCallService {
         reasonDescription: input.reasonDescription,
         attemptNumber,
         scheduledAt: new Date(),
+        ...(input.crm
+          ? {
+              externalLeadId: input.crm.externalLeadId,
+              idempotencyKey: input.crm.idempotencyKey,
+              integrationClientId: input.crm.integrationClientId,
+            }
+          : {}),
         metadata: {
           source,
           voicemailMode: "HANG_UP",
+          ...(source === "TEST" ? { testCall: true } : {}),
           ...(input.campaignTargetId ? { campaignTargetId: input.campaignTargetId } : {}),
+          ...(input.crm ? { crm: input.crm.data } : {}),
         },
       },
       include: outboundInclude,
@@ -148,8 +194,10 @@ export class OutboundCallService {
         data: { status: "DIALING" },
       });
       const started = await this.provider.startCall({
+        organizationId: context.organizationId,
         to: customer.phone,
         from: phoneNumber.phoneNumber,
+        correlationId: outbound.correlationId ?? undefined,
       });
       const call = await this.prisma.call.upsert({
         where: { twilioCallSid: started.providerCallSid },
@@ -208,6 +256,10 @@ export class OutboundCallService {
       ]);
       return toOutboundCallResponse(updated);
     } catch (error) {
+      if (isUnconfirmedError(error)) {
+        await this.markUnconfirmed(outbound, phoneNumber.phoneNumber, customer.phone, readError(error));
+        throw new OutboundCallUnconfirmedError(outbound.id);
+      }
       await this.markFailed(outbound.id, outbound.organizationId, readError(error));
       throw error;
     }
@@ -220,6 +272,7 @@ export class OutboundCallService {
     if (!execution.customerProfile.phone) {
       throw new BadRequestException("Customer does not have a callable phone number.");
     }
+    await this.doNotCall?.assertCallable(execution.organizationId, execution.customerProfile.phone);
 
     const lead = await this.findLead(execution);
     const agentId =
@@ -229,7 +282,12 @@ export class OutboundCallService {
       (await this.defaultAgent(execution.organizationId))?.id;
     if (!agentId) throw new BadRequestException("No active AI agent is available for outbound call.");
 
-    const phoneNumber = await this.selectOutboundNumber(execution.organizationId, agentId);
+    await this.twilioCredentials?.assertUsable(execution.organizationId);
+    const phoneNumber = await this.selectOutboundNumber(
+      execution.organizationId,
+      agentId,
+      (await this.twilioCredentials?.accountScope(execution.organizationId)) ?? null,
+    );
     if (!phoneNumber) throw new BadRequestException("No active phone number is available for outbound call.");
 
     const customer = await this.customers.resolveCustomer({
@@ -246,6 +304,7 @@ export class OutboundCallService {
     const outbound = await this.prisma.outboundCall.create({
       data: {
         organizationId: execution.organizationId,
+        correlationId: randomUUID(),
         customerProfileId: customer.id,
         leadId: lead?.id ?? null,
         agentId,
@@ -296,8 +355,10 @@ export class OutboundCallService {
         data: { status: "DIALING" },
       });
       const started = await this.provider.startCall({
+        organizationId: execution.organizationId,
         to: execution.customerProfile.phone,
         from: phoneNumber.phoneNumber,
+        correlationId: outbound.correlationId ?? undefined,
       });
       const call = await this.prisma.call.upsert({
         where: { twilioCallSid: started.providerCallSid },
@@ -354,6 +415,10 @@ export class OutboundCallService {
       ]);
       return updated;
     } catch (error) {
+      if (isUnconfirmedError(error)) {
+        await this.markUnconfirmed(outbound, phoneNumber.phoneNumber, execution.customerProfile.phone, readError(error));
+        throw new OutboundCallUnconfirmedError(outbound.id);
+      }
       const reason = readError(error);
       await this.markFailed(outbound.id, outbound.organizationId, reason);
       throw error;
@@ -365,17 +430,40 @@ export class OutboundCallService {
     callStatus?: string;
     answeredBy?: string | null;
     durationSeconds?: number | null;
+    /** Set for a request signed by a business's own account: the call must be that organisation's. */
+    organizationId?: string;
+    /** A callback for a call this platform never linked: it may belong to a call start that was never confirmed. */
+    adopt?: { organizationId: string; from?: string | null; to?: string | null; correlationId?: string };
   }) {
-    const outbound = await this.prisma.outboundCall.findFirst({
-      where: { providerCallSid: input.providerCallSid },
+    let outbound = await this.prisma.outboundCall.findFirst({
+      where: {
+        providerCallSid: input.providerCallSid,
+        ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+      },
       include: outboundInclude,
     });
+    if (!outbound && input.adopt) {
+      await this.adoptUnconfirmed({
+        organizationId: input.adopt.organizationId,
+        providerCallSid: input.providerCallSid,
+        from: input.adopt.from,
+        to: input.adopt.to,
+        initialStatus: input.callStatus,
+        correlationId: input.adopt.correlationId,
+      });
+      // Also covers another webhook of the same call having linked it a moment ago.
+      outbound = await this.prisma.outboundCall.findFirst({
+        where: { providerCallSid: input.providerCallSid, organizationId: input.adopt.organizationId },
+        include: outboundInclude,
+      });
+    }
     if (!outbound) throw new NotFoundException("Outbound call not found.");
 
     const status = isMachineAnswer(input.answeredBy)
       ? "VOICEMAIL"
       : mapProviderStatus(input.callStatus);
-    if (isTerminalOutboundStatus(outbound.status) && !isTerminalOutboundStatus(status)) {
+    // A terminal status is final: a later callback may repeat it, but never replace it with another status.
+    if (isTerminalOutboundStatus(outbound.status) && status !== outbound.status) {
       this.logger.warn(
         `Ignoring stale outbound status callback for ${outbound.id}: ${outbound.status} -> ${status}`,
       );
@@ -457,6 +545,7 @@ export class OutboundCallService {
         providerCallSid: cancelled.providerCallSid,
       }),
     ]);
+    await this.integrationEvents?.emitFinished(cancelled.organizationId, cancelled.id, "CANCELLED");
     return toOutboundCallResponse(cancelled);
   }
 
@@ -486,12 +575,13 @@ export class OutboundCallService {
     });
   }
 
-  private selectOutboundNumber(organizationId: string, agentId: string) {
+  private selectOutboundNumber(organizationId: string, agentId: string, accountScope: string | null) {
     return this.prisma.phoneNumber.findFirst({
       where: {
         organizationId,
         status: "ACTIVE",
         deletedAt: null,
+        twilioAccountSid: accountScope,
         OR: [{ agentId }, { agentId: null }],
       },
       orderBy: [{ agentId: "desc" }, { createdAt: "asc" }],
@@ -612,6 +702,8 @@ export class OutboundCallService {
         appointmentBooked,
       }),
     ]);
+    // Tells the CRM the call ended. Sends nothing unless the call came from the CRM integration.
+    await this.integrationEvents?.emitFinished(outbound.organizationId, outbound.id, outbound.status);
   }
 
   private async handleVoicemail(outbound: LoadedOutboundCall) {
@@ -697,6 +789,291 @@ export class OutboundCallService {
     return Boolean(appointment);
   }
 
+  // ----- unconfirmed call starts ------------------------------------------------------------------------------------
+
+  onModuleInit() {
+    this.settleTimer = setInterval(() => {
+      if (this.settling) return; // never overlaps itself
+      this.settling = true;
+      this.settleExpiredUnconfirmed()
+        .catch((error) => this.logger.warn(`Settling unconfirmed calls failed: ${readError(error)}`))
+        .finally(() => {
+          this.settling = false;
+        });
+    }, SETTLE_SWEEP_MS);
+    this.settleTimer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.settleTimer) clearInterval(this.settleTimer);
+  }
+
+  /**
+   * Twilio gave no readable answer to the call start, so the call may exist. It stays DIALING, is marked unconfirmed
+   * (dedicated columns), and the CRM is told nothing yet: the webhook or status callback carrying its correlation id
+   * links it, otherwise it settles after a bounded window.
+   */
+  private async markUnconfirmed(outbound: { id: string; organizationId: string }, from: string, to: string, reason: string) {
+    await this.prisma.outboundCall.update({
+      where: { id: outbound.id },
+      data: {
+        status: "DIALING",
+        unconfirmed: true,
+        unconfirmedAt: new Date(),
+        unconfirmedFrom: from,
+        unconfirmedTo: to,
+        lastError: reason.slice(0, 500),
+      },
+    });
+    await this.audit(outbound.organizationId, "outbound_call.unconfirmed", outbound.id, { reason: reason.slice(0, 300) });
+  }
+
+  /**
+   * A webhook or callback arrived for a Twilio call this platform has no record of: link it if it is an unconfirmed
+   * start. The correlation id of the call's own address decides exactly which; only without it are the numbers used
+   * (oldest unconfirmed start first).
+   */
+  async adoptUnconfirmed(input: {
+    organizationId: string;
+    providerCallSid: string;
+    from?: string | null;
+    to?: string | null;
+    initialStatus?: string | null;
+    correlationId?: string | null;
+  }): Promise<string | null> {
+    if (await this.prisma.outboundCall.findFirst({ where: { providerCallSid: input.providerCallSid }, select: { id: true } })) {
+      return null; // already belongs to a call
+    }
+    const base = { organizationId: input.organizationId, unconfirmed: true, providerCallSid: null, status: "DIALING" as const };
+    let candidates: LoadedOutboundCall[];
+    if (input.correlationId) {
+      candidates = await this.prisma.outboundCall.findMany({
+        where: { ...base, correlationId: input.correlationId },
+        include: outboundInclude,
+      });
+    } else {
+      if (!input.from || !input.to) return null;
+      candidates = await this.prisma.outboundCall.findMany({
+        where: { ...base, unconfirmedFrom: input.from, unconfirmedTo: input.to },
+        orderBy: { createdAt: "asc" },
+        take: 3,
+        include: outboundInclude,
+      });
+    }
+    for (const row of candidates) {
+      try {
+        const linked = await this.linkUnconfirmed(row, input.providerCallSid, input.initialStatus ?? "ringing");
+        if (linked) return linked;
+      } catch (error) {
+        this.logger.warn(`Could not link unconfirmed call ${row.id}: ${readError(error)}`);
+      }
+    }
+    return null;
+  }
+
+  private async linkUnconfirmed(row: LoadedOutboundCall, providerCallSid: string, initialStatus: string): Promise<string | null> {
+    const mapped = mapProviderStatus(initialStatus);
+    const claimed = await this.prisma.outboundCall.updateMany({
+      where: { id: row.id, providerCallSid: null, status: "DIALING", unconfirmed: true },
+      data: {
+        providerCallSid,
+        unconfirmed: false,
+        status: mapped === "DIALING" ? "RINGING" : mapped,
+        lastError: null,
+      },
+    });
+    if (!claimed.count) return null; // settled or linked by someone else first
+    const callMetadata = {
+      outboundCallId: row.id,
+      reasonType: row.reasonType,
+      reasonDescription: row.reasonDescription,
+      linkedAfterUnconfirmed: true,
+    };
+    const call = await this.prisma.call.upsert({
+      where: { twilioCallSid: providerCallSid },
+      create: {
+        organizationId: row.organizationId,
+        agentId: row.agentId as string,
+        phoneNumberId: row.phoneNumberId as string,
+        twilioCallSid: providerCallSid,
+        callerNumber: row.unconfirmedTo ?? row.customerProfile.phone ?? "",
+        calledNumber: row.unconfirmedFrom ?? "",
+        direction: "OUTBOUND",
+        status: "RINGING",
+        source: "VOICE",
+        metadata: callMetadata,
+      },
+      update: { metadata: callMetadata },
+    });
+    await this.prisma.outboundCall.update({ where: { id: row.id }, data: { callId: call.id } });
+    await Promise.all([
+      this.usage?.increment({ organizationId: row.organizationId, resourceType: "OUTBOUND_CALLS", idempotencyKey: `outbound:call:${row.id}` }),
+      this.analytics?.record({
+        organizationId: row.organizationId,
+        eventType: "OUTBOUND_CALL_STARTED",
+        idempotencyKey: `analytics:outbound-started:${row.id}`,
+        agentId: row.agentId ?? undefined,
+        metadata: { reasonType: row.reasonType, linkedAfterUnconfirmed: true },
+      }),
+      this.audit(row.organizationId, "outbound_call.linked_after_unconfirmed", row.id, { providerCallSid }),
+    ]);
+    return row.id;
+  }
+
+  /**
+   * What the voice webhook may do for an outbound call: KNOWN (this platform started it), ADOPTED (it was an unconfirmed
+   * start and is now linked) or UNKNOWN (nothing of ours: the webhook must hang up and never run the AI).
+   */
+  async confirmOutboundVoiceWebhook(input: {
+    organizationId: string;
+    twilioCallSid: string;
+    from: string;
+    to: string;
+    correlationId?: string;
+  }): Promise<"KNOWN" | "ADOPTED" | "UNKNOWN"> {
+    const isKnown = async () =>
+      Boolean(
+        (await this.prisma.call.findFirst({
+          where: { twilioCallSid: input.twilioCallSid, organizationId: input.organizationId, direction: "OUTBOUND" },
+          select: { id: true },
+        })) ||
+          (await this.prisma.outboundCall.findFirst({
+            where: { providerCallSid: input.twilioCallSid, organizationId: input.organizationId },
+            select: { id: true },
+          })),
+      );
+    if (await isKnown()) return "KNOWN";
+    const adopted = await this.adoptUnconfirmed({
+      organizationId: input.organizationId,
+      providerCallSid: input.twilioCallSid,
+      from: input.from,
+      to: input.to,
+      initialStatus: "ringing",
+      correlationId: input.correlationId,
+    });
+    if (adopted) return "ADOPTED";
+    // Another webhook of the same call may have linked it a moment ago.
+    return (await isKnown()) ? "KNOWN" : "UNKNOWN";
+  }
+
+  /**
+   * Settles unconfirmed starts older than the window. Fair across organisations (each gets a small share per sweep and is
+   * handled independently, so one business whose Twilio is down delays no other): link the call if Twilio has it,
+   * otherwise fail it, once. Returns how many were settled.
+   */
+  async settleExpiredUnconfirmed(now = new Date()): Promise<number> {
+    const expired = {
+      unconfirmed: true,
+      providerCallSid: null,
+      status: "DIALING" as const,
+      unconfirmedAt: { lte: new Date(now.getTime() - UNCONFIRMED_WINDOW_MS) },
+    };
+    const organisations = await this.prisma.outboundCall.groupBy({
+      by: ["organizationId"],
+      where: expired,
+      _min: { unconfirmedAt: true },
+      orderBy: { _min: { unconfirmedAt: "asc" } },
+      take: SETTLE_ORGANIZATION_CANDIDATES,
+    });
+    // Organisations whose look-up failed in the previous sweep go to the back, so a few down ones cannot hold every slot.
+    const ordered = [
+      ...organisations.filter((o) => !this.lookupFailed.has(o.organizationId)),
+      ...organisations.filter((o) => this.lookupFailed.has(o.organizationId)),
+    ].slice(0, SETTLE_ORGANIZATIONS_PER_SWEEP);
+    const failedNow = new Set<string>();
+    const settled = await Promise.all(
+      ordered.map(async ({ organizationId }) => {
+        const rows = await this.prisma.outboundCall.findMany({
+          where: { ...expired, organizationId },
+          orderBy: { unconfirmedAt: "asc" },
+          take: SETTLE_PER_ORGANIZATION,
+          include: outboundInclude,
+        });
+        let count = 0;
+        let twilioDown = false;
+        for (const row of rows) {
+          try {
+            const result = await this.settleUnconfirmed(row, now, twilioDown);
+            if (result.twilioDown) {
+              twilioDown = true;
+              failedNow.add(organizationId);
+            }
+            if (result.settled) count += 1;
+          } catch (error) {
+            this.logger.warn(`Could not settle unconfirmed call ${row.id}: ${readError(error)}`);
+          }
+        }
+        return count;
+      }),
+    );
+    this.lookupFailed = failedNow;
+    return settled.reduce((sum, value) => sum + value, 0);
+  }
+
+  private async settleUnconfirmed(row: LoadedOutboundCall, now: Date, skipLookup: boolean): Promise<{ settled: boolean; twilioDown: boolean }> {
+    const since = row.unconfirmedAt ?? row.createdAt;
+    let candidates: Array<{ providerCallSid: string; status: string }> | undefined;
+    let twilioDown = skipLookup;
+    if (!skipLookup) {
+      try {
+        candidates = await withTimeout(
+          this.provider.findCall({
+            organizationId: row.organizationId,
+            from: row.unconfirmedFrom ?? "",
+            to: row.unconfirmedTo ?? "",
+            since: row.createdAt,
+          }),
+          LOOKUP_TIMEOUT_MS,
+        );
+      } catch {
+        twilioDown = true; // Twilio could not be asked right now
+      }
+    }
+    if (candidates) {
+      const taken = new Set(
+        (
+          await this.prisma.outboundCall.findMany({
+            where: { providerCallSid: { in: candidates.map((c) => c.providerCallSid) } },
+            select: { providerCallSid: true },
+          })
+        ).map((r) => r.providerCallSid),
+      );
+      for (const found of candidates.filter((c) => !taken.has(c.providerCallSid))) {
+        try {
+          if (await this.linkUnconfirmed(row, found.providerCallSid, found.status)) {
+            await this.handleStatusCallback({ providerCallSid: found.providerCallSid, callStatus: found.status, organizationId: row.organizationId }).catch(
+              (error) => this.logger.warn(`Status after linking ${row.id} failed: ${readError(error)}`),
+            );
+            return { settled: true, twilioDown };
+          }
+          break; // settled by someone else in the meantime
+        } catch (error) {
+          this.logger.warn(`Could not link unconfirmed call ${row.id}: ${readError(error)}`);
+        }
+      }
+    }
+    // Twilio answered and has no usable call for it: fail now. Twilio could not be asked: wait, but never past the hard limit.
+    const answered = candidates !== undefined;
+    if (!answered && now.getTime() - since.getTime() < UNCONFIRMED_HARD_LIMIT_MS) return { settled: false, twilioDown };
+    return { settled: await this.failUnconfirmed(row, now), twilioDown };
+  }
+
+  /** The final outcome of a start that was never confirmed: failed, once, with one final webhook; its campaign target is released. */
+  private async failUnconfirmed(row: LoadedOutboundCall, now: Date): Promise<boolean> {
+    const reason = "The phone provider never confirmed this call.";
+    const claimed = await this.prisma.outboundCall.updateMany({
+      where: { id: row.id, providerCallSid: null, status: "DIALING", unconfirmed: true },
+      data: { status: "FAILED", unconfirmed: false, endedAt: now, lastError: reason },
+    });
+    if (!claimed.count) return false;
+    await this.prisma.campaignTarget.updateMany({
+      where: { outboundCallId: row.id, status: "CALL_CREATED" },
+      data: { status: "FAILED", completedAt: now, failureReason: "CALL_NOT_CONFIRMED" },
+    });
+    await this.markFailed(row.id, row.organizationId, reason);
+    return true;
+  }
+
   private async markFailed(outboundCallId: string, organizationId: string, reason: string) {
     const outbound = await this.prisma.outboundCall.update({
       where: { id: outboundCallId },
@@ -715,6 +1092,7 @@ export class OutboundCallService {
       }),
       this.audit(organizationId, "outbound_call.failed", outbound.id, { reason: reason.slice(0, 500) }),
     ]);
+    await this.integrationEvents?.emitFinished(organizationId, outbound.id, "FAILED");
   }
 
   private audit(organizationId: string, action: string, entityId: string, metadata?: Prisma.InputJsonValue) {
@@ -807,4 +1185,13 @@ export function toOutboundCallResponse(outbound: LoadedOutboundCall) {
     createdAt: outbound.createdAt,
     updatedAt: outbound.updatedAt,
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("The look-up took too long.")), ms);
+    timer.unref();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

@@ -226,6 +226,34 @@ describe("CRM tools QA round 2", () => {
       expect(outcome.endCall).toBe(true);
     });
 
+    it("b69a7c4: ten simultaneous calls send one CRM request and one history row; the record and the call end hold every time; another call forwards again", async () => {
+      handler = (_r, _b, response) => setTimeout(() => response.end(JSON.stringify({ success: true, message: "noted" })), 50);
+      const c = ctx();
+      const outcomes = await Promise.all(Array.from({ length: 10 }, () => service.run(c, "mark_do_not_call", { junk: 1 } as never)));
+      await wait(50);
+      expect(outcomes.every((o) => o.endCall)).toBe(true);
+      expect(outcomes.every((o) => parse(o).success === true)).toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(addManyCalls()).toHaveLength(10);
+      expect(prisma.toolExecution.create.mock.calls.filter((x: any[]) => x[0].data.toolName === "mark_do_not_call")).toHaveLength(1);
+      const other = await service.run(ctx(), "mark_do_not_call", {});
+      expect(other.endCall).toBe(true);
+      expect(requests).toHaveLength(2);
+      // later runs in the first call still record and end without contacting the CRM
+      doNotCall.addMany.mockClear();
+      const again = await service.run(c, "mark_do_not_call", {});
+      expect([again.endCall, requests.length, addManyCalls().length]).toEqual([true, 2, 1]);
+    });
+
+    it("b69a7c4: a failing local write is still retried on repeat calls and the repeat waits for it", async () => {
+      const c = ctx();
+      await service.run(c, "mark_do_not_call", {});
+      doNotCall.addMany.mockRejectedValue(new Error("db"));
+      const outcome = await service.run(c, "mark_do_not_call", {});
+      expect(outcome.endCall).toBe(true);
+      expect(requests).toHaveLength(1);
+    });
+
     it("SUSPICION probe: how many times a looping model can make mark_do_not_call hit the CRM", async () => {
       const c = ctx();
       for (let i = 0; i < 30; i += 1) await service.run(c, "mark_do_not_call", {});

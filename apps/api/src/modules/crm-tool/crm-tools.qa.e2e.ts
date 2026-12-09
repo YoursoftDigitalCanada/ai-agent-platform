@@ -196,15 +196,19 @@ describeE2E("CRM tools QA end to end", () => {
     const { run } = await ctxOf(streamSid);
     const service = app.get(CrmToolService) as any;
     const original = service.timeoutMs.bind(service);
-    service.timeoutMs = () => 300;
+    service.timeoutMs = () => 800;
     answer = () => ({ success: true, message: "ok" });
-    const slow = createServer(() => undefined);
+    let arrived = false;
+    const slow = createServer(() => {
+      arrived = true; // the request is held open: it never gets an answer
+    });
     await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
     const slowUrl = `http://127.0.0.1:${(slow.address() as AddressInfo).port}/hooks`;
     await prisma.integrationClient.update({ where: { id: orgs.A.clientId }, data: { webhookUrl: slowUrl } });
     try {
       const pending = run("request_callback", { time: "tomorrow" });
-      // the call ends while the tool is in flight
+      // the call ends only once the request is at the CRM (held open), so the outcome does not depend on timing
+      await waitFor(() => arrived, 5_000);
       await prisma.outboundCall.update({ where: { id: outbound.id }, data: { status: "COMPLETED", endedAt: new Date() } });
       await pending;
     } finally {

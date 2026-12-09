@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import type { Outcome, Prisma, Sentiment } from "../../../../generated/prisma";
+import type { Outcome, Prisma, Sentiment, SalesOutcome } from "../../../../generated/prisma";
 import { PrismaService } from "../../../database/prisma.service";
 
 export interface CallSummaryListOptions {
@@ -23,6 +23,8 @@ export interface UpsertCallSummaryInput {
   outcome: Outcome;
   nextAction?: string | null;
   followUpRequired: boolean;
+  salesOutcome?: SalesOutcome | null;
+  callbackAt?: Date | null;
   confidenceScore: number;
   summaryVersion: string;
   model: string;
@@ -58,6 +60,8 @@ export class CallSummaryRepository {
             endedAt: true,
             durationSeconds: true,
             agent: { select: { id: true, name: true } },
+            organization: { select: { timezone: true } },
+            outboundCall: { select: { metadata: true } },
           },
         },
       },
@@ -78,6 +82,8 @@ export class CallSummaryRepository {
         outcome: input.outcome,
         nextAction: input.nextAction,
         followUpRequired: input.followUpRequired,
+        salesOutcome: input.salesOutcome,
+        callbackAt: input.callbackAt,
         confidenceScore: input.confidenceScore,
         summaryVersion: input.summaryVersion,
         model: input.model,

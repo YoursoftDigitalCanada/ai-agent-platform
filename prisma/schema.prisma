@@ -1809,6 +1809,16 @@ model CallTranscript {
   @@map("call_transcripts")
 }
 
+enum SalesOutcome {
+  INTERESTED
+  MEETING_REQUESTED
+  CALLBACK_REQUESTED
+  NOT_INTERESTED
+  WRONG_NUMBER
+  DO_NOT_CALL
+  UNCLEAR
+}
+
 model CallSummary {
   id                  String    @id @default(uuid())
   organizationId      String
@@ -1822,6 +1832,8 @@ model CallSummary {
   outcome             Outcome
   nextAction          String?   @db.Text
   followUpRequired    Boolean   @default(false)
+  salesOutcome        SalesOutcome?
+  callbackAt          DateTime?
   confidenceScore     Float
   summaryVersion      String
   model               String

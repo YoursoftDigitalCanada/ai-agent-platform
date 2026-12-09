@@ -9,6 +9,7 @@ import { OpenAiProvider } from "../openai/openai.provider";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
 import { CALL_SUMMARY_VERSION } from "./call-summary.types";
+import { normalizeSalesOutcome, salesSummaryInstructions } from "./sales-outcome";
 import type { ListCallSummariesQueryDto } from "./dto/call-summary.dto";
 import { CallSummaryRepository } from "./repositories/call-summary.repository";
 import { CustomerMemoryContextService } from "../customer-memory/customer-memory-context.service";
@@ -56,8 +57,9 @@ export class CallSummaryService {
         name: context.call.callerNumber,
         interaction: "PROFILE",
       }));
+    const sales = salesCallInfo(context.call);
     const response = await this.ai.generateResponse({
-      instructions: summarizationPrompt(),
+      instructions: summarizationPrompt(sales ? salesSummaryInstructions(sales.timezone, context.call.startedAt) : ""),
       messages: [
         {
           role: "user",
@@ -77,6 +79,13 @@ export class CallSummaryService {
       user: input.organizationId,
     });
     const structured = parseStructuredSummary(response.content);
+    const salesResult = sales
+      ? normalizeSalesOutcome(parseJsonObject(response.content), {
+          timezone: sales.timezone,
+          callStartedAt: context.call.startedAt,
+          transcript: context.fullText,
+        })
+      : null;
     const generatedAt = new Date();
     const estimatedCostMicros = this.estimateCostMicros(response.tokenUsage);
     const summary = await this.summaries.upsert({
@@ -86,6 +95,7 @@ export class CallSummaryService {
       conversationId: context.conversationId,
       transcriptId: context.id,
       ...structured,
+      ...(salesResult ? { salesOutcome: salesResult.salesOutcome, callbackAt: salesResult.callbackAt } : {}),
       summaryVersion: CALL_SUMMARY_VERSION,
       model: response.model,
       inputTokens: response.tokenUsage.promptTokens,
@@ -286,7 +296,37 @@ export class CallSummaryService {
   }
 }
 
-function summarizationPrompt() {
+function salesCallInfo(call: {
+  outboundCall?: { metadata?: unknown } | null;
+  organization?: { timezone?: string | null } | null;
+}) {
+  const metadata = call.outboundCall?.metadata;
+  const crm =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>).crm
+      : undefined;
+  if (!crm || typeof crm !== "object" || Array.isArray(crm)) return null;
+  const lead = (crm as Record<string, unknown>).lead;
+  const leadTimezone =
+    lead && typeof lead === "object" && !Array.isArray(lead)
+      ? (lead as Record<string, unknown>).timezone
+      : undefined;
+  const timezone = [leadTimezone, call.organization?.timezone, "America/Toronto"].find(
+    (value): value is string => typeof value === "string" && isValidTimezone(value),
+  ) as string;
+  return { timezone };
+}
+
+function isValidTimezone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function summarizationPrompt(extra = "") {
   return [
     "You generate structured CRM call summaries from text transcripts only.",
     "Do not use or infer from audio. Do not invent facts.",
@@ -296,7 +336,7 @@ function summarizationPrompt() {
     "outcome must be one of BOOKED_APPOINTMENT, QUALIFIED_LEAD, FOLLOW_UP_REQUIRED, INFORMATION_PROVIDED, TRANSFERRED, UNRESOLVED, OTHER.",
     "confidenceScore must be a number from 0 to 1.",
     "Keep summary under 90 words. Make nextAction null if no clear next action exists.",
-  ].join("\n");
+  ].join("\n") + extra;
 }
 
 function parseStructuredSummary(content: string): StructuredSummary {

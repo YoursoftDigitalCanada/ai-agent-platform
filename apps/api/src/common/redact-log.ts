@@ -6,7 +6,7 @@ export function redactLogText(text: string, max = 300): string {
   return text
     .split("\n")[0]
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]")
-    .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [redacted]")
+    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [redacted]")
     .replace(/\b(token|secret|password|passwd|authorization|api[_-]?key|auth[_-]?token|signature)(["']?\s*[:=]\s*)\S+/gi, "$1$2[redacted]")
     .replace(/\b[A-Z]{2}[0-9a-fA-F]{32}\b/g, "[sid]")
     .replace(/\b(?:sk|pk|rk|whsec)[-_][A-Za-z0-9_-]{8,}\b/g, "[key]")

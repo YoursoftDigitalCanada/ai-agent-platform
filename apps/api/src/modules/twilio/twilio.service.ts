@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   accountProblemMessage,
@@ -6,7 +6,9 @@ import {
   destinationProblemMessage,
   cleanTwilioText,
   TwilioAccountProblemError,
+  TwilioCallRejectedError,
   TwilioUnconfirmedError,
+  callRejectionCode,
 } from "./twilio-account-errors";
 import { TwilioCredentialService, type TwilioCredentials } from "./twilio-credential.service";
 import type {
@@ -540,7 +542,12 @@ export class TwilioService implements TelephonyProvider {
       const failure = await readTwilioFailure(response);
       if (this.fixed) throw await this.failureForOwnAccount(response.status, failure);
       if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        throw new BadRequestException(failure.message);
+        // The platform account keeps its exact message; the 400 only gains a stable code.
+        throw new TwilioCallRejectedError(
+          callRejectionCode(classifyTwilioFailure(response.status, failure.code, failure.raw), failure.code),
+          failure.message,
+          failure.code,
+        );
       }
       throw new ServiceUnavailableException(failure.message);
     }
@@ -586,9 +593,17 @@ export class TwilioService implements TelephonyProvider {
       if (owner?.organizationId) await this.credentials?.markProblem(owner.organizationId, owner.accountSid, message);
       return new TwilioAccountProblemError(message, failure.code);
     }
-    if (kind === "DESTINATION") return new BadRequestException(destinationProblemMessage(failure.code));
+    if (kind === "DESTINATION") {
+      return new TwilioCallRejectedError("DESTINATION_NOT_ALLOWED", destinationProblemMessage(failure.code), failure.code);
+    }
     const message = cleanTwilioText(failure.message);
-    return kind === "UNAVAILABLE" ? new ServiceUnavailableException(message) : new BadRequestException(message);
+    if (kind === "UNAVAILABLE") return new ServiceUnavailableException(message);
+    const rejection = callRejectionCode(kind, failure.code);
+    return new TwilioCallRejectedError(
+      rejection,
+      rejection === "INVALID_DESTINATION" ? "This phone number is not a valid destination." : message,
+      failure.code,
+    );
   }
 
   private get accountSid(): string {

@@ -133,3 +133,16 @@ When Twilio gives no readable answer to a call start (timeout, broken connection
 - Connect: a number-update or save failure after Twilio applied the new webhooks restores the previous configuration; the original previous configuration is kept so a retry never overwrites it with platform URLs. Twilio answers without a `sid` (call start, SMS, verification call, number update) count as unreadable.
 - Media streams: one stream per connection, a streamSid cannot be taken over by another call/connection, a repeated `connected` keeps the connection state, disconnect stops all streams of the connection.
 - The API process logs unhandled promise rejections (URLs, tokens, SIDs, e-mails and phone numbers redacted) and keeps running.
+
+### Call refusal codes (CRM start call and provisioning test call)
+When Twilio refuses a call start for a reason about that one call, the answer is HTTP 400 with a stable `code`, in the standard error body `{ statusCode, code, message, path, requestId, timestamp }`. Retrying the same number does not help; it never marks the account `PROBLEM`.
+
+| code | when | message |
+| --- | --- | --- |
+| `DESTINATION_NOT_ALLOWED` | Twilio codes 21215, 21216, 21219, 21408, 21608 (geographic permission, blocked or unverified trial destination) | one line, e.g. "This Twilio account can only call verified numbers (trial restriction); this number is not verified." |
+| `INVALID_DESTINATION` | Twilio codes 21211, 21214, 21217, 21401 (not a valid number) | "This phone number is not a valid destination." |
+| `CALL_REJECTED` | any other Twilio 400 that is not an account problem | cleaned one-line Twilio text (no SIDs or tokens) |
+
+Account problems stay `TWILIO_ACCOUNT_PROBLEM` (422); outages stay 503. Organisations on the platform account get the same three codes (their message text is unchanged).
+
+Sweep fairness: organisations whose Twilio look-up failed in the previous settle sweep are handled after the others, so a few organisations with Twilio down cannot hold every slot.

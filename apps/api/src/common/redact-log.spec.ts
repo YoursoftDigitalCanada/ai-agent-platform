@@ -14,4 +14,8 @@ describe("redactLogText", () => {
     expect(redactLogText("first\nsecond secret")).toBe("first");
     expect(redactLogText("x ".repeat(500), 50)).toHaveLength(50);
   });
+
+  it("keeps the Bearer/Basic word and hides the credential", () => {
+    expect(redactLogText("sent Bearer abc.def-ghi then Basic QWxhZGRpbg==")).toBe("sent Bearer [redacted] then Basic [redacted]");
+  });
 });

@@ -194,4 +194,47 @@ describe("TwilioService with a business's own account", () => {
       expect(markProblem).not.toHaveBeenCalled();
     });
   });
+
+  describe("call refusals carry a stable code", () => {
+    const start = (svc: TwilioService) =>
+      svc.startOutboundCall({ to: "+14155550100", from: "+14165550001", voiceUrl: "https://x/voice", statusCallbackUrl: "https://x/status" });
+    const rejected = async (promise: Promise<unknown>) => {
+      const error = (await promise.then(
+        () => null,
+        (e) => e,
+      )) as { getStatus(): number; getResponse(): Record<string, unknown> };
+      return { status: error.getStatus(), body: error.getResponse() };
+    };
+
+    it.each([21215, 21216, 21219, 21408, 21608])("answers 400 DESTINATION_NOT_ALLOWED for %s and never marks the account", async (code) => {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(400, { code, message: "x" }));
+      const result = await rejected(start(service.scoped(own)));
+      expect(result.status).toBe(400);
+      expect(result.body).toMatchObject({ code: "DESTINATION_NOT_ALLOWED" });
+      expect(typeof result.body.message).toBe("string");
+      expect(markProblem).not.toHaveBeenCalled();
+    });
+
+    it.each([21211, 21214, 21217, 21401])("answers 400 INVALID_DESTINATION for %s", async (code) => {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(400, { code, message: "bad number" }));
+      const result = await rejected(start(service.scoped(own)));
+      expect(result).toEqual({ status: 400, body: { code: "INVALID_DESTINATION", message: "This phone number is not a valid destination." } });
+      expect(markProblem).not.toHaveBeenCalled();
+    });
+
+    it("answers 400 CALL_REJECTED with a cleaned message for any other Twilio 400", async () => {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(400, { code: 21201, message: `No "To" number ${OWN_SID}\nnext` }));
+      const result = await rejected(start(service.scoped(own)));
+      expect(result.status).toBe(400);
+      expect(result.body.code).toBe("CALL_REJECTED");
+      expect(result.body.message).not.toContain(OWN_SID);
+      expect(String(result.body.message)).not.toContain("\n");
+    });
+
+    it("gives the platform account the same codes and keeps its message", async () => {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(400, { code: 21211, message: "invalid To" }));
+      const result = await rejected(start(service));
+      expect(result).toEqual({ status: 400, body: { code: "INVALID_DESTINATION", message: "Twilio request failed (21211): invalid To" } });
+    });
+  });
 });

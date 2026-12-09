@@ -36,6 +36,7 @@ const UNCONFIRMED_WINDOW_MS = 120_000;
 const UNCONFIRMED_HARD_LIMIT_MS = 600_000;
 const SETTLE_SWEEP_MS = 30_000;
 const SETTLE_ORGANIZATIONS_PER_SWEEP = 10;
+const SETTLE_ORGANIZATION_CANDIDATES = 50;
 const SETTLE_PER_ORGANIZATION = 3;
 const LOOKUP_TIMEOUT_MS = 15_000;
 
@@ -52,6 +53,8 @@ export class OutboundCallService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OutboundCallService.name);
   private settleTimer?: NodeJS.Timeout;
   private settling = false;
+  /** Organisations whose Twilio look-up failed in the previous sweep. */
+  private lookupFailed = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -970,10 +973,16 @@ export class OutboundCallService implements OnModuleInit, OnModuleDestroy {
       where: expired,
       _min: { unconfirmedAt: true },
       orderBy: { _min: { unconfirmedAt: "asc" } },
-      take: SETTLE_ORGANIZATIONS_PER_SWEEP,
+      take: SETTLE_ORGANIZATION_CANDIDATES,
     });
+    // Organisations whose look-up failed in the previous sweep go to the back, so a few down ones cannot hold every slot.
+    const ordered = [
+      ...organisations.filter((o) => !this.lookupFailed.has(o.organizationId)),
+      ...organisations.filter((o) => this.lookupFailed.has(o.organizationId)),
+    ].slice(0, SETTLE_ORGANIZATIONS_PER_SWEEP);
+    const failedNow = new Set<string>();
     const settled = await Promise.all(
-      organisations.map(async ({ organizationId }) => {
+      ordered.map(async ({ organizationId }) => {
         const rows = await this.prisma.outboundCall.findMany({
           where: { ...expired, organizationId },
           orderBy: { unconfirmedAt: "asc" },
@@ -985,7 +994,10 @@ export class OutboundCallService implements OnModuleInit, OnModuleDestroy {
         for (const row of rows) {
           try {
             const result = await this.settleUnconfirmed(row, now, twilioDown);
-            if (result.twilioDown) twilioDown = true;
+            if (result.twilioDown) {
+              twilioDown = true;
+              failedNow.add(organizationId);
+            }
             if (result.settled) count += 1;
           } catch (error) {
             this.logger.warn(`Could not settle unconfirmed call ${row.id}: ${readError(error)}`);
@@ -994,6 +1006,7 @@ export class OutboundCallService implements OnModuleInit, OnModuleDestroy {
         return count;
       }),
     );
+    this.lookupFailed = failedNow;
     return settled.reduce((sum, value) => sum + value, 0);
   }
 

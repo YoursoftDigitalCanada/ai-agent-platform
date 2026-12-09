@@ -96,4 +96,22 @@ describe("settling unconfirmed call starts", () => {
     await service.settleExpiredUnconfirmed(now);
     expect(provider.findCall).toHaveBeenCalledTimes(2); // org-1 once (second row skips), org-2 once
   });
+
+  it("puts organisations whose look-up failed in the previous sweep at the back of the queue", async () => {
+    const rows = Array.from({ length: 11 }, (_v, i) => row({ id: `r${i}`, organizationId: `org-${i}` }));
+    const { service, prisma, provider } = build({ rows, found: new Error("down") });
+    // 11 organisations, all down: only 10 are handled in the first sweep (org-10 waits)
+    await service.settleExpiredUnconfirmed(now);
+    expect(provider.findCall).toHaveBeenCalledTimes(10);
+    // the second sweep starts with the one that was left out, not with the ten that failed
+    provider.findCall.mockClear();
+    prisma.outboundCall.groupBy.mockImplementation(async () => rows.map((r) => ({ organizationId: r.organizationId })));
+    const asked: string[] = [];
+    provider.findCall.mockImplementation(async (input: any) => {
+      asked.push(input.organizationId);
+      throw new Error("down");
+    });
+    await service.settleExpiredUnconfirmed(now);
+    expect(asked).toContain("org-10");
+  });
 });

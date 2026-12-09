@@ -1,4 +1,4 @@
-import { HttpException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, HttpException, ServiceUnavailableException } from "@nestjs/common";
 
 /** Why a Twilio request failed, from the point of view of the platform. */
 export type TwilioFailureKind = "ACCOUNT" | "UNAVAILABLE" | "DESTINATION" | "REQUEST";
@@ -106,4 +106,32 @@ export class TwilioUnconfirmedError extends ServiceUnavailableException {
 
 export function isUnconfirmedError(error: unknown): boolean {
   return error instanceof TwilioUnconfirmedError;
+}
+
+/** Twilio codes for a number that is not a valid destination at all (as opposed to one the account may not call). */
+const INVALID_DESTINATION_CODES = new Set([
+  21211, // invalid 'To' phone number
+  21214, // 'To' phone number cannot be reached
+  21217, // phone number does not appear to be valid
+  21401, // invalid phone number
+]);
+
+export type CallRejectionCode = "DESTINATION_NOT_ALLOWED" | "INVALID_DESTINATION" | "CALL_REJECTED";
+
+/** A call start Twilio refused for a reason about this one call: HTTP 400 with a stable `code` the CRM switches on. */
+export class TwilioCallRejectedError extends BadRequestException {
+  constructor(
+    readonly rejection: CallRejectionCode,
+    message: string,
+    readonly twilioCode: number | null = null,
+  ) {
+    super({ code: rejection, message });
+  }
+}
+
+/** The code for a Twilio 4xx that is not an account problem. */
+export function callRejectionCode(kind: TwilioFailureKind, code: number | null): CallRejectionCode {
+  if (kind === "DESTINATION") return "DESTINATION_NOT_ALLOWED";
+  if (code !== null && INVALID_DESTINATION_CODES.has(code)) return "INVALID_DESTINATION";
+  return "CALL_REJECTED";
 }

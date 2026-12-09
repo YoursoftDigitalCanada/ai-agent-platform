@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
@@ -20,6 +21,7 @@ export class CampaignService {
     private readonly usage: UsageService,
     @Optional() private readonly timeline?: CustomerTimelineService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly startLock?: OutboundStartLockService,
   ) {}
 
   async create(context: TenantContext, input: CreateCampaignDto) {
@@ -236,6 +238,17 @@ export class CampaignService {
       await this.audit(organizationId, "campaign.paused_usage_limit", campaign.id);
       return { dispatched: false, reason: "VOICE_LIMIT" };
     }
+    // The live-call check and the call creation are one step per organisation, shared with the CRM start path.
+    const release = this.startLock ? await this.startLock.tryAcquire(organizationId) : async () => undefined;
+    if (!release) return { dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" };
+    try {
+      return await this.dispatchLocked(organizationId, campaign);
+    } finally {
+      await release();
+    }
+  }
+
+  private async dispatchLocked(organizationId: string, campaign: Awaited<ReturnType<CampaignService["findOwned"]>>) {
     const organizationActiveCall = await this.prisma.campaignTarget.findFirst({
       where: {
         campaign: { organizationId },

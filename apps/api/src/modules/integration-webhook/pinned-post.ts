@@ -64,6 +64,10 @@ export function postPinned(
         response.on("error", reject);
       },
     );
+    // An overall deadline: a receiver that drips bytes forever cannot hold a worker slot.
+    const deadline = setTimeout(() => request.destroy(new Error("Timeout")), timeoutMs);
+    const clear = () => clearTimeout(deadline);
+    request.on("close", clear);
     request.on("timeout", () => request.destroy(new Error("Timeout")));
     request.on("error", reject);
     request.end(body);

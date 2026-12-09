@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
+import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { IntegrationCrmService } from "./integration-crm.service";
 import { CrmError } from "./crm-errors";
 import { StartCrmCallDto } from "./dto/start-call.dto";
@@ -101,7 +102,7 @@ function setup() {
     customers as never,
     doNotCall as never,
     gates as never,
-    redis as never,
+    new OutboundStartLockService(prisma as never, redis as never),
     bodies as never,
     events as never,
     storage as never,

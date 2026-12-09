@@ -23,6 +23,11 @@ const DONT_CALL = new RegExp(
   `\\b(?:do\\s*not|don'?t|never|no more)\\s+(?:ever\\s+)?${CONTACT_VERB}\\s+(?:me|us|here|this number|my number)\\b`,
   "gi",
 );
+/** "I said don't call." / "Never call.": the verb ends the sentence, so there is no object and no time. */
+const DONT_CALL_BARE = new RegExp(
+  `\\b(?:do\\s*not|don'?t|never|no more)\\s+(?:ever\\s+)?${CONTACT_VERB}(?:\\s+please)?\\s*$`,
+  "i",
+);
 /** Phrases that are an opt-out wherever they appear. */
 const ALWAYS_OPT_OUT = [
   /\b(?:do\s*not|don'?t|never)\s+(?:ever\s+)?(?:call|phone|ring|contact)\s+(?:me\s+|us\s+|here\s+)?(?:again|anymore|any more|back)\b/i,
@@ -124,6 +129,7 @@ export function leadAskedToStop(transcript: string) {
 
 function sentenceIsOptOut(sentence: string) {
   if (ALWAYS_OPT_OUT.some((pattern) => pattern.test(sentence))) return true;
+  if (DONT_CALL_BARE.test(sentence.trim())) return true;
   for (const match of sentence.matchAll(STOP_VERB)) {
     if (!NEGATED_BEFORE.test(sentence.slice(0, match.index))) return true;
   }
@@ -145,6 +151,10 @@ export function parseCallbackAt(value: unknown, timezone: string, callStartedAt:
     .match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i);
   if (!match) return null;
   const [, y, mo, d, h, mi, s, zone] = match;
+  if (zone && zone.toUpperCase() !== "Z") {
+    const digits = zone.slice(1).replace(":", "");
+    if (Number(digits.slice(0, 2)) > 14 || Number(digits.slice(2) || "0") > 59) return null;
+  }
   const wall = [Number(y), Number(mo), Number(d), Number(h), Number(mi), Number(s ?? "0")] as const;
   if (wall[1] < 1 || wall[1] > 12 || wall[2] < 1 || wall[3] > 23 || wall[4] > 59 || wall[5] > 59) return null;
   // A date that does not exist (30 February) must not roll into the next month.

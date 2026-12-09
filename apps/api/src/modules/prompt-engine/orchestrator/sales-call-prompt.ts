@@ -74,7 +74,7 @@ function clean(value: string | null | undefined) {
 export function safeSingleLine(value: string | null | undefined, maxLength = 60): string {
   return (value ?? "")
     .normalize("NFKC")
-    .replace(/[^\p{L}\p{N} .,'&()@-]+/gu, " ")
+    .replace(/[^\p{L}\p{N}\p{M} .,'&()@-]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength)

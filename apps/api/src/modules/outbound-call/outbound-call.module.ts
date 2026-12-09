@@ -12,6 +12,7 @@ import { VoiceWebhookUrlService } from "../voice/voice-webhook-url.service";
 import { OutboundCallController } from "./outbound-call.controller";
 import { OutboundCallProvider } from "./outbound-call.provider";
 import { OutboundCallService } from "./outbound-call.service";
+import { OutboundStartLockService } from "./outbound-start-lock.service";
 import { TwilioOutboundCallProvider } from "./twilio-outbound-call.provider";
 
 @Module({
@@ -29,10 +30,11 @@ import { TwilioOutboundCallProvider } from "./twilio-outbound-call.provider";
   controllers: [OutboundCallController],
   providers: [
     OutboundCallService,
+    OutboundStartLockService,
     VoiceWebhookUrlService,
     TwilioOutboundCallProvider,
     { provide: OutboundCallProvider, useExisting: TwilioOutboundCallProvider },
   ],
-  exports: [OutboundCallService],
+  exports: [OutboundCallService, OutboundStartLockService],
 })
 export class OutboundCallModule {}

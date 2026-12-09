@@ -121,6 +121,26 @@ describe("CampaignService", () => {
     expect(outbound.create).not.toHaveBeenCalled();
   });
 
+  it("takes the shared start claim around the live-call check and the call, and releases it", async () => {
+    const release = jest.fn(async () => undefined);
+    const lock = { tryAcquire: jest.fn(async () => release) };
+    const locked = new CampaignService(prisma as never, targets as never, gates as never, outbound as never, usage as never, timeline as never, analytics as never, lock as never);
+    prisma.campaignTarget.findMany.mockResolvedValue([]);
+    prisma.campaign.findFirst.mockResolvedValue(campaign());
+    prisma.campaignTarget.updateMany.mockResolvedValue({ count: 1 });
+    prisma.campaignTarget.update.mockResolvedValue({});
+    prisma.campaign.update.mockResolvedValue(campaign({ callsCreated: 1 }));
+    outbound.create.mockResolvedValue({ id: "outbound-1" });
+    await locked.dispatchNext("org-1", "campaign-1");
+    expect(lock.tryAcquire).toHaveBeenCalledWith("org-1");
+    expect(release).toHaveBeenCalledTimes(1);
+
+    lock.tryAcquire.mockResolvedValueOnce(null as never);
+    outbound.create.mockClear();
+    expect(await locked.dispatchNext("org-1", "campaign-1")).toEqual({ dispatched: false, reason: "ORGANIZATION_ACTIVE_CALL" });
+    expect(outbound.create).not.toHaveBeenCalled();
+  });
+
   it("cancels pending targets without crossing tenant boundaries", async () => {
     prisma.campaign.findFirst.mockResolvedValue(campaign());
     prisma.campaignTarget.updateMany.mockResolvedValue({ count: 1 });

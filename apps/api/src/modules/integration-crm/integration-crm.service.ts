@@ -1,13 +1,13 @@
-import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, HttpException, Injectable, InternalServerErrorException, Logger } from "@nestjs/common";
 import type { OutboundCallStatus, Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
-import { RedisService } from "../../redis/redis.service";
 import { FeatureGateService } from "../billing/feature-gate.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { DoNotCallService } from "../do-not-call/do-not-call.service";
 import { CrmCallBodyService } from "../integration-webhook/crm-call-body.service";
 import { IntegrationEventService } from "../integration-webhook/integration-event.service";
 import { OutboundCallService } from "../outbound-call/outbound-call.service";
+import { OutboundStartLockService } from "../outbound-call/outbound-start-lock.service";
 import { StorageService } from "../storage/storage.service";
 import { isTerminalOutboundStatus } from "../outbound-call/outbound-call.types";
 import { isInsideHardWindow } from "./calling-hours";
@@ -16,7 +16,6 @@ import type { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 
 /** A call that has shown no sign of life for this long no longer blocks the organisation. */
 const STALE_ACTIVE_CALL_MS = 60 * 60 * 1000;
-const START_LOCK_TTL_SECONDS = 30;
 const START_LOCK_WAIT_MS = 4000;
 const START_LOCK_POLL_MS = 75;
 const ACTIVE_STATUSES: OutboundCallStatus[] = ["PENDING", "SCHEDULED", "DIALING", "RINGING", "IN_PROGRESS"];
@@ -31,7 +30,7 @@ export class IntegrationCrmService {
     private readonly customers: CustomerResolverService,
     private readonly doNotCall: DoNotCallService,
     private readonly gates: FeatureGateService,
-    private readonly redis: RedisService,
+    private readonly startLock: OutboundStartLockService,
     private readonly bodies: CrmCallBodyService,
     private readonly events: IntegrationEventService,
     private readonly storage: StorageService,
@@ -77,7 +76,7 @@ export class IntegrationCrmService {
       throw new CrmError("USAGE_LIMIT", "The voice usage limit for this organization has been reached.");
     }
 
-    let release = await this.acquireStartLock(scope.organizationId);
+    let release = await this.startLock.tryAcquire(scope.organizationId);
     const waitUntil = Date.now() + START_LOCK_WAIT_MS;
     while (!release) {
       // Another request is starting a call. If it is the same request, answer with its call.
@@ -87,7 +86,7 @@ export class IntegrationCrmService {
         throw new CrmError("BUSY", "Another call is being started for this organization. Try again shortly.");
       }
       await new Promise((resolve) => setTimeout(resolve, START_LOCK_POLL_MS));
-      release = await this.acquireStartLock(scope.organizationId);
+      release = await this.startLock.tryAcquire(scope.organizationId);
     }
     try {
       // The key may have been used while this request waited for the lock.
@@ -132,6 +131,19 @@ export class IntegrationCrmService {
         }
         throw error;
       }
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      // A lost race on a unique key: answer with the call that won. Never show database error text.
+      if ((error as { code?: string }).code === "P2002") {
+        const raced = await this.findByIdempotencyKey(scope.organizationId, input.idempotencyKey);
+        if (raced) return replayOf(raced, input);
+        throw new CrmError("BUSY", "Another call is being started for this organization. Try again shortly.");
+      }
+      if (/^P\d{4}$/.test(String((error as { code?: string }).code ?? "")) || /^PrismaClient/.test(error instanceof Error ? error.name : "")) {
+        this.logger.error(`Could not start CRM call: ${(error as Error).name}`);
+        throw new InternalServerErrorException("The call could not be started. Try again shortly.");
+      }
+      throw error;
     } finally {
       await release();
     }
@@ -260,22 +272,6 @@ export class IntegrationCrmService {
       select: { id: true },
     });
     return Boolean(live);
-  }
-
-  /** Serialises start requests per organisation so two requests cannot both pass the BUSY check. */
-  private async acquireStartLock(organizationId: string): Promise<(() => Promise<void>) | null> {
-    if (!this.redis.isAvailable) return async () => undefined;
-    const key = `crm-call:start-lock:${organizationId}`;
-    const token = `${process.pid}:${Date.now()}:${Math.random()}`;
-    const acquired = await this.redis.cache.set(key, token, "EX", START_LOCK_TTL_SECONDS, "NX");
-    if (acquired !== "OK") return null;
-    return async () => {
-      try {
-        if ((await this.redis.cache.get(key)) === token) await this.redis.cache.del(key);
-      } catch (error) {
-        this.logger.warn(`Could not release call start lock: ${error instanceof Error ? error.name : "error"}`);
-      }
-    };
   }
 }
 

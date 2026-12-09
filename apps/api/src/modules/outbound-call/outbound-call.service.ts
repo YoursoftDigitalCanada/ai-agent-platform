@@ -14,6 +14,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
+import { DoNotCallService } from "../do-not-call/do-not-call.service";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
 import { OutboundCallProvider } from "./outbound-call.provider";
@@ -42,6 +43,7 @@ export class OutboundCallService {
     @Optional() private readonly timeline?: CustomerTimelineService,
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly doNotCall?: DoNotCallService,
   ) {}
 
   async create(
@@ -81,6 +83,7 @@ export class OutboundCallService {
     if (!customer) throw new NotFoundException("Customer profile not found.");
     if (!customer.phone) throw new BadRequestException("Customer does not have a callable phone number.");
     if (!agent) throw new NotFoundException("Active AI agent not found.");
+    await this.doNotCall?.assertCallable(context.organizationId, customer.phone);
 
     const phoneNumber = input.phoneNumberId
       ? await this.prisma.phoneNumber.findFirst({
@@ -235,6 +238,7 @@ export class OutboundCallService {
     if (!execution.customerProfile.phone) {
       throw new BadRequestException("Customer does not have a callable phone number.");
     }
+    await this.doNotCall?.assertCallable(execution.organizationId, execution.customerProfile.phone);
 
     const lead = await this.findLead(execution);
     const agentId =

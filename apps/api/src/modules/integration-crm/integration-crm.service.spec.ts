@@ -269,6 +269,27 @@ describe("IntegrationCrmService.startCall", () => {
   });
 });
 
+describe("IntegrationCrmService.addDoNotCall", () => {
+  it("adds the numbers inside the key's organisation with source INTEGRATION", async () => {
+    const { service, doNotCall } = setup();
+    (doNotCall as Record<string, unknown>).addMany = jest.fn(async () => ({ added: 2, alreadyListed: 1 }));
+
+    const result = await service.addDoNotCall(ORG_A, { numbers: ["+14165550123", "+14165550124"], phone: "+14165550125" });
+
+    expect((doNotCall as unknown as { addMany: jest.Mock }).addMany).toHaveBeenCalledWith(
+      ORG_A,
+      ["+14165550123", "+14165550124", "+14165550125"],
+      expect.objectContaining({ source: "INTEGRATION" }),
+    );
+    expect(result).toEqual({ added: 2, alreadyListed: 1, total: 3 });
+  });
+
+  it("rejects an empty request", async () => {
+    const { service } = setup();
+    await expect(service.addDoNotCall(ORG_A, {})).rejects.toThrow("Provide numbers");
+  });
+});
+
 describe("IntegrationCrmService tenant isolation", () => {
   it("only returns and cancels calls of the key's own organisation that were placed by an integration", async () => {
     const { service, calls, outboundCalls } = setup();

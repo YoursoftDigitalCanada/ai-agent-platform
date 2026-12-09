@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import type { OutboundCallStatus, Prisma } from "../../../generated/prisma";
 import { PrismaService } from "../../database/prisma.service";
 import { RedisService } from "../../redis/redis.service";
@@ -10,7 +10,7 @@ import { isTerminalOutboundStatus } from "../outbound-call/outbound-call.types";
 import { isInsideHardWindow } from "./calling-hours";
 import { presentCrmCall } from "./crm-call.presenter";
 import { CrmError } from "./crm-errors";
-import type { StartCrmCallDto } from "./dto/start-call.dto";
+import type { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 
 /** A call that has shown no sign of life for this long no longer blocks the organisation. */
 const STALE_ACTIVE_CALL_MS = 60 * 60 * 1000;
@@ -127,6 +127,16 @@ export class IntegrationCrmService {
     }
     await this.outboundCalls.cancel({ organizationId }, id);
     return presentCrmCall(await this.requireCrmCall(organizationId, id));
+  }
+
+  async addDoNotCall(organizationId: string, input: AddDoNotCallDto) {
+    const numbers = [...(input.numbers ?? []), ...(input.phone ? [input.phone] : [])];
+    if (!numbers.length) throw new BadRequestException("Provide numbers (or phone).");
+    const result = await this.doNotCall.addMany(organizationId, numbers, {
+      reason: input.reason ?? "Added by the CRM.",
+      source: "INTEGRATION",
+    });
+    return { ...result, total: result.added + result.alreadyListed };
   }
 
   async health(organizationId: string) {

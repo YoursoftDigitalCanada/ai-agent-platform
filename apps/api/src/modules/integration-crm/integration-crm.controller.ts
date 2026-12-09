@@ -6,11 +6,12 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { IntegrationKeyGuard, type IntegrationRequest } from "../../common/guards/integration-key.guard";
-import { StartCrmCallDto } from "./dto/start-call.dto";
+import { AddDoNotCallDto, StartCrmCallDto } from "./dto/start-call.dto";
 import { IntegrationCrmService } from "./integration-crm.service";
 
 /** Server-to-server routes for the Sales CRM. Every route is behind an integration key. */
@@ -28,6 +29,12 @@ export class IntegrationCrmController {
   @HttpCode(200)
   startCall(@Req() request: IntegrationRequest, @Body() body: StartCrmCallDto) {
     return this.crm.startCall(scopeOf(request), body);
+  }
+
+  @Put("do-not-call")
+  @HttpCode(200)
+  addDoNotCall(@Req() request: IntegrationRequest, @Body() body: AddDoNotCallDto) {
+    return this.crm.addDoNotCall(scopeOf(request).organizationId, body);
   }
 
   @Get("calls/:id")

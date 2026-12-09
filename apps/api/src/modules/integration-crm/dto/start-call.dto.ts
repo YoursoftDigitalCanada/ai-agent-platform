@@ -162,3 +162,22 @@ export class StartCrmCallDto {
   @Type(() => CrmCallContextDto)
   context!: CrmCallContextDto;
 }
+
+export class AddDoNotCallDto {
+  /** One or more E.164 numbers. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @Matches(/^\+[1-9]\d{7,14}$/, { each: true, message: "each number must be E.164, for example +14165550123" })
+  numbers?: string[];
+
+  /** Shorthand for a single number. */
+  @IsOptional()
+  @Matches(/^\+[1-9]\d{7,14}$/, { message: "phone must be E.164, for example +14165550123" })
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}

@@ -5,6 +5,7 @@ import { RedisService } from "../../redis/redis.service";
 import { AnalyticsService } from "../analytics/analytics.service";
 import { CustomerResolverService } from "../customer/customer-resolver.service";
 import { CustomerTimelineService } from "../customer-timeline/customer-timeline.service";
+import { DoNotCallService } from "../do-not-call/do-not-call.service";
 import { OpenAiProvider } from "../openai/openai.provider";
 import type { TenantContext } from "../tenant/tenant.service";
 import { UsageService } from "../usage/usage.service";
@@ -41,6 +42,7 @@ export class CallSummaryService {
     @Optional() private readonly usage?: UsageService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly customerMemory?: CustomerMemoryContextService,
+    @Optional() private readonly doNotCall?: DoNotCallService,
   ) {}
 
   async generateForTranscript(input: { organizationId: string; transcriptId: string }) {
@@ -104,6 +106,14 @@ export class CallSummaryService {
       estimatedCostMicros,
       generatedAt,
     });
+
+    if (salesResult?.salesOutcome === "DO_NOT_CALL") {
+      // The lead asked not to be called again: block the number for every outbound path.
+      await this.doNotCall?.addMany(input.organizationId, [context.call.callerNumber], {
+        reason: "Asked not to be called during an AI sales call.",
+        source: "AI_CALL",
+      });
+    }
 
     await Promise.all([
       this.invalidate(input.organizationId, summary.id, context.callId, customer.id),

@@ -211,6 +211,32 @@ describe("CallSummaryService", () => {
       );
     });
 
+    it("adds the number to the do-not-call list when the lead asked to stop, and only then", async () => {
+      const doNotCall = { addMany: jest.fn().mockResolvedValue({ added: 1, alreadyListed: 0 }) };
+      const withList = new CallSummaryService(
+        repository as never,
+        ai as never,
+        customers as never,
+        redis as never,
+        config as never,
+        timeline as never,
+        usage as never,
+        analytics as never,
+        undefined,
+        doNotCall as never,
+      );
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Please stop calling me."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "DO_NOT_CALL" }));
+      await withList.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+      expect(doNotCall.addMany).toHaveBeenCalledWith("org-1", ["+14165550100"], expect.objectContaining({ source: "AI_CALL" }));
+
+      doNotCall.addMany.mockClear();
+      repository.transcriptContext.mockResolvedValue(transcriptFor(crmCall, "[00:00:04] USER: Not interested, thanks."));
+      ai.generateResponse.mockResolvedValue(modelJson({ salesOutcome: "NOT_INTERESTED" }));
+      await withList.generateForTranscript({ organizationId: "org-1", transcriptId: "transcript-1" });
+      expect(doNotCall.addMany).not.toHaveBeenCalled();
+    });
+
     it("leaves other calls exactly as before: no sales fields, no sales instructions", async () => {
       repository.transcriptContext.mockResolvedValue(
         transcriptFor({ outboundCall: { metadata: { source: "CAMPAIGN" } } }, "[00:00:04] USER: Stop calling me."),

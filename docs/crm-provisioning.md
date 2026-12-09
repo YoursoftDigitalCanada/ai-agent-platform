@@ -14,13 +14,18 @@ platform Twilio account), optional `CRM_PROVISIONING_RATE_LIMIT_PER_MINUTE`. Rea
 |---|---|
 | `PUT /tenants/:externalTenantId` | Find or create the organisation, one active agent and one active "Sales CRM" client. Idempotent. Body: `businessName`, `timezone` (IANA), `country?` (CA or IN), `language?` (en, fr, hi), `webhookUrl`, `ownerEmail?` (accepted and ignored, never stored), `agent: { name?, voice?, language?, greetingBusinessName }`, `rotate?`. Names (`businessName`, `agent.name`, `agent.greetingBusinessName`) are flattened to one safe line (line breaks, control, bidi and zero-width characters become spaces; letters, combining marks, digits, punctuation stay); a name with a NUL byte or nothing left is a 400 and nothing is created. An omitted optional field changes nothing on a repeat call. If the agent's prompt is still exactly the generated one, a changed `greetingBusinessName` regenerates it; an edited prompt is never touched. Returns `{ organizationId, agentId, apiKey, webhookSecret, readiness }`; the two secrets are non-null only when the client was just created or `rotate` is true. |
 | `GET /tenants/:externalTenantId` | Readiness only. `canPlaceCalls` is the same decision as the call endpoint (organisation ACTIVE or TRIAL_EXPIRED, the usage gate, an active agent and number, an active connection); each false has a sentence in `problems`. |
-| `PUT /tenants/:externalTenantId/phone-number` | Gives the organisation one outbound number from the allow-list. Body: `{ phoneNumber? }`. |
+| `PUT /tenants/:externalTenantId/phone-number` | Pool route, kept as is: gives the organisation one outbound number from the platform account's allow-list (`CRM_PROVISIONING_NUMBER_ALLOWLIST`, empty by default, so the route answers `NO_PHONE_NUMBERS_CONFIGURED` until set). Body: `{ phoneNumber? }`. Refused with `OWN_TWILIO_IN_USE` 409 for an organisation that connected its own Twilio account. |
+| `PUT /tenants/:externalTenantId/twilio` | Connect the business's own Twilio account and number (see below). |
+| `DELETE /tenants/:externalTenantId/twilio` | Disconnect it and put the number's webhooks back (see below). |
+| `POST /tenants/:externalTenantId/test-call` | One short test call from the business's own number (see below). |
 | `DELETE /tenants/:externalTenantId/connection` | Revokes the client. Organisation, agent, number and data stay. |
 
 Errors carry a stable `code`: `UNAUTHORIZED` 401, `RATE_LIMITED` 429, `TENANT_NOT_FOUND` 404, `ORGANIZATION_DELETED` 409,
 `AGENT_MISSING` 409, `PLAN_LIMIT` 402, `NO_PHONE_NUMBERS_CONFIGURED` 409, `NO_PHONE_NUMBER_AVAILABLE` 409,
 `PHONE_NUMBER_NOT_ALLOWED` 403, `PHONE_NUMBER_UNAVAILABLE` 409, `PHONE_NUMBER_NOT_ON_ACCOUNT` 422,
-`PHONE_NUMBER_NOT_VOICE_CAPABLE` 422, `PHONE_NUMBER_ALREADY_ASSIGNED` 409, `TELEPHONY_UNAVAILABLE` 503. Body validation errors are plain 400s.
+`PHONE_NUMBER_NOT_VOICE_CAPABLE` 422, `PHONE_NUMBER_ALREADY_ASSIGNED` 409, `TELEPHONY_UNAVAILABLE` 503, and for own-Twilio:
+`TWILIO_CREDENTIALS_INVALID` 422, `TWILIO_ACCOUNT_PROBLEM` 422, `TWILIO_NOT_CONNECTED` 409, `OWN_TWILIO_IN_USE` 409, `NO_PHONE_NUMBER` 422,
+`DO_NOT_CALL` 409, `OUTSIDE_CALLING_HOURS` 422, `BUSY` 429, `USAGE_LIMIT` 402, `TEST_CALL_LIMIT` 429. Body validation errors are plain 400s.
 
 `externalTenantId` may be up to 128 characters (the routes are wildcard routes split in code, so the router's 100-character parameter limit does not apply). The number in answers is masked to the country code and last four digits (`+91******3210`).
 
@@ -30,27 +35,65 @@ organisation). No route accepts a platform organisation id. Numbers already owne
 New organisations get the platform's normal sign-up defaults: plan STARTER on a 14-day trial (500 voice minutes, 1 agent,
 1 phone number, 100 campaign targets); after the trial ends the usage gate answers 402 USAGE_LIMIT until a subscription exists.
 
-## Caller numbers: what the platform does today
+## Caller numbers: two ways
 
-There is one global Twilio account (`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` or API key, from the environment). An
-organisation gets a caller number through `POST /phone-numbers/sync` (imports every number on that account), the number marketplace
-(buys one), a port request, or a verified external number. Each becomes a `PhoneNumber` row (`status ACTIVE`, optional `agentId`).
-The CRM call endpoint uses an ACTIVE number of the organisation that is the agent's or unassigned.
-The provisioning API therefore implements option (b): an allow-listed number from the platform account.
+1. Platform account (unchanged): one global Twilio account (`TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` or API key, from the environment). An
+   organisation gets a caller number through the allow-listed pool route above, `POST /phone-numbers/sync`, the number marketplace, a port request, or a verified external number.
+   An organisation without its own credentials behaves exactly as before (these `PhoneNumber` rows have `twilioAccountSid` null).
+2. The business's own Twilio account (option a, built): the business owner enters their Account SID, Auth Token and number in the CRM settings; the CRM calls `PUT /tenants/:id/twilio`.
+   From then on every Twilio voice path of that organisation uses that account and nothing falls back to the platform account.
 
-### What per-organisation Twilio credentials (option a) would need
+### `PUT /tenants/:externalTenantId/twilio`
 
-Not built: the global account is assumed in every Twilio path. It would take
+Body: `{ accountSid: "AC" + 32 hex, authToken: 16-64 letters/digits, phoneNumber: E.164 }`. Runs under the tenant lock, is idempotent, and saves nothing until every check passed:
 
-1. Schema: encrypted auth token (and API key pair) on `TwilioConnection`, a link from `PhoneNumber` to its connection.
-2. `TwilioService` and `TwilioProvider` (`modules/twilio`, `modules/telephony/providers`) become per-call: resolve credentials from the organisation or the
-   number being used, for `startOutboundCall`, `cancel/complete`, `getCall`, `getRecording` (recording download), numbers, SMS (`modules/communication/twilio-sms.provider.ts`) and verification calls.
-3. Webhook signature validation (`modules/voice/twilio-webhook.guard.ts`, `TwilioSignatureService`, `modules/communication/delivery-webhook.service.ts`, `modules/outbound-call/outbound-call.controller.ts`):
-   find the organisation from the called number or the `AccountSid` form field first, then validate with that account's token (never choose the token from unsigned data without checking the signature against it).
-4. Media stream (`modules/media-stream/media-stream.gateway.ts`): the websocket start event must carry or resolve the account for recording and call control.
-5. Verification at connect time: fetch the account and the number from Twilio with the supplied credentials, check the number belongs to it and is voice capable, and
-   set the number's voice and status webhooks to the platform URLs on the customer's account.
-6. Tests with mocked HTTP for every path above, plus a migration path so existing numbers keep using the global account.
+1. Fetch the account with the supplied credentials (account must be `active`), then look up the number on that account by exact value (all result pages are followed inside that account's number list, at most 20 pages; anything unexpected fails closed).
+2. The number must be on the account, voice capable and not attached to a SIP trunk, and must not belong to another organisation of this platform (checked only after the owner proved they own it).
+3. Plan capacity for the net number change.
+4. Remember the number's previous voice and status webhook settings (not overwritten when they already are ours, so repeating the call keeps the original values), set the voice and status webhooks to the platform URLs on the owner's account (only voice and status settings of that one number; SMS settings and other numbers are never touched), store the credentials, assign the number to the organisation and its agent.
+5. Replacing the number or the credentials is allowed: the old number's webhooks are restored with the old credentials and its assignment is removed (`previousCleanup` in the answer: `restored`, `failed` or null).
+
+Answer 200: `{ organizationId, connected: true, twilioAccountSid: "AC...1234", outboundNumber: "+1******1234", previousCleanup, readiness }`. The token is never returned.
+Errors: `TWILIO_CREDENTIALS_INVALID` 422 (bad SID/token pair), `TWILIO_ACCOUNT_PROBLEM` 422 (account suspended or closed), `PHONE_NUMBER_NOT_ON_ACCOUNT` 422, `PHONE_NUMBER_NOT_VOICE_CAPABLE` 422, `PHONE_NUMBER_UNAVAILABLE` 409 (used by another organisation), `PLAN_LIMIT` 402, `TELEPHONY_UNAVAILABLE` 503 ("could not verify, try again", nothing saved), `AGENT_MISSING` 409.
+
+### `DELETE /tenants/:externalTenantId/twilio`
+
+Restores the number's previous voice and status webhooks on the owner's account, detaches the number (the row is soft-deleted and stays reserved to this organisation, because call history references it), deletes the credentials. Answer: `{ organizationId, disconnected, webhooksRestored, readiness }`. If Twilio cannot be reached the call answers `TELEPHONY_UNAVAILABLE` 503 and changes nothing (try again). If the account itself no longer allows the change (credentials revoked, number released) the disconnect still completes with `webhooksRestored: false`. Without credentials it answers `disconnected: false` (idempotent). Afterwards calls stop with a readiness problem (no number) and nothing is sent to Twilio.
+
+### `POST /tenants/:externalTenantId/test-call`
+
+Body: `{ to: E.164 }`. Places one short call from the business's own number; the agent says it is a test call from the business's AI assistant and hangs up. Same checks as a real call: do-not-call, calling hours (08:00-20:00 in the business timezone, `OUTSIDE_CALLING_HOURS`), one live call per organisation (`BUSY` 429), usage gate (`USAGE_LIMIT`), at most 5 per hour per organisation (`TEST_CALL_LIMIT` 429, counted atomically under the start lock). Needs connected credentials (`TWILIO_NOT_CONNECTED` 409) and a healthy account (`TWILIO_ACCOUNT_PROBLEM`). Answer: `{ callId, status }`. The call is marked `metadata.testCall`, has no CRM client, so no CRM webhook and no sales outcome follow.
+
+### Readiness fields
+
+`GET /tenants/:id` readiness gains `usesOwnTwilio` (bool), `twilioAccountSid` (masked, `AC...1234`, or null), `twilioStatus` (`NOT_CONNECTED`, `ACTIVE`, `PROBLEM`) and `twilioLastError` (one line, no tokens or SIDs, or null). `PROBLEM` adds a sentence to `problems` and makes `canPlaceCalls` false.
+
+### Account problems
+
+When Twilio refuses the business's own account for an account-level reason (authentication failed 20003, account not active 20005, insufficient funds / payment required, caller number no longer on the account) the call start answers `TWILIO_ACCOUNT_PROBLEM` (HTTP 422, cleaned one-line message) instead of a platform outage, the credential is marked `PROBLEM`, and later calls answer the same code immediately without contacting Twilio. Campaigns pause (the contact's attempt is given back), automations do not retry. Recovery: the owner fixes the account and calls `PUT /twilio` again (it re-verifies and clears the problem). Twilio outages (5xx, 429, network) stay `TELEPHONY_UNAVAILABLE`/503 and never mark the account.
+
+### How each Twilio path picks its account
+
+| Path | Behaviour |
+|---|---|
+| REST calls (`TwilioService`) | The platform instance reads the environment exactly as before. `scoped(credentials)` makes an instance fixed to one organisation's credentials that never reads the platform account. |
+| Provider choice (`TelephonyProviderFactory.forOrganization`) | Own credentials: Twilio provider bound to them (any country). Otherwise the old country/provider rules. Used by outbound calls, SMS, verification, number set-up, the realtime hang-up, cancel and voicemail. |
+| Outbound calls (CRM, campaign, automation, manual, test) | Refuse while the credential is `PROBLEM`; pick only numbers whose `twilioAccountSid` is the organisation's account (platform organisations only numbers with null); a from-number of another organisation is refused. |
+| Webhooks (voice, outbound status, SMS status and inbound) | `TwilioWebhookAuthService`: the owner is found from the call SID (else message SID, else the number); an owner with own credentials needs `AccountSid` equal to its account and is validated with its token only; otherwise the platform token validates and any `AccountSid` that belongs to an organisation credential is rejected. The platform token never validates a request claiming an organisation's account and the reverse. The status callback only updates calls of the organisation that signed it. |
+| Media stream | `<Stream url>` for an own-Twilio call ends in `/ws/twilio-media/<credentialId>` (Twilio does not allow query strings there); the handshake signature is validated with that credential's token, and on the `start` event the call's owner must match the credential (`assertStreamOwner`), a platform-signed stream is refused for an own-Twilio call and the reverse. |
+| Recordings | The platform records from the media stream into its own storage; no code downloads recordings from Twilio. The only Twilio recording call (`getRecording`) is unused, and a scoped client uses only its own credentials. |
+| Pool/marketplace/sync/port | Refused for organisations with own credentials (`OWN_TWILIO_IN_USE`/409), so they cannot mix accounts. |
+
+### Environment and secrets
+
+No new environment variables. Auth tokens (and optional API key secrets) are encrypted at rest with the existing `PortEncryptionService` (AES-256-GCM, key from `PORTING_ENCRYPTION_KEY`, else derived from the JWT access secret), never logged, never in responses, audit events or error messages; SIDs are masked (`AC...1234`) everywhere they are shown. Set `PORTING_ENCRYPTION_KEY` in production so rotating the JWT secret does not make stored tokens unreadable.
+
+### Known limits and what needs a real Twilio account to confirm
+
+- A detached number stays reserved to its organisation (its row is soft-deleted); another organisation cannot claim it on this platform.
+- A `PROBLEM` credential only recovers through a new `PUT /twilio`.
+- The SMS webhook of the owner's number is left alone (SMS replies on that number are not routed by this feature).
+- Not verified against live Twilio (all tests use a mocked Twilio): that a path-bearing `<Stream url>` is signed by Twilio over the full path; status callbacks for inbound calls on a number-level `StatusCallback`; the exact error code set for insufficient funds and released numbers (classification also keys on HTTP 401/402/403 and message text); behaviour of numbers attached to a Voice Application (the application sid is restored on disconnect); real pagination of large accounts.
 
 ## Fresh installation: migration finding
 

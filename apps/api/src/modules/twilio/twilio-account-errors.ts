@@ -38,6 +38,7 @@ export function cleanTwilioText(text: string | null | undefined, max = 300): str
   return (text ?? "")
     .replace(/\b(AC|SK|PN|CA|MM|SM|RE|AP|QU|TK)[0-9a-fA-F]{32}\b/g, (sid) => maskSid(sid) ?? "")
     .replace(/\b[0-9a-fA-F]{32}\b/g, "[redacted]")
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()

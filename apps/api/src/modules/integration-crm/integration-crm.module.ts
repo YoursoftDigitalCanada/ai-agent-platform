@@ -6,11 +6,12 @@ import { IntegrationClientModule } from "../integration-client/integration-clien
 import { IntegrationWebhookModule } from "../integration-webhook/integration-webhook.module";
 import { OutboundCallModule } from "../outbound-call/outbound-call.module";
 import { StorageModule } from "../storage/storage.module";
+import { TwilioModule } from "../twilio/twilio.module";
 import { IntegrationCrmController } from "./integration-crm.controller";
 import { IntegrationCrmService } from "./integration-crm.service";
 
 @Module({
-  imports: [IntegrationClientModule, OutboundCallModule, CustomerModule, DoNotCallModule, BillingModule, IntegrationWebhookModule, StorageModule],
+  imports: [IntegrationClientModule, OutboundCallModule, CustomerModule, DoNotCallModule, BillingModule, IntegrationWebhookModule, StorageModule, TwilioModule],
   controllers: [IntegrationCrmController],
   providers: [IntegrationCrmService],
 })

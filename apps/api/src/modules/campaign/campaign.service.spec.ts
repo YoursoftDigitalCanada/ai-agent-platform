@@ -1,3 +1,4 @@
+import { TwilioAccountProblemError } from "../twilio/twilio-account-errors";
 import { CampaignService } from "./campaign.service";
 
 describe("CampaignService", () => {
@@ -107,6 +108,24 @@ describe("CampaignService", () => {
       expect.objectContaining({ source: "CAMPAIGN", campaignTargetId: "target-1" }),
     );
     expect(result).toEqual({ dispatched: true, targetId: "target-1", outboundCallId: "outbound-1" });
+  });
+
+  it("gives the attempt back and pauses the campaign when the business's Twilio account is the problem", async () => {
+    prisma.campaignTarget.findMany.mockResolvedValue([]);
+    prisma.campaign.findFirst.mockResolvedValue(campaign());
+    prisma.campaignTarget.updateMany.mockResolvedValue({ count: 1 });
+    prisma.campaignTarget.update.mockResolvedValue({});
+    prisma.campaign.update.mockResolvedValue({});
+    outbound.create.mockRejectedValue(new TwilioAccountProblemError("The Twilio account is not active."));
+
+    const result = await service.dispatchNext("org-1", "campaign-1");
+
+    expect(result).toEqual({ dispatched: false, reason: "TWILIO_ACCOUNT_PROBLEM" });
+    expect(outbound.create).toHaveBeenCalledTimes(1);
+    expect(prisma.campaignTarget.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "PENDING", attemptCount: 0 }) }),
+    );
+    expect(prisma.campaign.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "PAUSED" } }));
   });
 
   it("does not dial while any other outbound call of the organisation is live", async () => {

@@ -1,0 +1,159 @@
+import { TwilioService } from "./twilio.service";
+import type { TwilioCredentials } from "./twilio-credential.service";
+
+const PLATFORM_SID = `AC${"9".repeat(32)}`;
+const OWN_SID = `AC${"1".repeat(32)}`;
+
+describe("TwilioService with a business's own account", () => {
+  const config = {
+    get: jest.fn((key: string) => ({ "twilio.accountSid": PLATFORM_SID, "twilio.authToken": "platform-token", "twilio.apiKey": "", "twilio.apiSecret": "" })[key]),
+  };
+  const markProblem = jest.fn();
+  const credentials = { markProblem } as never;
+  const service = new TwilioService(config as never, credentials);
+  const own: TwilioCredentials = {
+    source: "ORGANIZATION",
+    organizationId: "org-1",
+    credentialId: "cred-1",
+    accountSid: OWN_SID,
+    authToken: "own-token",
+    username: OWN_SID,
+    secret: "own-token",
+  };
+  const basic = (user: string, secret: string) => `Basic ${Buffer.from(`${user}:${secret}`).toString("base64")}`;
+  const ok = (json: unknown) => ({ ok: true, status: 200, json: async () => json }) as Response;
+  const fail = (status: number, body: unknown) => ({ ok: false, status, json: async () => body }) as Response;
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    markProblem.mockReset();
+  });
+
+  it("places a call with the business's account SID in the path and its credentials, never the platform's", async () => {
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ sid: "CA1", status: "queued" }));
+    await service.scoped(own).startOutboundCall({ to: "+14155550100", from: "+14165550001", voiceUrl: "https://x/voice", statusCallbackUrl: "https://x/status" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.twilio.com/2010-04-01/Accounts/${OWN_SID}/Calls.json`);
+    expect((init?.headers as Record<string, string>).Authorization).toBe(basic(OWN_SID, "own-token"));
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(PLATFORM_SID);
+  });
+
+  it("keeps the platform account exactly as before", async () => {
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ sid: "CA1", status: "queued" }));
+    await service.startOutboundCall({ to: "+14155550100", from: "+14165550001", voiceUrl: "https://x/voice", statusCallbackUrl: "https://x/status" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://api.twilio.com/2010-04-01/Accounts/${PLATFORM_SID}/Calls.json`);
+    expect((init?.headers as Record<string, string>).Authorization).toBe(basic(PLATFORM_SID, "platform-token"));
+  });
+
+  it("uses an API key pair for REST when the credentials carry one", async () => {
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ sid: OWN_SID, status: "active" }));
+    await service.scoped({ ...own, username: `SK${"3".repeat(32)}`, secret: "api-secret" }).validateConnection();
+    expect((fetchMock.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBe(basic(`SK${"3".repeat(32)}`, "api-secret"));
+  });
+
+  it("answers an account-level refusal with the distinct account-problem error and records it for that account only", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(fail(401, { code: 20003, message: "Authenticate" }));
+    await expect(service.scoped(own).completeCall("CA1")).rejects.toMatchObject({ code: "TWILIO_ACCOUNT_PROBLEM", status: 422, twilioCode: 20003 });
+    expect(markProblem).toHaveBeenCalledWith("org-1", OWN_SID, expect.stringContaining("credentials"));
+  });
+
+  it("does not record a problem for credentials that are only being checked", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(fail(401, { code: 20003, message: "Authenticate" }));
+    await expect(service.scoped({ ...own, organizationId: null, credentialId: null }).validateConnection()).rejects.toMatchObject({ code: "TWILIO_ACCOUNT_PROBLEM" });
+    expect(markProblem).not.toHaveBeenCalled();
+  });
+
+  it("maps suspension, funds and a released caller number to account problems", async () => {
+    for (const [status, body] of [
+      [403, { code: 20005, message: "Account is not active" }],
+      [402, { message: "insufficient funds" }],
+      [400, { code: 21606, message: "The From phone number +1416 is not a valid, SMS-capable Twilio phone number" }],
+    ] as const) {
+      jest.spyOn(global, "fetch").mockResolvedValue(fail(status, body));
+      await expect(service.scoped(own).startOutboundCall({ to: "+1", from: "+1", voiceUrl: "u", statusCallbackUrl: "s" })).rejects.toMatchObject({ code: "TWILIO_ACCOUNT_PROBLEM" });
+    }
+  });
+
+  it("keeps a Twilio outage and a network failure separate from account problems and never records them", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(fail(503, { message: "down" }));
+    await expect(service.scoped(own).completeCall("CA1")).rejects.toMatchObject({ status: 503 });
+    jest.spyOn(global, "fetch").mockRejectedValue(new TypeError("fetch failed: ECONNRESET with detail"));
+    const error = await service.scoped(own).completeCall("CA1").catch((e: Error) => e);
+    expect(error).toMatchObject({ status: 503 });
+    expect((error as Error).message).not.toContain("ECONNRESET");
+    expect(markProblem).not.toHaveBeenCalled();
+  });
+
+  it("leaves the platform account's error text and status exactly as before", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(fail(401, { code: 20003, message: "Authenticate" }));
+    await expect(service.completeCall("CA1")).rejects.toMatchObject({ status: 400, message: "Twilio request failed (20003): Authenticate" });
+    expect(markProblem).not.toHaveBeenCalled();
+  });
+
+  describe("finding a number on the account", () => {
+    const record = (phone: string, extra: Record<string, unknown> = {}) => ({
+      sid: `PN${phone.slice(-4)}`,
+      phone_number: phone,
+      capabilities: { voice: true, sms: true, mms: false },
+      voice_url: "https://old.example/voice",
+      voice_method: "GET",
+      status_callback: "",
+      ...extra,
+    });
+
+    it("asks for the exact number and compares it exactly", async () => {
+      const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ incoming_phone_numbers: [record("+14165550100"), record("+14165550101")] }));
+      const found = await service.scoped(own).findIncomingNumber("+14165550101");
+      expect(found?.providerSid).toBe("PN0101");
+      expect(found?.config).toMatchObject({ voiceUrl: "https://old.example/voice", voiceMethod: "GET", statusCallback: null });
+      const url = String(fetchMock.mock.calls[0][0]);
+      expect(url).toContain(`/Accounts/${OWN_SID}/IncomingPhoneNumbers.json?`);
+      expect(url).toContain("PhoneNumber=%2B14165550101");
+    });
+
+    it("follows pagination inside the account's number list and finds the number on a later page", async () => {
+      const list = `/2010-04-01/Accounts/${OWN_SID}/IncomingPhoneNumbers.json`;
+      const fetchMock = jest
+        .spyOn(global, "fetch")
+        .mockResolvedValueOnce(ok({ incoming_phone_numbers: [record("+14165550100")], next_page_uri: `${list}?PageSize=50&Page=1&PageToken=abc` }))
+        .mockResolvedValueOnce(ok({ incoming_phone_numbers: [record("+14165550101")], next_page_uri: null }));
+      await expect(service.scoped(own).findIncomingNumber("+14165550101")).resolves.toMatchObject({ providerSid: "PN0101" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(String(fetchMock.mock.calls[1][0])).toBe(`https://api.twilio.com${list}?PageSize=50&Page=1&PageToken=abc`);
+    });
+
+    it("returns null when no page has the number", async () => {
+      jest.spyOn(global, "fetch").mockResolvedValue(ok({ incoming_phone_numbers: [record("+14165550100")], next_page_uri: null }));
+      await expect(service.scoped(own).findIncomingNumber("+14165550101")).resolves.toBeNull();
+    });
+
+    it("refuses a next page that points anywhere else (the credentials are never sent elsewhere)", async () => {
+      const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({ incoming_phone_numbers: [], next_page_uri: "https://evil.example/steal" }));
+      await expect(service.scoped(own).findIncomingNumber("+14165550101")).rejects.toMatchObject({ status: 503 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails closed instead of walking an endless list", async () => {
+      const list = `/2010-04-01/Accounts/${OWN_SID}/IncomingPhoneNumbers.json`;
+      jest.spyOn(global, "fetch").mockResolvedValue(ok({ incoming_phone_numbers: [], next_page_uri: `${list}?Page=1` }));
+      await expect(service.scoped(own).findIncomingNumber("+14165550101")).rejects.toMatchObject({ status: 503 });
+    });
+  });
+
+  it("sets only the voice and status webhooks on one number, and restores the previous values", async () => {
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(ok({}));
+    await service.scoped(own).setNumberVoiceConfig("PN1", { voiceUrl: "https://p/voice", statusCallback: "https://p/status" });
+    const set = fetchMock.mock.calls[0][1]?.body as URLSearchParams;
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`https://api.twilio.com/2010-04-01/Accounts/${OWN_SID}/IncomingPhoneNumbers/PN1.json`);
+    expect([...set.keys()].sort()).toEqual(["StatusCallback", "StatusCallbackMethod", "VoiceMethod", "VoiceUrl"]);
+
+    await service.scoped(own).restoreNumberVoiceConfig("PN1", { voiceUrl: "https://old/voice", voiceMethod: "GET", voiceApplicationSid: `AP${"1".repeat(32)}`, statusCallback: null, statusCallbackMethod: null });
+    const restore = fetchMock.mock.calls[1][1]?.body as URLSearchParams;
+    expect(restore.get("VoiceUrl")).toBe("https://old/voice");
+    expect(restore.get("VoiceMethod")).toBe("GET");
+    expect(restore.get("StatusCallback")).toBe("");
+    expect(restore.get("VoiceApplicationSid")).toBe(`AP${"1".repeat(32)}`);
+    expect(restore.has("SmsUrl")).toBe(false);
+  });
+});

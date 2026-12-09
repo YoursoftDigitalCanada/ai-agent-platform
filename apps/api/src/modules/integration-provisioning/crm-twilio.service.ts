@@ -86,7 +86,7 @@ export class CrmTwilioService {
     try {
       const account = await client.fetchAccount();
       stage = "number";
-      if (account.accountSid.toLowerCase() !== accountSid) {
+      if (`AC${account.accountSid.slice(2).toLowerCase()}` !== accountSid) {
         throw new ProvisioningError("TWILIO_CREDENTIALS_INVALID", "Twilio did not accept this Account SID with this Auth Token.");
       }
       if ((account.status ?? "active").toLowerCase() !== "active") {

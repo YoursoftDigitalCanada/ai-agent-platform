@@ -6,7 +6,7 @@ import {
   cleanTwilioText,
   TwilioAccountProblemError,
 } from "./twilio-account-errors";
-import type { TwilioCredentialService, TwilioCredentials } from "./twilio-credential.service";
+import { TwilioCredentialService, type TwilioCredentials } from "./twilio-credential.service";
 import type {
   AvailablePhoneNumber,
   AvailablePhoneNumberSearchInput,

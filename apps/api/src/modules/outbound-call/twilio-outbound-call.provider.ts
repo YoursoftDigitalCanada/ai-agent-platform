@@ -22,8 +22,8 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
       voiceUrl:
         provider.name === "EXOTEL"
           ? this.webhookUrls.mediaStreamUrl("EXOTEL")
-          : this.webhookUrls.voiceUrl("TWILIO"),
-      statusCallbackUrl: this.webhookUrls.outboundStatusUrl(provider.name),
+          : withCorrelation(this.webhookUrls.voiceUrl("TWILIO"), input.correlationId),
+      statusCallbackUrl: withCorrelation(this.webhookUrls.outboundStatusUrl(provider.name), provider.name === "EXOTEL" ? undefined : input.correlationId),
     });
   }
 
@@ -36,8 +36,8 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
       provider: number?.provider ?? "TWILIO",
       organizationCountry: number?.countryCode ?? number?.country ?? undefined,
     });
-    const finder = (provider as unknown as { findRecentCall?: (i: { from: string; to: string; since: Date }) => Promise<{ providerCallSid: string; status: string } | null> }).findRecentCall;
-    if (!finder) return null;
+    const finder = (provider as unknown as { findRecentCall?: (i: { from: string; to: string; since: Date }) => Promise<Array<{ providerCallSid: string; status: string }>> }).findRecentCall;
+    if (!finder) return [];
     return finder.call(provider, { from: input.from, to: input.to, since: input.since });
   }
 
@@ -89,4 +89,9 @@ export class TwilioOutboundCallProvider extends OutboundCallProvider {
       organizationCountry: outbound.phoneNumber ? (outbound.phoneNumber.countryCode ?? outbound.phoneNumber.country) : undefined,
     });
   }
+}
+
+/** The address Twilio is given: the correlation id is part of the URL it signs and calls back. */
+function withCorrelation(url: string, correlationId?: string): string {
+  return correlationId ? `${url}?oc=${encodeURIComponent(correlationId)}` : url;
 }

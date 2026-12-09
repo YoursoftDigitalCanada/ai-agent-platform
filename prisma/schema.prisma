@@ -1618,6 +1618,13 @@ model OutboundCall {
   externalLeadId        String?
   idempotencyKey        String?
   integrationClientId   String?
+  /// Put in the voice and status-callback URLs of the call, so a webhook finds exactly the call it belongs to.
+  correlationId         String?                @unique
+  /// The provider gave no readable answer to the call start: the call may exist and settles later.
+  unconfirmed           Boolean                @default(false)
+  unconfirmedAt         DateTime?
+  unconfirmedFrom       String?
+  unconfirmedTo         String?
   metadata              Json                   @default("{}")
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
@@ -1647,6 +1654,7 @@ model OutboundCall {
   @@index([providerCallSid])
   @@index([organizationId, status, scheduledAt])
   @@index([integrationClientId])
+  @@index([unconfirmed, unconfirmedAt])
   @@unique([organizationId, idempotencyKey])
   @@map("outbound_calls")
 }

@@ -41,6 +41,7 @@ function setup() {
           if (where.idempotencyKey !== undefined) return call.idempotencyKey === where.idempotencyKey;
           if (where.id !== undefined && call.id !== where.id) return false;
           if (where.integrationClientId && !call.integrationClientId) return false;
+          if (where.unconfirmed === true) return call.unconfirmed === true && call.customerProfileId === where.customerProfileId;
           if (where.status) return where.status.in.includes(call.status) && call.createdAt > where.createdAt.gt;
           return true;
         }) ?? null,

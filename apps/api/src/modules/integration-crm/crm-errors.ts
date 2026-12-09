@@ -10,7 +10,8 @@ export type CrmErrorCode =
   | "CALL_NOT_FOUND"
   | "CALL_FINISHED"
   | "RECORDING_NOT_AVAILABLE"
-  | "IDEMPOTENCY_MISMATCH";
+  | "IDEMPOTENCY_MISMATCH"
+  | "CALL_UNCONFIRMED_PENDING";
 
 const STATUS: Record<CrmErrorCode, number> = {
   DO_NOT_CALL: 409,
@@ -23,6 +24,7 @@ const STATUS: Record<CrmErrorCode, number> = {
   CALL_FINISHED: 409,
   RECORDING_NOT_AVAILABLE: 404,
   IDEMPOTENCY_MISMATCH: 409,
+  CALL_UNCONFIRMED_PENDING: 409,
 };
 
 /** An HTTP error with a stable machine-readable `code` the CRM switches on. */

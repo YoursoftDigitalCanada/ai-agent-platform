@@ -31,7 +31,10 @@ export class TwilioWebhookGuard implements CanActivate {
     const header = request.headers["x-twilio-signature"];
     const signature = Array.isArray(header) ? header[0] : header;
     const params = normalizeParams(request.body);
-    const input = { url: this.webhookUrls.voiceUrl(), params, signature };
+    // Twilio signs the full address it called, including the correlation query of our own outbound calls.
+    const requestUrl = request.url ?? "";
+    const query = requestUrl.includes("?") ? requestUrl.slice(requestUrl.indexOf("?")) : "";
+    const input = { url: `${this.webhookUrls.voiceUrl()}${query}`, params, signature };
     // The account that owns the call or the called number decides whose token must have signed the request.
     const valid = this.auth ? Boolean(await this.auth.authenticate(input)) : this.signatures.validateRequest(input);
 

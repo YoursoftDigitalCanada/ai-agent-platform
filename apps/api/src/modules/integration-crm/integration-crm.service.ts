@@ -110,6 +110,19 @@ export class IntegrationCrmService {
         interaction: "CALL",
       });
 
+      // A start to this very destination is still unconfirmed: it may be ringing right now. Never dial the lead twice.
+      const pending = await this.prisma.outboundCall.findFirst({
+        where: { organizationId: scope.organizationId, unconfirmed: true, status: "DIALING", customerProfileId: customer.id },
+        select: { id: true },
+      });
+      if (pending) {
+        throw new CrmError(
+          "CALL_UNCONFIRMED_PENDING",
+          "An earlier call to this number was not confirmed by the phone provider and may still be placed. Repeat that request with its idempotency key, or wait until it settles.",
+          { details: { callId: pending.id } },
+        );
+      }
+
       try {
         const outbound = await this.outboundCalls.create(
           { organizationId: scope.organizationId },
@@ -275,7 +288,7 @@ export class IntegrationCrmService {
         createdAt: { gt: new Date(now.getTime() - STALE_ACTIVE_CALL_MS) },
         // An unconfirmed start (no answer from the provider yet) does not hold the organisation's line:
         // it settles on its own, and the same idempotency key still returns that very call.
-        NOT: { metadata: { path: ["unconfirmed"], equals: true } },
+        unconfirmed: false,
       },
       select: { id: true },
     });

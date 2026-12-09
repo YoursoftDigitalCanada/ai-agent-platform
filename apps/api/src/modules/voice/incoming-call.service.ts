@@ -36,7 +36,7 @@ export class IncomingCallService {
 
   async handle(
     payload: Record<string, unknown>,
-    options: { mediaProvider?: TelephonyProviderName } = {},
+    options: { mediaProvider?: TelephonyProviderName; correlationId?: string } = {},
   ): Promise<string> {
     const webhookStartedAt = this.metrics.now();
     const input = parseWebhook(payload);
@@ -66,6 +66,7 @@ export class IncomingCallService {
         twilioCallSid: input.CallSid,
         from: calledNumber,
         to: callerNumber,
+        correlationId: options.correlationId,
       });
       if (verdict === "UNKNOWN") {
         this.defer(() => this.audit(route.organizationId, "call.unknown_outbound_refused", undefined, { twilioCallSid: input.CallSid }));

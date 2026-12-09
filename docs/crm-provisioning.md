@@ -119,15 +119,17 @@ and on an empty database (all migrations apply, `migrate status` clean). `migrat
 ## Round 2 contract changes
 
 ### Unconfirmed call starts (what the CRM must handle)
-When Twilio gives no readable answer to a call start (timeout, broken connection, unreadable 2xx), the platform no longer marks the call FAILED.
-- `POST` start-call answers **503** with `code: "CALL_UNCONFIRMED"` and `details: { callId, status: "DIALING" }`. The call may still be placed.
-- The CRM must **not** start another call for that lead. Repeat the request with the **same idempotency key**: it returns the same call (never a second one).
-- No `finished` webhook is sent until the call settles, and then exactly one is sent. The call settles when Twilio's own voice webhook or status callback for it arrives (same number pair, same organisation), after which it proceeds as the same call, or, if nothing arrives within 2 minutes, after one look-up of recent calls at Twilio: found means linked, not found means FAILED (also FAILED if Twilio cannot be asked for 10 minutes).
-- An unconfirmed call does not hold the organisation's line (a start with a new key is accepted); only the same key is guaranteed not to double-call.
+When Twilio gives no readable answer to a call start (timeout, broken connection, unreadable 2xx), the platform does not mark the call FAILED.
+- The start-call request answers **503** with `code: "CALL_UNCONFIRMED"` and `details: { callId, status: "DIALING" }`. The call may still be placed.
+- **Retry with the same idempotency key.** It returns that very call and never places a second one. Do not start a new call for that lead under a new key.
+- A start with a **new** key to the **same destination** while the first is unconfirmed answers **409 `CALL_UNCONFIRMED_PENDING`** (`details.callId` is the unconfirmed call). Nothing is dialed. Other destinations follow the normal rules (including 429 `BUSY` while a confirmed call is live); an unconfirmed call does not hold the organisation's line.
+- No `finished` webhook is sent until the call settles; then exactly one is sent.
+- The call settles in one of these ways: (1) Twilio's voice webhook or status callback for it arrives. Outbound calls carry a correlation id (`?oc=<id>`) in their voice and status-callback addresses, which links exactly that call; without it the number pair is used (oldest unconfirmed start first). The call then proceeds as the same call. (2) After 2 minutes the platform looks the call up once at Twilio (the business's own account), skipping Twilio calls that already belong to another call: found means linked, nothing usable means FAILED. (3) If Twilio cannot be asked, it keeps trying and fails the call after 10 minutes at the latest. A campaign target of a failed call is released.
 - The voice webhook never runs the AI for an outbound call that matches no known or unconfirmed outbound call of that organisation: it answers hang-up TwiML. A malformed `To`/`From` also answers hang-up TwiML, not 500.
+- The unconfirmed state is kept in dedicated columns of the outbound call row (`unconfirmed`, `unconfirmedAt`, `unconfirmedFrom`, `unconfirmedTo`, `correlationId`), added by an additive migration.
 
 ### Other changes
 - Error bodies of provisioning errors may carry a whitelisted `details` object (no secrets); disconnect 503 includes `restoredNumbers` and `notRestoredNumbers` there and at top level.
 - Connect: a number-update or save failure after Twilio applied the new webhooks restores the previous configuration; the original previous configuration is kept so a retry never overwrites it with platform URLs. Twilio answers without a `sid` (call start, SMS, verification call, number update) count as unreadable.
 - Media streams: one stream per connection, a streamSid cannot be taken over by another call/connection, a repeated `connected` keeps the connection state, disconnect stops all streams of the connection.
-- The API process logs unhandled promise rejections and keeps running.
+- The API process logs unhandled promise rejections (URLs, tokens, SIDs, e-mails and phone numbers redacted) and keeps running.

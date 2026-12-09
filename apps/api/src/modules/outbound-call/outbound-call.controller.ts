@@ -70,10 +70,12 @@ export class OutboundCallController {
   async status(@Body() body: Record<string, unknown>, @Req() request: FastifyRequest) {
     const params = normalizeParams(body);
     const input = {
-      url: `${this.baseUrl}${request.url.split("?")[0]}`,
+      // Twilio signs the full address it called, including the correlation query of our own calls.
+      url: `${this.baseUrl}${request.url}`,
       params,
       signature: signatureHeader(request),
     };
+    const correlationId = correlationOf(request.url);
     // The account that owns the call decides whose token must have signed this callback.
     const auth = this.webhookAuth
       ? await this.webhookAuth.authenticate(input)
@@ -90,7 +92,14 @@ export class OutboundCallController {
         durationSeconds: optionalNumber(body.CallDuration),
         ...(ownAccount ? { organizationId: ownAccount } : {}),
         ...(auth.organizationId
-          ? { adopt: { organizationId: auth.organizationId, from: optionalString(body.From) ?? null, to: optionalString(body.To) ?? null } }
+          ? {
+              adopt: {
+                organizationId: auth.organizationId,
+                from: optionalString(body.From) ?? null,
+                to: optionalString(body.To) ?? null,
+                correlationId,
+              },
+            }
           : {}),
       });
     } catch (error) {
@@ -184,4 +193,11 @@ function optionalString(value: unknown) {
 function optionalNumber(value: unknown) {
   const parsed = typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** The `oc` correlation id of one of our own outbound calls, from the address Twilio called. */
+export function correlationOf(url: string): string | undefined {
+  const query = url.includes("?") ? url.slice(url.indexOf("?") + 1) : "";
+  const value = new URLSearchParams(query).get("oc");
+  return value && /^[0-9a-fA-F-]{8,64}$/.test(value) ? value : undefined;
 }

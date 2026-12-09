@@ -338,10 +338,10 @@ export class TwilioService implements TelephonyProvider {
   }
 
   /**
-   * The newest outbound call this account placed from `from` to `to` since `since`, or null. Used once to settle a call
+   * The outbound calls this account placed from `from` to `to` since `since`, oldest first. Used once to settle a call
    * start whose answer never arrived. Exact numbers only; anything unexpected throws (the caller then waits and retries).
    */
-  async findRecentCall(input: { from: string; to: string; since: Date }): Promise<{ providerCallSid: string; status: string } | null> {
+  async findRecentCall(input: { from: string; to: string; since: Date }): Promise<Array<{ providerCallSid: string; status: string }>> {
     const query = new URLSearchParams();
     query.set("From", input.from);
     query.set("To", input.to);
@@ -352,16 +352,13 @@ export class TwilioService implements TelephonyProvider {
       { expect: (answer) => Array.isArray(answer.calls) },
     );
     const earliest = input.since.getTime() - 2 * 60_000;
-    const matches = (result.calls ?? [])
+    const created = (call: Record<string, unknown>) => Date.parse(String(call.date_created ?? ""));
+    return (result.calls ?? [])
       .filter((call) => call.from === input.from && call.to === input.to && typeof call.sid === "string")
       .filter((call) => String(call.direction ?? "outbound-api").startsWith("outbound"))
-      .filter((call) => {
-        const created = Date.parse(String(call.date_created ?? ""));
-        return Number.isNaN(created) || created >= earliest;
-      })
-      .sort((a, b) => Date.parse(String(b.date_created ?? 0)) - Date.parse(String(a.date_created ?? 0)));
-    const first = matches[0];
-    return first ? { providerCallSid: String(first.sid), status: String(first.status ?? "queued") } : null;
+      .filter((call) => Number.isNaN(created(call)) || created(call) >= earliest)
+      .sort((a, b) => (created(a) || 0) - (created(b) || 0))
+      .map((call) => ({ providerCallSid: String(call.sid), status: String(call.status ?? "queued") }));
   }
 
   async cancelOutboundCall(callSid: string): Promise<void> {

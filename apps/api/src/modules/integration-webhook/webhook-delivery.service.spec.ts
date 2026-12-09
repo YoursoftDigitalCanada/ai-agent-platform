@@ -136,6 +136,26 @@ describe("WebhookDeliveryService", () => {
     warn.mockRestore();
   });
 
+  it("drops a queued delivery of a revoked client without contacting the receiver", async () => {
+    client = { ...client, active: false };
+    await service.deliver("d1");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(delivery.status).toBe("FAILED");
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("recoverPending pages through every pending delivery, not only the first 200", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `d${String(i).padStart(4, "0")}`);
+    prisma.webhookDelivery.findMany.mockImplementation((async ({ take, cursor, skip }: any) => {
+      const start = cursor ? ids.indexOf(cursor.id) + (skip ?? 0) : 0;
+      return ids.slice(start, start + take).map((id) => ({ id, attempts: 0, nextAttemptAt: null }));
+    }) as never);
+    await service.recoverPending();
+    expect(queue.enqueue).toHaveBeenCalledTimes(450);
+    expect(new Set(queue.enqueue.mock.calls.map((call: any[]) => call[0])).size).toBe(450);
+    prisma.webhookDelivery.findMany.mockImplementation((async () => []) as never);
+  });
+
   it("registers itself as the queue processor", () => {
     service.onModuleInit();
     expect(queue.setProcessor).toHaveBeenCalledTimes(1);

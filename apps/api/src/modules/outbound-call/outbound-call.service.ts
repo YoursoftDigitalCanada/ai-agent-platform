@@ -396,7 +396,8 @@ export class OutboundCallService {
     const status = isMachineAnswer(input.answeredBy)
       ? "VOICEMAIL"
       : mapProviderStatus(input.callStatus);
-    if (isTerminalOutboundStatus(outbound.status) && !isTerminalOutboundStatus(status)) {
+    // A terminal status is final: a later callback may repeat it, but never replace it with another status.
+    if (isTerminalOutboundStatus(outbound.status) && status !== outbound.status) {
       this.logger.warn(
         `Ignoring stale outbound status callback for ${outbound.id}: ${outbound.status} -> ${status}`,
       );

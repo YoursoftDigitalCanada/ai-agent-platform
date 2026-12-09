@@ -47,9 +47,10 @@ export class IntegrationEventService {
 
       const client = await this.prisma.integrationClient.findFirst({
         where: { id: outbound.integrationClientId, organizationId },
-        select: { webhookUrl: true, webhookSecretEncrypted: true },
+        select: { webhookUrl: true, webhookSecretEncrypted: true, active: true },
       });
-      if (!client?.webhookUrl || !client.webhookSecretEncrypted) return null;
+      // A revoked client gets nothing new.
+      if (!client || client.active === false || !client.webhookUrl || !client.webhookSecretEncrypted) return null;
 
       const body = await this.bodies.build(organizationId, outbound.id);
       if (!body) return null;

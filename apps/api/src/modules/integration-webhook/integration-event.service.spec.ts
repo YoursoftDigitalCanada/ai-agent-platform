@@ -87,6 +87,13 @@ describe("IntegrationEventService", () => {
     expect(prisma.webhookDelivery.create).not.toHaveBeenCalled();
   });
 
+  it("sends nothing and creates no delivery for a revoked client", async () => {
+    const { service, prisma, queue } = setup(crmCall, { webhookUrl: "https://crm.example.com/hook", webhookSecretEncrypted: "enc", active: false });
+    expect(await service.emitFinished("org-1", "out-1", "COMPLETED")).toBeNull();
+    expect(prisma.webhookDelivery.create).not.toHaveBeenCalled();
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
   it("never throws into call handling", async () => {
     const { service, prisma } = setup(crmCall);
     prisma.outboundCall.findFirst.mockRejectedValue(new Error("db down"));

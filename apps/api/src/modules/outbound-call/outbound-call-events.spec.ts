@@ -92,6 +92,15 @@ describe("OutboundCallService notifies the CRM integration", () => {
     expect(events.emitFinished).toHaveBeenCalledWith("org-1", "out-1", "CANCELLED");
   });
 
+  it("a terminal status is final: a different later terminal callback changes nothing and emits nothing", async () => {
+    for (const [stored, later] of [["VOICEMAIL", "completed"], ["CANCELLED", "completed"], ["COMPLETED", "failed"]] as const) {
+      prisma.outboundCall.findFirst.mockResolvedValue(call({ status: stored, endedAt: NOW }));
+      await service.handleStatusCallback({ providerCallSid: "CA1", callStatus: later, durationSeconds: 9 });
+    }
+    expect(prisma.outboundCall.update).not.toHaveBeenCalled();
+    expect(events.emitFinished).not.toHaveBeenCalled();
+  });
+
   it("keeps working when no integration event service is present", async () => {
     const plain = new OutboundCallService(prisma as never, provider as never, {} as never);
     prisma.outboundCall.findFirst.mockResolvedValue(call({ integrationClientId: null, metadata: {} }));

@@ -713,6 +713,7 @@ model Organization {
   billingCompanyName           String?
   billingAddress               Json?
   taxRegion                    String?
+  externalTenantId             String?             @unique
   createdAt                    DateTime            @default(now())
   updatedAt                    DateTime            @updatedAt
   deletedAt                    DateTime?

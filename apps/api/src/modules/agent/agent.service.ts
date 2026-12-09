@@ -188,7 +188,7 @@ export class AgentService {
   ) {
     return this.agents.createAuditEvent({
       organizationId: context.organizationId,
-      actorUserId: context.userId,
+      actorUserId: context.userId || undefined,
       action,
       entityType: "Agent",
       entityId,

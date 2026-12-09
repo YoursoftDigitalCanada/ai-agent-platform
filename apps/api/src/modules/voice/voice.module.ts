@@ -79,6 +79,6 @@ import { ExotelIncomingCallController } from "./exotel-incoming-call.controller"
     ExotelWebhookGuard,
     VoiceWebhookUrlService,
   ],
-  exports: [VoiceService, PhoneNumberService, CallService, CallLogService],
+  exports: [VoiceService, PhoneNumberService, CallService, CallLogService, CallRoutingService, VoiceWebhookUrlService],
 })
 export class VoiceModule {}

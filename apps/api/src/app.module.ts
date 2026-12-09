@@ -50,6 +50,7 @@ import { PerformanceModule } from "./modules/performance/performance.module";
 import { PromptEngineModule } from "./modules/prompt-engine/prompt-engine.module";
 import { IntegrationCrmModule } from "./modules/integration-crm/integration-crm.module";
 import { IntegrationClientModule } from "./modules/integration-client/integration-client.module";
+import { CrmProvisioningModule } from "./modules/integration-provisioning/crm-provisioning.module";
 
 @Module({
   imports: [
@@ -133,6 +134,7 @@ import { IntegrationClientModule } from "./modules/integration-client/integratio
     CustomerMemoryModule,
     PromptEngineModule,
     IntegrationClientModule,
+    CrmProvisioningModule,
     IntegrationCrmModule,
     CallSummaryModule,
     AutomationModule,

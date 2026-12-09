@@ -61,10 +61,18 @@ ALTER TABLE "lead_imports"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id")
   ON DELETE CASCADE ON UPDATE CASCADE;
 
-ALTER TABLE "lead_imports"
-  ADD CONSTRAINT "lead_imports_campaignId_fkey"
-  FOREIGN KEY ("campaignId") REFERENCES "campaigns"("id")
-  ON DELETE SET NULL ON UPDATE CASCADE;
+-- The campaigns table is created by the later migration 20260624203000_outbound_campaign_foundation.
+-- On an empty database it does not exist yet, so the foreign key is added here only when the table
+-- is already present (databases created before this guard). 20261209140000_lead_import_campaign_fk
+-- adds it afterwards on a fresh installation.
+DO $$ BEGIN
+  IF to_regclass('"campaigns"') IS NOT NULL THEN
+    ALTER TABLE "lead_imports"
+      ADD CONSTRAINT "lead_imports_campaignId_fkey"
+      FOREIGN KEY ("campaignId") REFERENCES "campaigns"("id")
+      ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
 
 CREATE INDEX "lead_imports_organizationId_idx" ON "lead_imports"("organizationId");
 CREATE INDEX "lead_imports_organizationId_status_createdAt_idx" ON "lead_imports"("organizationId", "status", "createdAt");

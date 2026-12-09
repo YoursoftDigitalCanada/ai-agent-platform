@@ -1,5 +1,21 @@
 export type RealtimeVoice = "alloy" | "echo" | "shimmer" | "verse" | "cedar" | "coral";
 
+/** Sales-call details the CRM sent with the call request (OutboundCall.metadata.crm). */
+export interface CrmSalesCallContext {
+  callerName: string | null;
+  leadName: string | null;
+  leadCompany: string | null;
+  product: string | null;
+  productDetails: string | null;
+  pitch: string | null;
+  offers: string[];
+  faqs: Array<{ question: string; answer: string }>;
+  objections: Array<{ objection: string; answer: string }>;
+  callToAction: string | null;
+  history: string | null;
+  neverSay: string[];
+}
+
 export interface RealtimeAgentContext {
   organizationId: string;
   callId: string;
@@ -40,6 +56,8 @@ export interface RealtimeAgentContext {
   campaignQualificationQuestions?: string[] | null;
   campaignObjectionHandling?: Record<string, unknown> | null;
   upcomingAppointmentAt?: string | null;
+  /** Present only for calls started through the CRM integration. */
+  crmSalesCall?: CrmSalesCallContext;
   agentId: string;
   agentName: string;
   agentUpdatedAt?: string;

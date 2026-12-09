@@ -65,6 +65,7 @@ export class RealtimeSessionRepository {
             },
             outboundCall: {
               select: {
+                metadata: true,
                 reasonType: true,
                 reasonDescription: true,
                 customerProfile: { select: { name: true, company: true, notes: true } },
